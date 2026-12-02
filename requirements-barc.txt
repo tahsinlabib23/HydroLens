@@ -1,0 +1,2 @@
+# Optional parser for the public BARC crop-zoning XLS downloads.
+xlrd==2.0.1

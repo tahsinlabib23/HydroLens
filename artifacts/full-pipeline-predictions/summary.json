@@ -1,0 +1,432 @@
+{
+  "generated_at": "2026-11-23T13:43:39.807991+00:00",
+  "field_verified_labels_in_db": 0,
+  "unet_status": {
+    "name": "Optical/SAR ML change classifier (PyTorch U-Net + linear)",
+    "status": "pytorch_unet_ready",
+    "unet_checkpoint": "unet_esa_worldcover_v1.pt",
+    "unet_metrics": {
+      "checkpoint": ".data\\models\\unet_esa_worldcover_v1.pt",
+      "device": "cpu",
+      "label_mode": "esa_worldcover_10m",
+      "is_weak_bootstrap_only": false,
+      "best_val_miou": 0.6113,
+      "test_metrics": {
+        "tiles": 59,
+        "miou": 0.5262,
+        "pixel_accuracy": 0.7289,
+        "per_class_iou": {
+          "open_water": 0.7422,
+          "bare_fill_or_built": 0.6503,
+          "vegetation_blockage": 0.2024,
+          "unchanged_land": 0.5099
+        }
+      },
+      "history": [
+        {
+          "epoch": 1,
+          "train_loss": 1.0587,
+          "val_miou": 0.477
+        },
+        {
+          "epoch": 2,
+          "train_loss": 0.9382,
+          "val_miou": 0.5347
+        },
+        {
+          "epoch": 3,
+          "train_loss": 0.9316,
+          "val_miou": 0.4893
+        },
+        {
+          "epoch": 4,
+          "train_loss": 0.8653,
+          "val_miou": 0.545
+        },
+        {
+          "epoch": 5,
+          "train_loss": 0.8654,
+          "val_miou": 0.5242
+        },
+        {
+          "epoch": 6,
+          "train_loss": 0.8948,
+          "val_miou": 0.5553
+        },
+        {
+          "epoch": 7,
+          "train_loss": 0.8489,
+          "val_miou": 0.5843
+        },
+        {
+          "epoch": 8,
+          "train_loss": 0.8205,
+          "val_miou": 0.5841
+        },
+        {
+          "epoch": 9,
+          "train_loss": 0.8058,
+          "val_miou": 0.5566
+        },
+        {
+          "epoch": 10,
+          "train_loss": 0.8332,
+          "val_miou": 0.5924
+        },
+        {
+          "epoch": 11,
+          "train_loss": 0.8035,
+          "val_miou": 0.599
+        },
+        {
+          "epoch": 12,
+          "train_loss": 0.7768,
+          "val_miou": 0.6113
+        },
+        {
+          "epoch": 13,
+          "train_loss": 0.7491,
+          "val_miou": 0.6079
+        },
+        {
+          "epoch": 14,
+          "train_loss": 0.76,
+          "val_miou": 0.5977
+        },
+        {
+          "epoch": 15,
+          "train_loss": 0.7688,
+          "val_miou": 0.6037
+        }
+      ]
+    },
+    "trained_regions": [],
+    "active_region_mode": null,
+    "training_samples": 0,
+    "metrics": null,
+    "notice": "12-channel PyTorch U-Net checkpoint (unet_esa_worldcover_v1.pt, mode=esa_worldcover_10m) is active for live inference. Best val mIoU: 0.6113, held-out test mIoU: 0.5262. Fine-tune with 2026 field_verified labels before operational or legal decisions."
+  },
+  "pilot_unet_predictions": {
+    "sariakandi": {
+      "status": "complete",
+      "analysis_id": "673f6001-228f-4fa4-9087-7ad0c0537809",
+      "engine_used": "pytorch_unet",
+      "model_mode": "pytorch_unet_esa_worldcover_10m",
+      "checkpoint": "unet_esa_worldcover_v1.pt",
+      "best_val_miou": 0.6113,
+      "sar_features_used": false,
+      "feature_count": 42,
+      "class_summary": {
+        "open_water": {
+          "pixel_count": 351103,
+          "area_ha": 3817.369,
+          "share_pct": 58.6,
+          "mean_probability": 0.806
+        },
+        "bare_fill_or_built": {
+          "pixel_count": 176,
+          "area_ha": 1.914,
+          "share_pct": 0.03,
+          "mean_probability": 0.371
+        },
+        "vegetation_blockage": {
+          "pixel_count": 20812,
+          "area_ha": 226.279,
+          "share_pct": 3.47,
+          "mean_probability": 0.613
+        },
+        "unchanged_land": {
+          "pixel_count": 227107,
+          "area_ha": 2469.222,
+          "share_pct": 37.9,
+          "mean_probability": 0.547
+        }
+      },
+      "geojson_file": "artifacts/full-pipeline-predictions/sariakandi_unet_predictions.geojson"
+    },
+    "kazipur": {
+      "status": "complete",
+      "analysis_id": "318a5581-3ecf-474c-bcf6-1186934a02b9",
+      "engine_used": "pytorch_unet",
+      "model_mode": "pytorch_unet_esa_worldcover_10m",
+      "checkpoint": "unet_esa_worldcover_v1.pt",
+      "best_val_miou": 0.6113,
+      "sar_features_used": false,
+      "feature_count": 139,
+      "class_summary": {
+        "open_water": {
+          "pixel_count": 371754,
+          "area_ha": 4051.692,
+          "share_pct": 53.06,
+          "mean_probability": 0.737
+        },
+        "bare_fill_or_built": {
+          "pixel_count": 220,
+          "area_ha": 2.398,
+          "share_pct": 0.03,
+          "mean_probability": 0.362
+        },
+        "vegetation_blockage": {
+          "pixel_count": 82650,
+          "area_ha": 900.79,
+          "share_pct": 11.8,
+          "mean_probability": 0.738
+        },
+        "unchanged_land": {
+          "pixel_count": 245974,
+          "area_ha": 2680.834,
+          "share_pct": 35.11,
+          "mean_probability": 0.637
+        }
+      },
+      "geojson_file": "artifacts/full-pipeline-predictions/kazipur_unet_predictions.geojson"
+    },
+    "ramchandrapur": {
+      "status": "complete",
+      "analysis_id": "736885be-746e-4404-b844-df9c6f16164a",
+      "engine_used": "pytorch_unet",
+      "model_mode": "pytorch_unet_esa_worldcover_10m",
+      "checkpoint": "unet_esa_worldcover_v1.pt",
+      "best_val_miou": 0.6113,
+      "sar_features_used": false,
+      "feature_count": 31,
+      "class_summary": {
+        "open_water": {
+          "pixel_count": 15762,
+          "area_ha": 157.218,
+          "share_pct": 16.82,
+          "mean_probability": 0.65
+        },
+        "bare_fill_or_built": {
+          "pixel_count": 2,
+          "area_ha": 0.02,
+          "share_pct": 0.0,
+          "mean_probability": 0.367
+        },
+        "vegetation_blockage": {
+          "pixel_count": 14658,
+          "area_ha": 146.207,
+          "share_pct": 15.65,
+          "mean_probability": 0.511
+        },
+        "unchanged_land": {
+          "pixel_count": 63265,
+          "area_ha": 631.038,
+          "share_pct": 67.53,
+          "mean_probability": 0.603
+        }
+      },
+      "geojson_file": "artifacts/full-pipeline-predictions/ramchandrapur_unet_predictions.geojson"
+    },
+    "arial_beel": {
+      "status": "complete",
+      "analysis_id": "b4804dc5-384c-4016-bccf-1e9246269ca4",
+      "engine_used": "pytorch_unet",
+      "model_mode": "pytorch_unet_esa_worldcover_10m",
+      "checkpoint": "unet_esa_worldcover_v1.pt",
+      "best_val_miou": 0.6113,
+      "sar_features_used": false,
+      "feature_count": 17,
+      "class_summary": {
+        "open_water": {
+          "pixel_count": 0,
+          "area_ha": 0.0,
+          "share_pct": 0.0,
+          "mean_probability": 0.0
+        },
+        "bare_fill_or_built": {
+          "pixel_count": 25,
+          "area_ha": 0.249,
+          "share_pct": 0.03,
+          "mean_probability": 0.38
+        },
+        "vegetation_blockage": {
+          "pixel_count": 6933,
+          "area_ha": 69.137,
+          "share_pct": 9.04,
+          "mean_probability": 0.664
+        },
+        "unchanged_land": {
+          "pixel_count": 69746,
+          "area_ha": 695.52,
+          "share_pct": 90.93,
+          "mean_probability": 0.74
+        }
+      },
+      "geojson_file": "artifacts/full-pipeline-predictions/arial_beel_unet_predictions.geojson"
+    },
+    "chaktai": {
+      "status": "complete",
+      "analysis_id": "a563da71-2d2b-4357-992b-34e1cd073894",
+      "engine_used": "pytorch_unet",
+      "model_mode": "pytorch_unet_esa_worldcover_10m",
+      "checkpoint": "unet_esa_worldcover_v1.pt",
+      "best_val_miou": 0.6113,
+      "sar_features_used": true,
+      "feature_count": 144,
+      "class_summary": {
+        "open_water": {
+          "pixel_count": 47702,
+          "area_ha": 476.236,
+          "share_pct": 9.79,
+          "mean_probability": 0.944
+        },
+        "bare_fill_or_built": {
+          "pixel_count": 354448,
+          "area_ha": 3538.652,
+          "share_pct": 72.77,
+          "mean_probability": 0.765
+        },
+        "vegetation_blockage": {
+          "pixel_count": 79290,
+          "area_ha": 791.596,
+          "share_pct": 16.28,
+          "mean_probability": 0.589
+        },
+        "unchanged_land": {
+          "pixel_count": 5650,
+          "area_ha": 56.407,
+          "share_pct": 1.16,
+          "mean_probability": 0.5
+        }
+      },
+      "geojson_file": "artifacts/full-pipeline-predictions/chaktai_unet_predictions.geojson"
+    }
+  },
+  "jamuna_bank_forecasts": {
+    "sariakandi": {
+      "status": "available",
+      "region_id": "sariakandi",
+      "model_mode": "experimental_jrc_time_series_forecast",
+      "model_description": "Recency-weighted damped-trend regression",
+      "basis_series": "JRC annual history (1984\u20132021)",
+      "last_observed_period": "2021",
+      "last_observed_position_m": 2449.5,
+      "last_observed_point_wgs84": [
+        89.590773,
+        24.865
+      ],
+      "fitted_trend_m_per_year": 2.6,
+      "residual_std_m": 184.8,
+      "backtest": {
+        "status": "available",
+        "evaluated_points": 2,
+        "mae_m": 134.8,
+        "rmse_m": 184.78,
+        "bias_m": 134.8
+      },
+      "horizons": [
+        {
+          "horizon": "90_days",
+          "label": "90 days",
+          "horizon_years": 0.25,
+          "predicted_position_m": 2446.0,
+          "projected_shift_m": -3.5,
+          "direction": "near_stationary",
+          "band_50_m": [
+            2383.8,
+            2508.3
+          ],
+          "band_90_m": [
+            2294.1,
+            2598.0
+          ],
+          "predicted_point_wgs84": [
+            89.590807,
+            24.865
+          ],
+          "band_90_segment_wgs84": [
+            [
+              89.592311,
+              24.865001
+            ],
+            [
+              89.589304,
+              24.865
+            ]
+          ]
+        },
+        {
+          "horizon": "1_year",
+          "label": "1 year",
+          "horizon_years": 1.0,
+          "predicted_position_m": 2447.9,
+          "projected_shift_m": -1.6,
+          "direction": "near_stationary",
+          "band_50_m": [
+            2323.4,
+            2572.5
+          ],
+          "band_90_m": [
+            2144.0,
+            2751.9
+          ],
+          "predicted_point_wgs84": [
+            89.590789,
+            24.865
+          ],
+          "band_90_segment_wgs84": [
+            [
+              89.593795,
+              24.865001
+            ],
+            [
+              89.587782,
+              24.865
+            ]
+          ]
+        },
+        {
+          "horizon": "3_years",
+          "label": "3 years",
+          "horizon_years": 3.0,
+          "predicted_position_m": 2452.0,
+          "projected_shift_m": 2.5,
+          "direction": "near_stationary",
+          "band_50_m": [
+            2236.3,
+            2667.7
+          ],
+          "band_90_m": [
+            1925.6,
+            2978.5
+          ],
+          "predicted_point_wgs84": [
+            89.590748,
+            24.865
+          ],
+          "band_90_segment_wgs84": [
+            [
+              89.595955,
+              24.865001
+            ],
+            [
+              89.585541,
+              24.865
+            ]
+          ]
+        }
+      ],
+      "transect_length_m": 3033.2,
+      "coordinates_wgs84": [
+        [
+          89.615,
+          24.865
+        ],
+        [
+          89.585,
+          24.865
+        ]
+      ],
+      "caveat": "Experimental statistical projection derived solely from historical 30 m JRC water masks (ending 2024). Positive shift moves toward the land-side endpoint. Not a hydrodynamic model, FFWC/BWDB warning, or field-surveyed erosion guarantee."
+    },
+    "kazipur": {
+      "status": "insufficient_valid_edges",
+      "region_id": "kazipur",
+      "model_mode": "experimental_jrc_time_series_forecast",
+      "valid_annual_edges": 0,
+      "valid_monthly_edges": 0,
+      "notice": "At least 4 valid annual JRC edges or 10 valid monthly JRC edges are required to fit a statistical bank-shift forecast."
+    }
+  }
+}

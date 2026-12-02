@@ -1,0 +1,538 @@
+import { forwardRef, useEffect, useImperativeHandle, useRef } from 'react';
+import type {
+  CanalWatchDrawGroup,
+  CanalWatchMapInstance,
+  LayerKey,
+  MapViewMode,
+  ModuleId,
+  ObservationItem,
+  RegionItem,
+  SearchRegionResult,
+} from '../../types/canalwatch';
+import { escapeHTML, featureBboxCenter, liveFeatureRole } from '../../utils/format';
+
+export type MapDrawMode = 'none' | 'bank-transect' | 'osm-scenario' | 'microzone' | 'scan-anywhere';
+
+export interface BangladeshMapHandle {
+  zoomIn: () => void;
+  zoomOut: () => void;
+  fitBangladesh: (animate?: boolean) => void;
+  focusPilot: (region?: RegionItem | null) => void;
+  flyToPoint: (lat: number, lng: number, zoom?: number) => void;
+  exportPNG: (filename: string, title?: string) => void;
+  searchRegions: (query: string, limit?: number) => SearchRegionResult[];
+  focusRegionResult: (item: SearchRegionResult) => void;
+  invalidateSize: () => void;
+  drawTransectPoints: (coords: Array<[number, number]>, forecastHorizons?: Array<any>) => void;
+  drawOsmScenario: (coord: [number, number] | null, result?: any) => void;
+  drawMicrozoneVertices: (vertices: Array<[number, number]>) => void;
+  drawScanAnywhereBox: (bbox: [number, number, number, number] | null, center?: [number, number] | null, label?: string) => void;
+}
+
+interface BangladeshMapProps {
+  basemap: any;
+  regions: RegionItem[];
+  activeRegion: RegionItem | null;
+  activeModule: ModuleId;
+  mapViewMode: MapViewMode;
+  visibleLayers: Record<LayerKey, boolean>;
+  analysisId: string | null;
+  analysisGeoJson: GeoJSON.FeatureCollection | null;
+  mlGeoJson: GeoJSON.FeatureCollection | null;
+  osmWaterways: GeoJSON.FeatureCollection | null;
+  osmWetlands: GeoJSON.FeatureCollection | null;
+  hydroRivers: GeoJSON.FeatureCollection | null;
+  hydroBasins: GeoJSON.FeatureCollection | null;
+  adminBoundaries: any;
+  microzones: GeoJSON.FeatureCollection | null;
+  observations: ObservationItem[];
+  drawMode: MapDrawMode;
+  onPilotSelect: (pilot: RegionItem) => void;
+  onMapClick?: (lngLat: [number, number]) => void;
+  onCandidateHistoryClick?: (analysisId: string, featureIndex: number) => void;
+}
+
+export const BangladeshMap = forwardRef<BangladeshMapHandle, BangladeshMapProps>(function BangladeshMap(
+  {
+    basemap,
+    regions,
+    activeRegion,
+    activeModule,
+    mapViewMode,
+    visibleLayers,
+    analysisId,
+    analysisGeoJson,
+    mlGeoJson,
+    osmWaterways,
+    osmWetlands,
+    hydroRivers,
+    hydroBasins,
+    adminBoundaries,
+    microzones,
+    observations,
+    drawMode,
+    onPilotSelect,
+    onMapClick,
+    onCandidateHistoryClick,
+  },
+  ref
+) {
+  const containerRef = useRef<HTMLDivElement | null>(null);
+  const mapRef = useRef<CanalWatchMapInstance | null>(null);
+  const hotspotGroupRef = useRef<CanalWatchDrawGroup | null>(null);
+  const transectGroupRef = useRef<CanalWatchDrawGroup | null>(null);
+  const scenarioGroupRef = useRef<CanalWatchDrawGroup | null>(null);
+  const microzoneDrawRef = useRef<CanalWatchDrawGroup | null>(null);
+  const obsPinGroupRef = useRef<CanalWatchDrawGroup | null>(null);
+  const scanBoxGroupRef = useRef<CanalWatchDrawGroup | null>(null);
+
+  const onPilotSelectRef = useRef(onPilotSelect);
+  onPilotSelectRef.current = onPilotSelect;
+  const onMapClickRef = useRef(onMapClick);
+  onMapClickRef.current = onMapClick;
+  const onCandidateHistoryRef = useRef(onCandidateHistoryClick);
+  onCandidateHistoryRef.current = onCandidateHistoryClick;
+
+  // Initialize CanalWatchMap once
+  useEffect(() => {
+    const el = containerRef.current;
+    if (!el || mapRef.current || !window.CanalWatchMap) return;
+    const map = new window.CanalWatchMap(el, {
+      center: [23.75, 90.35],
+      zoom: 6.9,
+      onPilotSelect: (pilot) => onPilotSelectRef.current(pilot),
+    });
+    mapRef.current = map;
+    hotspotGroupRef.current = map.createDrawGroup('hotspot-badges', 88);
+    transectGroupRef.current = map.createDrawGroup('bank-transect', 95);
+    scenarioGroupRef.current = map.createDrawGroup('osm-scenario', 96);
+    microzoneDrawRef.current = map.createDrawGroup('microzone-draw', 97);
+    obsPinGroupRef.current = map.createDrawGroup('field-observations', 92);
+    scanBoxGroupRef.current = map.createDrawGroup('scan-anywhere', 98);
+
+    const handleClick = (evt: { latlng: { lat: number; lng: number } }) => {
+      if (onMapClickRef.current) {
+        onMapClickRef.current([Number(evt.latlng.lng.toFixed(7)), Number(evt.latlng.lat.toFixed(7))]);
+      }
+    };
+    map.on('click', handleClick);
+
+    const handleDomClick = (e: MouseEvent) => {
+      const btn = (e.target as HTMLElement | null)?.closest?.('.feature-history-trigger') as HTMLElement | null;
+      if (!btn || !onCandidateHistoryRef.current) return;
+      e.preventDefault();
+      e.stopPropagation();
+      const aid = btn.dataset.eventAnalysisId;
+      const idx = Number(btn.dataset.eventFeatureIndex);
+      if (aid && Number.isInteger(idx) && idx >= 0) {
+        onCandidateHistoryRef.current(aid, idx);
+      }
+    };
+    el.addEventListener('click', handleDomClick);
+
+    const t = window.setTimeout(() => {
+      map.invalidateSize();
+      map.fitBangladesh(false);
+    }, 100);
+
+    return () => {
+      window.clearTimeout(t);
+      el.removeEventListener('click', handleDomClick);
+      map.off('click', handleClick);
+    };
+  }, []);
+
+  // Toggle drawing cursor & double-click zoom
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map) return;
+    const isDrawing = drawMode !== 'none';
+    map.setDoubleClickZoom(!isDrawing);
+    map.getContainer().classList.toggle('cw-drawing-mode', isDrawing);
+  }, [drawMode]);
+
+  // Set basemap
+  useEffect(() => {
+    if (mapRef.current && basemap) {
+      mapRef.current.setBasemap(basemap);
+    }
+  }, [basemap]);
+
+  // Set pilots & AOI
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map || !regions.length) return;
+    map.setPilots(regions, activeRegion?.id || '');
+    if (activeRegion?.geometry_json) {
+      map.setLayer('aoi', activeRegion.geometry_json, {
+        zIndex: 18,
+        style: { color: '#64705d', weight: 1.8, dashArray: '6 5', fillColor: '#d6c38d', fillOpacity: 0.04 },
+        popup: () => escapeHTML(activeRegion.aoi_notice || 'Approximate pilot review area; not a legal boundary.'),
+      });
+    } else {
+      map.removeLayer('aoi');
+    }
+  }, [regions, activeRegion]);
+
+  // Sync camera mode
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map) return;
+    if (mapViewMode === 'bangladesh') {
+      map.fitBangladesh(true);
+    } else if (activeRegion) {
+      map.setView(
+        activeRegion.center,
+        Number(activeRegion.map_zoom) || (activeRegion.module === 'canalwatch' ? 14 : 12)
+      );
+    }
+  }, [mapViewMode, activeRegion]);
+
+  // Sync reference layers
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map) return;
+    if (osmWaterways?.features?.length) {
+      map.setLayer('osm-waterways', osmWaterways, {
+        zIndex: 35,
+        style: (feature: any) => {
+          const kind = String(feature.properties?.waterway || '').toLowerCase();
+          if (kind === 'river') return { color: '#1b7a94', weight: 3.4, opacity: 0.95, casingColor: '#c3e5ec', casingWeight: 3.0 };
+          if (kind === 'canal' || kind === 'drain') return { color: '#188ea3', weight: 2.6, opacity: 0.95, casingColor: '#d4eef2', casingWeight: 2.2 };
+          return { color: '#2b99a8', weight: 2.0, opacity: 0.9, casingColor: '#d9eff2', casingWeight: 1.6 };
+        },
+        tooltip: (f: any) => f.properties?.name_en || f.properties?.name || `${f.properties?.waterway || 'Canal'} channel`,
+        popup: (f: any) =>
+          `${escapeHTML(f.properties?.name || f.properties?.name_en || f.properties?.waterway || 'Waterway')}<br>Contributor-mapped OSM channel · not a legal boundary`,
+      });
+    } else {
+      map.removeLayer('osm-waterways');
+    }
+
+    if (osmWetlands?.features?.length) {
+      map.setLayer('osm-wetlands', osmWetlands, {
+        zIndex: 28,
+        style: { color: '#267885', weight: 2.2, opacity: 0.95, fillColor: '#69b8bf', fillOpacity: 0.22, dashArray: '6 3' },
+        tooltip: (f: any) => f.properties?.name_en || f.properties?.name || 'Mapped wetland',
+        popup: (f: any) => `${escapeHTML(f.properties?.name_en || f.properties?.name || 'Mapped wetland')} · OSM context`,
+      });
+    } else {
+      map.removeLayer('osm-wetlands');
+    }
+
+    if (hydroRivers?.features?.length) {
+      map.setLayer('hydrorivers', hydroRivers, {
+        zIndex: 32,
+        style: (f: any) => {
+          const order = Number(f.properties?.ORD_STRA || 4);
+          const weight = order >= 8 ? 4.8 : order >= 7 ? 3.8 : order >= 6 ? 3.0 : 2.2;
+          return { color: '#257690', weight, opacity: 0.88, casingColor: '#b9dce3', casingWeight: 3.2 };
+        },
+        tooltip: (f: any) => `HydroRIVERS reach ${f.properties?.HYRIV_ID || ''}`,
+      });
+    } else {
+      map.removeLayer('hydrorivers');
+    }
+
+    if (hydroBasins?.features?.length) {
+      map.setLayer('hydrobasins', hydroBasins, {
+        zIndex: 12,
+        style: { color: '#566d89', weight: 1.2, opacity: 0.8, fillColor: '#8aa1bd', fillOpacity: 0.045, dashArray: '4 3' },
+      });
+    } else {
+      map.removeLayer('hydrobasins');
+    }
+
+    if (adminBoundaries?.features?.length) {
+      map.setLayer('admin-boundaries', adminBoundaries, {
+        zIndex: 15,
+        style: (f: any) =>
+          f.properties?.canalwatch_boundary_level === 'ADM4'
+            ? { color: '#9a5a75', weight: 1.2, dashArray: '3 4', fillColor: '#b97991', fillOpacity: 0.035 }
+            : { color: '#b38a43', weight: 1.4, dashArray: '6 5', fillColor: '#d5b56b', fillOpacity: 0.02 },
+      });
+    } else {
+      map.removeLayer('admin-boundaries');
+    }
+
+    if (microzones?.features?.length) {
+      map.setLayer('microzones', microzones, {
+        zIndex: 24,
+        style: { color: '#657e56', weight: 1.5, dashArray: '2 3', fillColor: '#a9bd8e', fillOpacity: 0.18 },
+        popup: (f: any) =>
+          `${escapeHTML(f.properties?.zone_code || '')} · ${escapeHTML(f.properties?.label || 'Operator zone')} · unverified reference`,
+      });
+    } else {
+      map.removeLayer('microzones');
+    }
+  }, [osmWaterways, osmWetlands, hydroRivers, hydroBasins, adminBoundaries, microzones]);
+
+  // Sync analysis GeoJSON + Top-3 Hotspot Callouts
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map) return;
+    hotspotGroupRef.current?.clearLayers();
+    if (!analysisGeoJson?.features?.length) {
+      ['water-loss', 'new-water', 'detail', 'high-vv'].forEach((k) => map.removeLayer(k));
+      return;
+    }
+
+    const indexed = {
+      ...analysisGeoJson,
+      features: analysisGeoJson.features.map((f, idx) => ({
+        ...f,
+        properties: { ...(f.properties || {}), _cw_idx: idx } as Record<string, any>,
+      })),
+    };
+
+    const candidatePopup = (feature: any) => {
+      const idx = feature.properties?._cw_idx;
+      const selectable =
+        liveFeatureRole(feature) === 'candidate_parent' &&
+        feature.properties?.class === 'possible_water_to_land_change';
+      const action =
+        selectable && analysisId && Number.isInteger(idx)
+          ? `<br><button type="button" class="feature-history-trigger" data-event-analysis-id="${escapeHTML(
+              analysisId
+            )}" data-event-feature-index="${idx}">Plot 24-month spectral history</button>`
+          : '';
+      return `<strong>${escapeHTML(
+        feature.properties?.class || 'Change candidate'
+      )}</strong><br>Preliminary screen · pending field verification${action}`;
+    };
+
+    map.setLayer('water-loss', indexed, {
+      zIndex: 60,
+      filter: (f: any) => liveFeatureRole(f) === 'candidate_parent' && f.properties?.class === 'possible_water_to_land_change',
+      style: { color: '#c93e2e', weight: 1.2, fillColor: '#eb5a46', fillOpacity: 0.42 },
+      tooltip: () =>
+        activeModule === 'canalwatch'
+          ? 'Suspected fill / Water→Land · click for options'
+          : 'Exposed char / Water→Land · click for options',
+      popup: candidatePopup,
+    });
+
+    map.setLayer('new-water', indexed, {
+      zIndex: 55,
+      filter: (f: any) => liveFeatureRole(f) === 'candidate_parent' && f.properties?.class === 'possible_new_water_extent',
+      style: { color: '#0e7490', weight: 1.2, fillColor: '#22b8cf', fillOpacity: 0.36 },
+      tooltip: () =>
+        activeModule === 'canalwatch' ? 'New water extent · Land→Water' : 'New water / Bank cut · Land→Water',
+      popup: candidatePopup,
+    });
+
+    map.setLayer('detail', indexed, {
+      zIndex: 52,
+      filter: (f: any) => liveFeatureRole(f) === 'candidate_subclass',
+      style: { color: '#896c35', weight: 1.1, fillColor: '#dfbd66', fillOpacity: 0.24 },
+      popup: candidatePopup,
+    });
+
+    map.setLayer('high-vv', indexed, {
+      zIndex: 50,
+      filter: (f: any) => liveFeatureRole(f) === 'proxy_overlay',
+      style: { color: '#765b96', weight: 0.9, fillColor: '#9b79ba', fillOpacity: 0.16 },
+      popup: (f: any) => `${escapeHTML(f.properties?.class || 'High-VV proxy')} · not proof of construction`,
+    });
+
+    // Top-3 largest water-to-land hotspot callout badges
+    if (hotspotGroupRef.current) {
+      const top3 = indexed.features
+        .filter((f) => liveFeatureRole(f) === 'candidate_parent' && f.properties?.class === 'possible_water_to_land_change')
+        .map((feature) => {
+          const center = featureBboxCenter(feature);
+          const props = feature.properties || {};
+          const areaHa = Number.isFinite(Number(props.area_hectares))
+            ? Number(props.area_hectares)
+            : Number.isFinite(Number(props.area_m2))
+            ? Number(props.area_m2) / 10000
+            : null;
+          return { feature, center, areaHa, sortKey: areaHa ?? center?.bboxAreaDeg2 ?? 0 };
+        })
+        .filter((item) => item.center)
+        .sort((a, b) => b.sortKey - a.sortKey)
+        .slice(0, 3);
+
+      top3.forEach((item, rank) => {
+        const areaStr =
+          item.areaHa != null
+            ? `${item.areaHa >= 10 ? item.areaHa.toFixed(1) : item.areaHa.toFixed(2)} ha`
+            : 'hotspot';
+        hotspotGroupRef.current!.addBadge(
+          item.center!.lat,
+          item.center!.lng,
+          `#${rank + 1} · ${areaStr}`,
+          { fillColor: '#c93e2e', textColor: '#ffffff' },
+          `Top ${rank + 1} water-to-land hotspot (${areaStr}) · click for details`,
+          candidatePopup(item.feature)
+        );
+      });
+    }
+  }, [analysisGeoJson, analysisId, activeModule]);
+
+  // Sync PyTorch U-Net ML probability overlay
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map) return;
+    if (mlGeoJson?.features?.length) {
+      map.setLayer('ml-prob', mlGeoJson, {
+        zIndex: 64,
+        style: (f: any) => {
+          const prob = Number(f.properties?.probability ?? f.properties?.confidence ?? 0.6);
+          const fillColor = prob >= 0.75 ? '#7c3aed' : prob >= 0.5 ? '#9333ea' : '#c084fc';
+          return { color: '#581c87', weight: 1.1, fillColor, fillOpacity: Math.min(0.55, 0.2 + prob * 0.35) };
+        },
+        tooltip: (f: any) =>
+          `U-Net ML · ${f.properties?.predicted_class || f.properties?.class || 'change'} (${Math.round(
+            Number(f.properties?.probability ?? 0) * 100
+          )}%)`,
+      });
+    } else {
+      map.removeLayer('ml-prob');
+    }
+  }, [mlGeoJson]);
+
+  // Sync Field Observation GPS pins + attached geo-tagged photos
+  useEffect(() => {
+    const g = obsPinGroupRef.current;
+    if (!g) return;
+    g.clearLayers();
+    for (const obs of observations || []) {
+      const geom = obs.geometry_json as any;
+      if (geom?.type !== 'Point' || !Array.isArray(geom.coordinates) || geom.coordinates.length < 2) continue;
+      const [lng, lat] = geom.coordinates;
+      if (!Number.isFinite(lat) || !Number.isFinite(lng)) continue;
+      const photoHtml = obs.photo_path
+        ? `<div style="margin-top:6px"><a href="/api/v1/observations/${encodeURIComponent(obs.id)}/photo" target="_blank" rel="noreferrer"><img src="/api/v1/observations/${encodeURIComponent(obs.id)}/photo" alt="Field photo" style="max-width:220px;max-height:140px;border-radius:6px;border:1px solid #cbd5e1;object-fit:cover;display:block"/></a></div>`
+        : '';
+      const popup = `<strong>${escapeHTML(obs.reporter || 'Anonymous')}</strong> · <span style="color:#0e5f4d">${escapeHTML(obs.category.replaceAll('_', ' '))}</span><br><small>${escapeHTML(obs.status.replaceAll('_', ' '))}</small><br>${escapeHTML(obs.note)}${photoHtml}`;
+      g.addMarker(
+        lat,
+        lng,
+        { radius: 6, color: '#ffffff', weight: 2, fillColor: obs.photo_path ? '#059669' : '#10b981', fillOpacity: 0.95 },
+        `Field report · ${obs.reporter || 'Anonymous'}${obs.photo_path ? ' (📷 Photo)' : ''}`,
+        popup
+      );
+    }
+  }, [observations]);
+
+  // Apply layer visibility toggles
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map) return;
+    (Object.keys(visibleLayers) as LayerKey[]).forEach((k) => {
+      map.setLayerVisible(k, Boolean(visibleLayers[k]));
+    });
+  }, [visibleLayers, analysisGeoJson, mlGeoJson, osmWaterways, hydroRivers]);
+
+  useImperativeHandle(ref, () => ({
+    zoomIn: () => mapRef.current?.zoomIn(),
+    zoomOut: () => mapRef.current?.zoomOut(),
+    fitBangladesh: (animate = true) => mapRef.current?.fitBangladesh(animate),
+    focusPilot: (region) => {
+      const target = region || activeRegion;
+      if (target && mapRef.current) {
+        mapRef.current.setView(
+          target.center,
+          Number(target.map_zoom) || (target.module === 'canalwatch' ? 14 : 12)
+        );
+      }
+    },
+    flyToPoint: (lat, lng, zoom = 15) => {
+      mapRef.current?.setView([lat, lng], zoom);
+    },
+    exportPNG: (filename, title) => mapRef.current?.exportPNG(filename, title),
+    searchRegions: (query, limit = 8) => mapRef.current?.searchRegions(query, limit) || [],
+    focusRegionResult: (item) => mapRef.current?.focusRegionResult(item),
+    invalidateSize: () => mapRef.current?.invalidateSize(),
+    drawTransectPoints: (coords, horizons) => {
+      const g = transectGroupRef.current;
+      if (!g) return;
+      g.clearLayers();
+      if (coords.length >= 1) {
+        g.addMarker(coords[0][1], coords[0][0], { radius: 5, color: '#fff', weight: 2, fillColor: '#0e7490', fillOpacity: 1 }, 'Water-side start');
+      }
+      if (coords.length >= 2) {
+        g.addPolyline(
+          coords.map(([lng, lat]) => [lat, lng]),
+          { color: '#d36a4e', weight: 3, dashArray: '7 5' },
+          'Bank-shift transect'
+        );
+        g.addMarker(coords[1][1], coords[1][0], { radius: 5, color: '#fff', weight: 2, fillColor: '#d36a4e', fillOpacity: 1 }, 'Land-side end');
+      }
+      if (Array.isArray(horizons)) {
+        horizons.forEach((h) => {
+          if (Array.isArray(h.predicted_coordinate_wgs84) && h.predicted_coordinate_wgs84.length === 2) {
+            g.addBadge(
+              h.predicted_coordinate_wgs84[1],
+              h.predicted_coordinate_wgs84[0],
+              `${h.horizon_label}: ${Number(h.predicted_shift_m).toFixed(0)}m`,
+              { fillColor: '#7c3aed', textColor: '#ffffff' },
+              `${h.horizon_label} forecast: ${Number(h.predicted_shift_m).toFixed(1)} m (${Number(h.lower_m).toFixed(1)} to ${Number(h.upper_m).toFixed(1)} m)`
+            );
+          }
+        });
+      }
+    },
+    drawOsmScenario: (coord, result) => {
+      const g = scenarioGroupRef.current;
+      if (!g) return;
+      g.clearLayers();
+      if (coord) {
+        g.addMarker(coord[1], coord[0], { radius: 6, color: '#fff', weight: 2, fillColor: '#b94c54', fillOpacity: 1 }, 'Hypothetical obstruction point');
+      }
+      const seg = result?.nearest_mapped_segment?.coordinates_wgs84;
+      if (Array.isArray(seg) && seg.length === 2) {
+        g.addPolyline(
+          seg.map(([lng, lat]: [number, number]) => [lat, lng]),
+          { color: '#a84158', weight: 5, opacity: 0.95 },
+          'Hypothetical removed OSM segment'
+        );
+      }
+    },
+    drawMicrozoneVertices: (vertices) => {
+      const g = microzoneDrawRef.current;
+      if (!g) return;
+      g.clearLayers();
+      vertices.forEach(([lng, lat], i) => {
+        g.addMarker(lat, lng, { radius: 5, color: '#fff', weight: 2, fillColor: '#0e5f4d', fillOpacity: 1 }, `Vertex ${i + 1}`);
+      });
+      if (vertices.length >= 3) {
+        g.addPolygon(
+          vertices.map(([lng, lat]) => [lat, lng]),
+          { color: '#0e5f4d', weight: 2, fillColor: '#0e5f4d', fillOpacity: 0.18, dashArray: '4 4' }
+        );
+      } else if (vertices.length === 2) {
+        g.addPolyline(
+          vertices.map(([lng, lat]) => [lat, lng]),
+          { color: '#0e5f4d', weight: 2, dashArray: '4 4' }
+        );
+      }
+    },
+    drawScanAnywhereBox: (bbox, center, label) => {
+      const g = scanBoxGroupRef.current;
+      if (!g) return;
+      g.clearLayers();
+      if (!bbox) return;
+      const [west, south, east, north] = bbox;
+      g.addRectangle(
+        [
+          [south, west],
+          [north, east],
+        ],
+        { color: '#059669', weight: 2.5, fillColor: '#10b981', fillOpacity: 0.14, dashArray: '6 4' },
+        label || 'Selected Nationwide AI Scan AOI'
+      );
+      if (center) {
+        g.addMarker(
+          center[0],
+          center[1],
+          { radius: 6, color: '#ffffff', weight: 2.2, fillColor: '#059669', fillOpacity: 1 },
+          label || 'Scan center'
+        );
+      }
+    },
+  }));
+
+  return <div ref={containerRef} className="w-full h-full" aria-label="Interactive Bangladesh waterway map" />;
+});

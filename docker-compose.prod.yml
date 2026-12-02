@@ -1,0 +1,56 @@
+services:
+  postgis:
+    image: postgis/postgis:16-3.4
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: canalwatchai
+      POSTGRES_USER: canalwatch
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-change-me-in-prod}
+    volumes:
+      - postgis_data:/var/lib/postgresql/data
+    ports:
+      - "5432:5432"
+
+  redis:
+    image: redis:7-alpine
+    restart: unless-stopped
+    ports:
+      - "6379:6379"
+
+  minio:
+    image: minio/minio:latest
+    restart: unless-stopped
+    command: server /data --console-address ":9001"
+    environment:
+      MINIO_ROOT_USER: ${MINIO_ROOT_USER:-canalwatch}
+      MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD:-change-me-in-prod}
+    volumes:
+      - minio_data:/data
+    ports:
+      - "9000:9000"
+      - "9001:9001"
+
+  canalwatchai:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    restart: unless-stopped
+    depends_on:
+      - postgis
+      - redis
+      - minio
+    environment:
+      DATABASE_URL: postgresql+psycopg://canalwatch:${POSTGRES_PASSWORD:-change-me-in-prod}@postgis:5432/canalwatchai
+      REDIS_URL: redis://redis:6379/0
+      S3_ENDPOINT_URL: http://minio:9000
+      S3_BUCKET: canalwatchai-assets
+      API_ADMIN_TOKEN: ${API_ADMIN_TOKEN:-set-secure-admin-token}
+    volumes:
+      - app_data:/app/.data
+    ports:
+      - "8000:8000"
+
+volumes:
+  postgis_data:
+  minio_data:
+  app_data:

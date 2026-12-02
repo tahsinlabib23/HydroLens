@@ -1,0 +1,709 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="theme-color" content="#edf0e9" />
+    <meta name="description" content="CanalWatchAI local satellite screening and field observation workspace for Bangladesh." />
+    <title>CanalWatchAI — Waterway monitoring</title>
+    <link rel="stylesheet" href="styles.css?v=20261124-01" />
+  </head>
+  <body data-view="overview">
+    <div class="app-shell">
+      <aside class="sidebar" aria-label="Main navigation">
+        <a class="brand" href="#overview" aria-label="CanalWatch home">
+          <span class="brand-mark" aria-hidden="true">
+            <svg viewBox="0 0 40 40" fill="none"><path d="M5 7c8 4 8 9 14 12s9 2 16 0M5 18c6 1 8 5 14 8s10 3 16 1M5 29c7-2 9 1 15 4s10 2 15-1" stroke="currentColor" stroke-width="2.5" stroke-linecap="round"/><circle cx="29" cy="10" r="3" fill="currentColor"/></svg>
+          </span>
+          <span class="brand-name">CanalWatch<span>AI</span></span>
+        </a>
+
+        <div class="side-caption">Workspace</div>
+        <nav class="side-nav">
+          <button class="nav-item active" data-nav="overview" type="button">
+            <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M3 3h5v6H3zM12 3h5v4h-5zM12 10h5v7h-5zM3 12h5v5H3z"/></svg>
+            <span>Map &amp; overview</span>
+          </button>
+          <button class="nav-item" data-nav="review" type="button">
+            <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M10 2.5 18 17H2z"/><path class="icon-cut" d="M10 7v4m0 2.8v.2"/></svg>
+            <span>Satellite &amp; ML</span><span class="nav-count" hidden></span>
+          </button>
+          <button class="nav-item" data-nav="hydrology" type="button">
+            <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M2 12c2.5-2 4.5-2 7 0s4.5 2 7 0l2-1.5v4.5l-2 1.5c-2.5 2-4.5 2-7 0s-4.5-2-7 0z"/></svg>
+            <span>Rivers &amp; context</span>
+          </button>
+          <button class="nav-item" data-nav="community" type="button">
+            <svg viewBox="0 0 20 20" aria-hidden="true"><circle cx="7" cy="7" r="3"/><circle cx="14.5" cy="8" r="2.4"/><path d="M1.8 17c.4-3 2.4-4.6 5.2-4.6s4.8 1.6 5.2 4.6m.2-3.8c2.9-.6 5.1.7 5.8 3.8"/></svg>
+            <span>Field data &amp; zones</span>
+          </button>
+          <button class="nav-item" data-nav="reports" type="button">
+            <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M4 2.5h8l4 4V17H4z"/><path class="icon-line" d="M12 2.5v4h4M7 10h6m-6 3h6"/></svg>
+            <span>Evidence reports</span>
+          </button>
+        </nav>
+
+        <div class="side-caption modules-caption">Monitoring modules</div>
+        <div class="module-nav">
+          <button class="module-link selected" type="button" data-module="charlife">
+            <span class="module-dot char-dot"></span><span><strong>CharLife</strong><small>River &amp; char change</small></span>
+          </button>
+          <button class="module-link" type="button" data-module="canalwatch">
+            <span class="module-dot canal-dot"></span><span><strong>CanalWatch</strong><small>Canals &amp; wetlands</small></span>
+          </button>
+        </div>
+
+        <div class="sidebar-bottom">
+          <div class="demo-chip" id="workspace-badge"><span class="demo-dot"></span> API status · connecting</div>
+          <div class="side-user">
+            <div class="user-avatar">DF</div>
+            <div><strong>Delta field team</strong><small>Bangladesh · Observer</small></div>
+            <button class="more-button" aria-label="More workspace options" type="button">···</button>
+          </div>
+        </div>
+      </aside>
+
+      <main class="main-content" id="overview">
+        <header class="topbar">
+          <div class="breadcrumb"><span>Bangladesh</span><span class="crumb-slash">/</span><strong id="breadcrumb-region">Sariakandi</strong></div>
+          <div class="topbar-right">
+            <span class="scene-time" id="connection-status"><span class="scene-dot"></span> Checking local API…</span>
+            <button class="icon-button help-button" type="button" aria-label="About this demonstration" id="about-button">?</button>
+          </div>
+        </header>
+
+        <section class="page-heading">
+          <div>
+            <p class="eyebrow"><span class="eyebrow-rule"></span><span id="module-kicker">CHARLIFE FIELD ATLAS</span></p>
+            <h1 id="page-title">Demonstration dashboard</h1>
+            <p class="heading-copy" id="page-description">Illustrative layout only. Start the local API to load public source data and run a preliminary screen.</p>
+          </div>
+          <div class="heading-tools">
+            <label class="region-select-wrap" for="region-select"><span class="select-label">Monitoring area</span>
+              <select id="region-select" aria-label="Select monitoring area">
+                <option value="sariakandi">Sariakandi · Jamuna</option>
+                <option value="kazipur">Kazipur · Jamuna</option>
+              </select>
+            </label>
+            <button class="outline-button" id="export-geojson" type="button">
+              <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M10 2.5v10m0 0 3.5-3.5M10 12.5 6.5 9M3 13.5v3h14v-3"/></svg>
+              Export GeoJSON
+            </button>
+          </div>
+        </section>
+
+        <nav class="pilot-quick-bar" id="pilot-quick-bar" aria-label="Quick pilot switcher">
+          <button type="button" class="pilot-pill active" data-quick-pilot="bangladesh"><span class="pill-dot" style="background:#0e5f4d"></span>All Bangladesh</button>
+          <button type="button" class="pilot-pill" data-quick-pilot="sariakandi" data-quick-module="charlife"><span class="pill-dot" style="background:#d96b43"></span>Sariakandi · Jamuna</button>
+          <button type="button" class="pilot-pill" data-quick-pilot="kazipur" data-quick-module="charlife"><span class="pill-dot" style="background:#d96b43"></span>Kazipur · Jamuna</button>
+          <button type="button" class="pilot-pill" data-quick-pilot="ramchandrapur" data-quick-module="canalwatch"><span class="pill-dot" style="background:#0f7e94"></span>Ramchandrapur Khal</button>
+          <button type="button" class="pilot-pill" data-quick-pilot="chaktai" data-quick-module="canalwatch"><span class="pill-dot" style="background:#0f7e94"></span>Chaktai Khal</button>
+          <button type="button" class="pilot-pill" data-quick-pilot="arial_beel" data-quick-module="canalwatch"><span class="pill-dot" style="background:#0f7e94"></span>Arial Beel</button>
+        </nav>
+
+        <section class="map-layout" aria-label="Monitoring map and selected observation">
+          <article class="map-card">
+            <div class="map-header">
+              <div class="map-title-group">
+                <span class="map-index">01</span>
+                <div><h2 id="map-title">Jamuna River · Sariakandi</h2><p id="map-subtitle">Bogura District <span class="subtle-divider">/</span> Bangladesh</p></div>
+              </div>
+              <div class="map-actions">
+                <div class="map-search-wrap" id="map-region-search-wrap" hidden>
+                  <input id="map-region-search" type="search" placeholder="Find upazila or pilot…" aria-label="Find Bangladesh upazila or pilot area" autocomplete="off" />
+                  <div class="map-search-results" id="map-region-search-results" role="listbox" hidden></div>
+                </div>
+                <button class="map-action active-view" id="bangladesh-overview" type="button" title="Show full Bangladesh map with rivers and pilot areas" hidden>
+                  <svg viewBox="0 0 20 20" aria-hidden="true"><circle cx="10" cy="10" r="7.5"/><path d="M2.8 10h14.4M10 2.5c2.2 2.2 3.2 4.8 3.2 7.5S12.2 15.3 10 17.5M10 2.5C7.8 4.7 6.8 7.3 6.8 10s1 5.3 3.2 7.5"/></svg><span>Bangladesh</span>
+                </button>
+                <button class="map-action" id="focus-pilot-view" type="button" title="Zoom into the selected pilot area" hidden>
+                  <svg viewBox="0 0 20 20" aria-hidden="true"><circle cx="10" cy="10" r="5"/><path d="M10 2v3m0 10v3M2 10h3m10 0h3"/></svg><span>Pilot zoom</span>
+                </button>
+                <button class="map-action" id="export-map-png" type="button" title="Download current map view as PNG" hidden>
+                  <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M10 3v9.5m0 0 3-3M10 12.5 7 9.5M3.5 14v2.5h13V14"/></svg><span>PNG</span>
+                </button>
+                <button class="map-action" id="compare-toggle" type="button" aria-pressed="true" title="Toggle comparison overlay">
+                  <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M10 3v14M3 6.5h5v7H3zM12 6.5h5v7h-5z"/></svg><span>Compare</span>
+                </button>
+                <button class="map-action" id="layers-button" type="button" aria-expanded="false">
+                  <svg viewBox="0 0 20 20" aria-hidden="true"><path d="m10 2.5 7.5 4L10 10.5l-7.5-4zM2.5 10l7.5 4 7.5-4M2.5 13l7.5 4 7.5-4"/></svg><span>Layers</span>
+                </button>
+              </div>
+            </div>
+
+            <div class="map-stage" id="map-stage">
+              <div id="live-map" class="live-map" hidden aria-label="Live street map with approximate area and analysis overlays"></div>
+              <div class="map-texture"></div>
+              <svg class="delta-map" viewBox="0 0 1000 570" role="img" aria-labelledby="map-svg-title map-svg-desc" preserveAspectRatio="xMidYMid slice">
+                <title id="map-svg-title">Illustrative Jamuna river monitoring map</title>
+                <desc id="map-svg-desc">A demonstration map showing river channels, changing banks, char grids, and a selected retreat observation near Sariakandi.</desc>
+                <defs>
+                  <pattern id="map-grid" width="42" height="42" patternUnits="userSpaceOnUse"><path d="M42 0H0V42" fill="none" stroke="#8c9b87" stroke-opacity=".15" stroke-width="1"/></pattern>
+                  <pattern id="fields" width="118" height="88" patternUnits="userSpaceOnUse" patternTransform="rotate(-7)"><path d="M0 0H118V88H0Z" fill="none" stroke="#c8c6a9" stroke-opacity=".43" stroke-width="1.2"/><path d="M0 42H118M56 0V88" stroke="#c8c6a9" stroke-opacity=".24" stroke-width=".8"/></pattern>
+                  <filter id="soft-glow" x="-40%" y="-40%" width="180%" height="180%"><feGaussianBlur stdDeviation="8" result="blur"/><feMerge><feMergeNode in="blur"/><feMergeNode in="SourceGraphic"/></feMerge></filter>
+                </defs>
+                <rect width="1000" height="570" fill="#e6e8d8"/>
+                <path d="M0 16 166 0l60 73-44 79 37 74-55 61 18 104-80 43L66 570H0zM1000 0H807l-33 73 62 71-32 84 80 47-38 100 47 85-25 110h132z" fill="#d4ddca"/>
+                <path d="M0 16 166 0l60 73-44 79 37 74-55 61 18 104-80 43L66 570H0zM1000 0H807l-33 73 62 71-32 84 80 47-38 100 47 85-25 110h132z" fill="url(#fields)" opacity=".95"/>
+                <path d="M68 82c104 40 173 44 270 25 107-21 161-2 236 48 77 51 135 49 218 16 67-27 132-20 190 8" fill="none" stroke="#adb6a0" stroke-width="2" opacity=".7"/>
+                <path d="M-33 445c97-56 158-81 260-82 93-1 145-39 220-102 71-61 126-79 215-63 114 20 188 11 256-34 47-31 80-48 133-53" fill="none" stroke="#b1b99e" stroke-width="2" opacity=".7"/>
+                <g class="char-water">
+                  <path d="M-32 184c119 32 158 10 269-27 87-29 163-12 247 34 91 51 148 73 244 50 116-27 169-42 307 0v151c-81-21-137-2-228 22-133 35-204 10-316-43-84-39-138-52-232-26-111 31-184 53-291 25z" fill="#80b8b5"/>
+                  <path d="M-32 184c119 32 158 10 269-27 87-29 163-12 247 34 91 51 148 73 244 50 116-27 169-42 307 0v151c-81-21-137-2-228 22-133 35-204 10-316-43-84-39-138-52-232-26-111 31-184 53-291 25z" fill="#78adac" opacity=".55"/>
+                </g>
+                <g class="river-islands">
+                  <path d="M148 207c36-32 82-48 126-47 26 1 46 10 69 20-26 22-53 38-88 44-38 7-73 0-107-17z" fill="#c7d0b2" stroke="#9eae92" stroke-width="1.5"/>
+                  <path d="M365 231c43-40 102-50 149-31 24 10 43 27 68 40-26 31-66 48-112 47-42-1-76-23-105-56z" fill="#d4d5b4" stroke="#9eae92" stroke-width="1.5"/>
+                  <path d="M647 215c28-25 68-38 107-28 35 9 53 30 80 43-32 22-69 32-107 23-34-8-55-22-80-38z" fill="#c7d0b2" stroke="#9eae92" stroke-width="1.5"/>
+                  <path d="M246 294c31-20 71-22 100-8 24 11 38 31 61 47-32 19-77 18-111 1-24-12-36-24-50-40z" fill="#cdd4b9" stroke="#9eae92" stroke-width="1.5"/>
+                </g>
+                <g class="canal-context" style="display:none">
+                  <rect width="1000" height="570" fill="#e5e4d5"/>
+                  <path d="M0 85 248 0M0 163 469 0M67 570 394 0M214 570 512 0M403 570 690 0M604 570 850 0M781 570 1000 149M1000 70 268 570M1000 217 474 570M1000 380 689 570" fill="none" stroke="#cec8b5" stroke-width="7" opacity=".82"/>
+                  <path d="M0 86 248 0M0 164 469 0M67 570 394 0M214 570 512 0M403 570 690 0M604 570 850 0M781 570 1000 149M1000 70 268 570M1000 217 474 570M1000 380 689 570" fill="none" stroke="#f5f1e5" stroke-width="2" opacity=".95"/>
+                  <g fill="#c2cbb7" stroke="#b5bea9" stroke-width="1" opacity=".82">
+                    <path d="m74 102 42-18 24 10-12 26-43 18zM161 118l38-18 20 11-9 29-38 14zM311 69l44-20 17 10-12 31-42 13zM462 124l37-16 21 13-14 27-39 13zM668 79l45-18 24 11-13 31-45 16zM841 157l40-18 26 12-13 31-43 12zM102 357l45-21 22 13-11 31-43 16zM260 426l40-20 25 14-13 29-39 12zM705 369l41-17 24 12-12 31-40 15zM851 464l43-19 20 12-12 31-44 12z"/>
+                  </g>
+                  <path d="M-15 391c105-9 173-56 265-54 101 2 135 39 224 21 83-17 120-72 207-73 120-1 171 76 334 59" fill="none" stroke="#f5f5e9" stroke-width="25" stroke-linecap="round"/>
+                  <path d="M-15 391c105-9 173-56 265-54 101 2 135 39 224 21 83-17 120-72 207-73 120-1 171 76 334 59" fill="none" stroke="#7eb4b2" stroke-width="17" stroke-linecap="round"/>
+                  <path d="M243 337c29-28 49-64 48-111m186 132c14 37 43 62 84 78m126-142c6-34 0-68-16-92" fill="none" stroke="#80b8b5" stroke-width="9" stroke-linecap="round"/>
+                  <path d="M-15 391c105-9 173-56 265-54 101 2 135 39 224 21 83-17 120-72 207-73 120-1 171 76 334 59" fill="none" stroke="#668c7b" stroke-width="1.2" stroke-dasharray="4 6" opacity=".9"/>
+                </g>
+                <path d="M0 16 166 0l60 73-44 79 37 74-55 61 18 104-80 43L66 570H0zM1000 0H807l-33 73 62 71-32 84 80 47-38 100 47 85-25 110h132z" fill="url(#map-grid)" opacity=".6"/>
+                <g class="map-labels">
+                  <text id="map-label-town" x="72" y="112" class="place-label">SARIAKANDI</text><text id="map-label-sub" x="75" y="130" class="place-sub">BOGURA DISTRICT</text>
+                  <text id="map-label-water" x="492" y="202" class="water-label">J A M U N A</text>
+                  <text id="map-label-far-town" x="778" y="423" class="place-label">KAMALPUR</text><text id="map-label-far-sub" x="780" y="441" class="place-sub">UNION PARISHAD</text>
+                  <text id="map-label-char" x="348" y="370" class="char-label">CHAR KALITOLA</text>
+                  <text id="map-label-region" x="749" y="113" class="place-label">KAZIPUR</text><text id="map-label-region-sub" x="750" y="131" class="place-sub">SIRAJGANJ</text>
+                </g>
+                <g class="layer-extent" data-layer="extent">
+                  <g class="char-banklines">
+                    <path d="M206 159c81-50 138-59 226-24s128 79 206 68c62-9 104-40 150-31" fill="none" stroke="#f8f6e9" stroke-width="18" stroke-linecap="round" opacity=".75"/>
+                    <path d="M206 159c81-50 138-59 226-24s128 79 206 68c62-9 104-40 150-31" fill="none" stroke="#4e7b74" stroke-width="2" stroke-dasharray="6 7" opacity=".83"/>
+                    <path class="char-current-bank" d="M185 158c87-58 147-67 242-29s145 91 224 73c64-15 108-48 155-37" fill="none" stroke="#d36a4e" stroke-width="3.5" stroke-linecap="round"/>
+                    <path d="M185 158c87-58 147-67 242-29s145 91 224 73c64-15 108-48 155-37" fill="none" stroke="#d36a4e" stroke-width="13" stroke-linecap="round" opacity=".12" filter="url(#soft-glow)"/>
+                  </g>
+                  <g class="canal-banklines" style="display:none">
+                    <path d="M-15 391c105-9 173-56 265-54 101 2 135 39 224 21 83-17 120-72 207-73 120-1 171 76 334 59" fill="none" stroke="#f8f6e9" stroke-width="24" stroke-linecap="round" opacity=".78"/>
+                    <path d="M-15 391c105-9 173-56 265-54 101 2 135 39 224 21 83-17 120-72 207-73 120-1 171 76 334 59" fill="none" stroke="#4e7b74" stroke-width="2" stroke-dasharray="6 7" opacity=".83"/>
+                    <path class="canal-current-channel" d="M-15 398c105-9 173-56 265-54 101 2 135 39 224 21 83-17 120-72 207-73 120-1 171 76 334 59" fill="none" stroke="#d36a4e" stroke-width="3.5" stroke-linecap="round"/>
+                  </g>
+                </g>
+                <g class="layer-grid" data-layer="grid">
+                  <path d="m484 226 35-16 39 15-3 35-35 21-38-20z" fill="#e9c978" fill-opacity=".3" stroke="#8b7650" stroke-width="1.5" stroke-dasharray="5 4"/>
+                  <path d="m550 249 39-13 33 22-9 35-39 12-30-22z" fill="#e9c978" fill-opacity=".23" stroke="#8b7650" stroke-width="1.5" stroke-dasharray="5 4"/>
+                  <path d="m423 258 38-16 26 18-6 34-37 13-26-23z" fill="#e9c978" fill-opacity=".23" stroke="#8b7650" stroke-width="1.5" stroke-dasharray="5 4"/>
+                  <text id="map-grid-label-1" x="505" y="250" class="grid-label">C-04</text><text id="map-grid-label-2" x="559" y="273" class="grid-label">C-05</text>
+                </g>
+                <g class="layer-transects" data-layer="transects">
+                  <g class="char-transects">
+                    <path d="m227 117 17 73m56-102 18 75m57-81 19 72m53-57 19 74m56-35 11 71m57-51 2 74m53-84-7 75m53-95-9 71" stroke="#8f5648" stroke-width="1.3" stroke-dasharray="3 5" opacity=".8"/>
+                    <circle cx="244" cy="185" r="3" fill="#8f5648"/><circle cx="301" cy="160" r="3" fill="#8f5648"/><circle cx="377" cy="151" r="3" fill="#8f5648"/><circle cx="454" cy="161" r="3" fill="#8f5648"/><circle cx="528" cy="174" r="3" fill="#8f5648"/><circle cx="601" cy="179" r="3" fill="#8f5648"/>
+                  </g>
+                  <g class="canal-sar" style="display:none">
+                    <path d="m272 275 8 30m52-83 7 32m91 86 11 31m93-111 5 33m86-90 2 35m87 98-7 34m64-84-12 31" stroke="#385d59" stroke-width="4" stroke-linecap="round" opacity=".66"/>
+                    <path d="m272 275 8 30m52-83 7 32m91 86 11 31m93-111 5 33m86-90 2 35m87 98-7 34m64-84-12 31" stroke="#e5c777" stroke-width="1.3" stroke-linecap="round"/>
+                  </g>
+                </g>
+                <g class="layer-hotspots" data-layer="hotspots">
+                  <circle cx="537" cy="282" r="22" fill="#d26449" fill-opacity=".13"/><circle cx="537" cy="282" r="10" fill="#d26449" stroke="#fff7e8" stroke-width="3"/><circle cx="537" cy="282" r="3" fill="#fff7e8"/>
+                  <path d="M539 305v18" stroke="#9c4835" stroke-width="1.5"/><rect x="550" y="287" width="125" height="33" rx="5" fill="#fffdf5" stroke="#d8d1bf"/><text id="hotspot-name" x="560" y="301" class="hotspot-name">Illustrative marker</text><text id="hotspot-meta" x="560" y="313" class="hotspot-meta">not a detected change</text>
+                </g>
+                <g class="north-mark"><text x="934" y="64">N</text><path d="m940 71-5 14 5-3 5 3z"/></g>
+                <g class="scale-mark"><path d="M60 515h96m-96-5v10m96-10v10"/><text x="60" y="536">not to scale</text></g>
+              </svg>
+              <div class="map-top-badge"><span class="badge-pulse"></span><span id="map-status">Illustrative diagram · no live layers</span><span class="badge-separator">·</span><span id="map-layer-label">not georeferenced</span></div>
+              <div class="map-change-banner" id="map-change-banner" hidden></div>
+              <div class="map-tools-float"><button id="zoom-in" aria-label="Zoom in" type="button">+</button><button id="zoom-out" aria-label="Zoom out" type="button">−</button><button id="recenter" aria-label="Reset map view" type="button"><svg viewBox="0 0 20 20"><path d="M10 2v4m0 8v4M2 10h4m8 0h4"/><circle cx="10" cy="10" r="5.5"/></svg></button></div>
+              <div class="map-legend"><span class="legend-title">Illustrative key</span><span><i class="legend-current"></i>Diagram line</span><span><i class="legend-prior"></i>Example line</span><span><i class="legend-char"></i>Not a boundary</span></div>
+              <div class="live-map-legend" id="live-map-legend" hidden aria-label="Live map key">
+                <span><i class="live-swatch river"></i>Rivers</span>
+                <span><i class="live-swatch canal"></i>Canals / Khals</span>
+                <span><i class="live-swatch wetland"></i>Wetland</span>
+                <span><i class="live-swatch aoi"></i>Review AOI</span>
+                <span><i class="live-swatch change"></i><em id="legend-loss-label">Exposed char / Water→Land</em></span>
+                <span><i class="live-swatch new-water"></i><em id="legend-gain-label">New water / Bank cut</em></span>
+              </div>
+              <div class="layers-popover" id="layers-popover" hidden>
+                <strong>Visible layers</strong>
+                <div id="demo-layer-options">
+                  <label><input type="checkbox" data-layer-control="extent" checked /> <span id="layer-main-label">Water extent &amp; bank shift</span></label>
+                  <label><input type="checkbox" data-layer-control="transects" checked /> <span id="layer-detail-label">Erosion transects</span></label>
+                  <label><input type="checkbox" data-layer-control="grid" checked /> <span id="layer-zone-label">Char micro-zones</span></label>
+                  <label><input type="checkbox" data-layer-control="hotspots" checked /> Watch points</label>
+                </div>
+                <div id="live-layer-options" hidden>
+                  <label><input type="checkbox" data-live-layer="water-loss" checked /> Candidate water-to-land change</label>
+                  <label><input type="checkbox" data-live-layer="ml-prob" checked /> ML change probability overlay</label>
+                  <label><input type="checkbox" data-live-layer="new-water" checked /> New-water context</label>
+                  <label><input type="checkbox" data-live-layer="detail" /> Subclass details</label>
+                  <label><input type="checkbox" data-live-layer="high-vv" /> High-VV radar proxy</label>
+                  <label><input type="checkbox" data-live-layer="aoi" checked /> Approximate review area</label>
+                  <label><input type="checkbox" data-live-layer="osm-waterways" checked /> Mapped OSM rivers &amp; canal channels</label>
+                  <label><input type="checkbox" data-live-layer="osm-wetlands" checked /> Mapped wetland polygon · OSM</label>
+                  <label><input type="checkbox" data-live-layer="hydrorivers" checked /> HydroRIVERS major-river channels</label>
+                  <label><input type="checkbox" data-live-layer="hydrobasins" /> HydroBASINS level-12 subbasins</label>
+                  <label><input type="checkbox" data-live-layer="admin-boundaries" /> ADM3 Upazila + ADM4 union/city context · geoBoundaries</label>
+                  <label><input type="checkbox" data-live-layer="baseline" /> Uploaded reference polygons</label>
+                  <label><input type="checkbox" data-live-layer="microzones" /> Operator zones · unverified</label>
+                  <small>OSM waterways and wetland outlines are contributor-mapped context, not official boundaries. The Arial Beel outline is the mapped polygon; its satellite-analysis sample window covers only a small part of the wetland. HydroRIVERS and HydroBASINS use 15-arc-second source data, about 500 m at the equator; basin routing does not model urban canals, local drainage, flood depth, or waterlogging. geoBoundaries ADM3 and ADM4 outlines are simplified, vintage 2020, and licensed CC BY 3.0 IGO; union/city names and boundaries need local confirmation. None of these layers is cadastral or a legal canal boundary. Pilot outlines are approximate; high-VV signals are proxies.</small>
+                </div>
+              </div>
+              <div class="map-scale-label" id="map-scale-label">Illustrative geography · not for navigation</div>
+            </div>
+
+            <div class="live-timeline-bar" id="live-timeline-bar" hidden aria-label="Saved analysis timeline and quick layer filters">
+              <div class="live-timeline-top">
+                <div class="live-timeline-controls">
+                  <button class="outline-button" id="live-timeline-prev" type="button" title="Older saved review">‹</button>
+                  <button class="outline-button" id="live-timeline-play" type="button" title="Step through saved reviews">Play</button>
+                  <button class="outline-button" id="live-timeline-next" type="button" title="Newer saved review">›</button>
+                </div>
+                <div class="live-timeline-slider-wrap">
+                  <div class="live-timeline-meta">
+                    <strong id="live-timeline-date">Saved review timeline</strong>
+                    <span id="live-timeline-count">0 / 0</span>
+                  </div>
+                  <input id="live-timeline-slider" type="range" min="0" max="0" value="0" aria-label="Select saved satellite analysis by date" />
+                </div>
+              </div>
+              <div class="quick-layer-chips" id="quick-layer-chips" aria-label="Quick map layer filters">
+                <button type="button" class="layer-chip active" data-quick-layer="water-loss">Water loss</button>
+                <button type="button" class="layer-chip active" data-quick-layer="ml-prob">ML prob</button>
+                <button type="button" class="layer-chip active" data-quick-layer="new-water">New water</button>
+                <button type="button" class="layer-chip active" data-quick-layer="osm-waterways">Canals / OSM</button>
+                <button type="button" class="layer-chip active" data-quick-layer="hydrorivers">Rivers</button>
+                <button type="button" class="layer-chip" data-quick-layer="detail">Subclasses</button>
+                <button type="button" class="layer-chip" data-quick-layer="high-vv">High-VV</button>
+                <button type="button" class="layer-chip" data-quick-layer="microzones">Microzones</button>
+                <button type="button" class="layer-chip ml-action-chip" id="run-ml-classifier" title="Run multi-feature optical/SAR ML change classifier on current analysis">Run ML classifier</button>
+              </div>
+              <div class="ml-classifier-bar" id="ml-classifier-bar" hidden role="status"></div>
+            </div>
+
+            <div class="timeline-bar" hidden>
+              <button class="play-button" id="timeline-play" type="button" aria-label="Play image timeline"><svg viewBox="0 0 20 20"><path d="m7 4 9 6-9 6z"/></svg></button>
+              <div class="timeline-main">
+                <div class="timeline-title-row"><div><strong>Change through time</strong><span class="timeline-description" id="timeline-description">Bankline movement from 2016 to 2026</span></div><strong class="timeline-year" id="timeline-year">2026</strong></div>
+                <input id="timeline-slider" aria-label="Map observation year" type="range" min="2016" max="2026" value="2026" />
+                <div class="timeline-ticks"><span>2016</span><span>2019</span><span>2022</span><span>2026</span></div>
+              </div>
+              <div class="scene-note"><span class="scene-note-icon">⌁</span><span><strong>10 year</strong><small>lookback window</small></span></div>
+            </div>
+          </article>
+
+          <aside class="inspector" aria-label="Selected area details">
+            <div class="inspector-heading"><div><p class="eyebrow small-eyebrow">SELECTED WATCH AREA</p><h2 id="site-name">Sariakandi char belt</h2></div><button class="dots-button" aria-label="Watch area options" type="button">···</button></div>
+            <div class="site-meta"><span class="location-pin"><svg viewBox="0 0 18 18"><path d="M14.8 7.3c0 4.4-5.8 9-5.8 9s-5.8-4.6-5.8-9a5.8 5.8 0 1 1 11.6 0Z"/><circle cx="9" cy="7.2" r="1.7"/></svg></span><span id="site-location">Sariakandi Upazila, Bogura</span><span class="coordinate-text" id="site-coordinates">No live monitoring boundary loaded</span></div>
+
+            <div class="risk-summary">
+              <div class="risk-top"><span class="risk-label"><i class="risk-indicator"></i><span id="risk-status">No live screening result</span></span><span class="confidence-tag" id="confidence-tag">No analysis loaded</span></div>
+              <div class="risk-reading"><strong id="risk-value">—</strong><div><span id="risk-period-label">No calibrated model</span><small id="risk-change">No forecast or risk score available</small></div></div>
+              <div class="risk-meter"><span id="risk-meter-fill" style="width:0%"></span></div>
+              <div class="risk-foot"><span>No live result</span><strong id="retreat-rate">No measurement available</strong></div>
+            </div>
+
+            <div class="metric-row">
+              <div class="metric"><span>Crop window</span><strong id="planting-window">Not assessed</strong><em class="metric-tag caution" id="planting-tag">No validated crop calendar</em></div>
+              <div class="metric"><span>Char stability</span><strong id="stability-score">Not calibrated</strong><em class="metric-tag stable" id="stability-tag">No time series</em></div>
+            </div>
+
+            <div class="advisory-box">
+              <div class="advisory-head"><span class="advisory-icon"><svg viewBox="0 0 20 20"><path d="M10 2.5v2m0 11v2M2.5 10h2m11 0h2M4.7 4.7l1.4 1.4m7.8 7.8 1.4 1.4m0-10.6-1.4 1.4m-7.8 7.8-1.4 1.4"/><circle cx="10" cy="10" r="4"/></svg></span><strong>Field advisory</strong><span class="advisory-lang">বাংলা · BN</span></div>
+              <p class="bangla-copy" id="bangla-advisory" lang="bn">এই ডেমোতে যাচাইকৃত পূর্বাভাস, ফসলের পরামর্শ বা বাস্তব পর্যবেক্ষণ নেই।</p>
+              <div class="advisory-actions"><button class="listen-button" id="listen-button" type="button"><svg viewBox="0 0 20 20"><path d="M3 8v4h3l4 3V5L6 8zM13 7.5a4 4 0 0 1 0 5m2-7a7 7 0 0 1 0 9"/></svg>Listen</button><button class="text-button" id="call-flow-button" type="button">IVR options <span>1 · 2 · 3</span></button></div>
+            </div>
+
+            <div class="inspector-footer"><span class="data-source-mark">i</span><span>Scenario data for interface demonstration.</span><button type="button" id="source-info">About data</button></div>
+          </aside>
+        </section>
+
+        <section class="live-workspace" id="live-workspace" hidden aria-label="Live satellite data workspace">
+          <div class="live-section-heading">
+            <div><p class="eyebrow small-eyebrow">PUBLIC CATALOG · LOCAL PROCESSING</p><h2>Live data workspace</h2>
+              <p>Search public satellite scenes, compare a pair, then run a preliminary change screen over the selected pilot area.</p></div>
+            <span class="screening-badge">Screening only · field review required</span>
+          </div>
+          <div class="live-grid">
+            <article class="live-panel provider-panel">
+              <details class="context-accordion" open>
+                <summary>Riverbank erosion, JRC water history &amp; 90d/1y forecast</summary>
+                <div class="context-accordion-body">
+                  <h3 class="weather-title">Historical surface-water context</h3><div id="surface-water-summary" class="weather-summary">Loading JRC water history…</div>
+                  <h3 class="weather-title">Water persistence chronology</h3><div id="water-history-summary" class="weather-summary">Loading annual and monthly water history…</div>
+                  <section id="bank-shift-panel" class="weather-summary bank-shift-panel" hidden aria-labelledby="bank-shift-title">
+                    <strong id="bank-shift-title">Retrospective riverbank position &amp; forecast · JRC</strong>
+                    <p>On the live map, start inside the river and finish on land across one bank. Draw roughly perpendicular to the bank. Separate annual (1984–2021) and monthly (2022–2024) JRC histories are shown.</p>
+                    <div class="bank-shift-actions">
+                      <button class="outline-button" id="draw-bank-transect" type="button">Draw transect on map</button>
+                      <button class="primary-button" id="measure-bank-transect" type="button" disabled>Measure JRC history</button>
+                      <button class="outline-button" id="forecast-bank-transect" type="button" disabled>Forecast 90d / 1y shift</button>
+                      <button class="outline-button" id="clear-bank-transect" type="button" disabled>Clear</button>
+                      <button class="outline-button" id="download-bank-shift" type="button" disabled>Download results</button>
+                    </div>
+                    <p id="bank-shift-status" role="status" aria-live="polite">Use this exploratory measurement for the Sariakandi or Kazipur Jamuna reach.</p>
+                    <div id="bank-shift-results" class="bank-shift-results" hidden></div>
+                    <div class="bank-profile-block">
+                      <h4>50 m bankline profile</h4>
+                      <p>Draw two points along one approximate bank, in order. Each station samples a perpendicular 600 m line at up to 50 m spacing.</p>
+                      <div class="bank-shift-actions bank-profile-actions">
+                        <button class="outline-button" id="draw-bank-profile" type="button">Draw bankline on map</button>
+                        <label for="bank-profile-land-side">Land side
+                          <select id="bank-profile-land-side"><option value="left">Left of line (first → second)</option><option value="right">Right of line (first → second)</option></select>
+                        </label>
+                        <button class="primary-button" id="measure-bank-profile" type="button" disabled>Measure 50 m profile</button>
+                        <button class="outline-button" id="clear-bank-profile" type="button" disabled>Clear profile</button>
+                        <button class="outline-button" id="download-bank-profile" type="button" disabled>Download profile</button>
+                      </div>
+                      <p id="bank-profile-status" role="status" aria-live="polite">For Sariakandi or Kazipur: draw a short line along one bank, then select its land side.</p>
+                      <div id="bank-profile-results" class="bank-shift-results" hidden></div>
+                    </div>
+                  </section>
+                  <h3 class="weather-title">Observed non-water streaks</h3><div id="water-persistence-summary" class="weather-summary">Loading latest-map persistence context…</div>
+                </div>
+              </details>
+
+              <details class="context-accordion" open>
+                <summary>Mapped OSM canals, wetlands &amp; connectivity scenario</summary>
+                <div class="context-accordion-body">
+                  <h3 class="weather-title">Mapped waterways · OpenStreetMap</h3><div id="osm-waterway-summary" class="weather-summary">Loading local OSM waterway context…</div>
+                  <h3 class="weather-title">Mapped wetland polygon · OpenStreetMap</h3><div id="osm-wetland-summary" class="weather-summary">Loading local OSM wetland context…</div>
+                  <section class="weather-summary osm-scenario-panel" aria-labelledby="osm-scenario-title">
+                    <h4 id="osm-scenario-title">Mapped network connectivity scenario</h4>
+                    <p>Mark a hypothetical obstruction point near a mapped OSM waterway. The local graph removes only the closest mapped segment and compares undirected connectivity.</p>
+                    <div class="bank-shift-actions">
+                      <button class="outline-button" id="draw-osm-scenario" type="button">Mark point on map</button>
+                      <button class="primary-button" id="analyze-osm-scenario" type="button" disabled>Compare connectivity</button>
+                      <button class="outline-button" id="clear-osm-scenario" type="button" disabled>Clear scenario</button>
+                      <button class="outline-button" id="download-osm-scenario" type="button" disabled>Download result</button>
+                    </div>
+                    <p id="osm-scenario-status" role="status" aria-live="polite">Choose a CanalWatch area, mark a point on the map, then compare the mapped topology.</p>
+                    <div id="osm-scenario-results" class="bank-shift-results" hidden></div>
+                  </section>
+                </div>
+              </details>
+
+              <details class="context-accordion">
+                <summary>24-month Sentinel-2 spectral history &amp; NISAR L-band</summary>
+                <div class="context-accordion-body">
+                  <div class="spectral-history-block">
+                    <div class="spectral-history-heading"><div><h3>24-month optical spectral history</h3><p>One clearest available Sentinel-2 scene per month · Bangladesh AOI average</p></div>
+                      <div class="spectral-history-actions"><button class="outline-button" id="download-spectral-history" type="button" disabled>Download CSV</button><button class="outline-button" id="build-spectral-history" type="button">Build 24-month history</button></div></div>
+                    <div id="spectral-history-status" class="weather-summary" role="status">Load or build an exploratory monthly optical history.</div>
+                    <div id="spectral-history-chart" class="spectral-history-chart" hidden></div>
+                    <details id="spectral-history-months" class="spectral-history-months" hidden><summary>Monthly scene and valid-pixel coverage</summary><div id="spectral-history-month-list"></div></details>
+                  </div>
+                  <h3 class="weather-title">NISAR L-band context</h3><div id="nisar-context-summary" class="weather-summary">Loading local NISAR layers…</div>
+                </div>
+              </details>
+
+              <details class="context-accordion">
+                <summary>Weather, rainfall (IMERG / CHIRPS / BAMIS) &amp; river flow (GloFAS / FFWC)</summary>
+                <div class="context-accordion-body">
+                  <h3 class="weather-title">Weather guidance</h3><div id="weather-summary" class="weather-summary">Loading weather-model guidance…</div>
+                  <h3 class="weather-title">Observed rainfall · BAMIS gauges</h3><div id="rainfall-observation-summary" class="weather-summary">Loading public rain-gauge observations…</div>
+                  <h3 class="weather-title">Satellite rainfall context · NASA GPM IMERG</h3><div id="imerg-rainfall-summary" class="weather-summary">Loading cached satellite rainfall…</div>
+                  <h3 class="weather-title">Historical rainfall · CHIRPS v3</h3><div id="chirps-rainfall-summary" class="weather-summary">Loading cached CHIRPS rainfall history…</div>
+                  <h3 class="weather-title">Jamuna river-flow context · GloFAS</h3><div id="river-discharge-summary" class="weather-summary">Non-commercial terms accepted. The live feed is not validated for operational use; a manually requested research preview is available on the <a href="/glofas-cell-review" target="_blank" rel="noopener noreferrer">Jamuna cell review page</a>.</div>
+                  <h3 class="weather-title">Official FFWC water-level references</h3>
+                  <div class="weather-summary" aria-label="Official Flood Forecasting and Warning Centre references">
+                    <p>Open the BWDB FFWC pages for published observations and forecasts, and check the source update time before relying on a view.</p>
+                    <a href="https://ffwc.gov.bd/app/observed-water-level" target="_blank" rel="noopener noreferrer">Observed water levels</a> ·
+                    <a href="https://ffwc.gov.bd/app/forecast-water-level" target="_blank" rel="noopener noreferrer">Forecast water levels</a> ·
+                    <a href="https://ffwc.gov.bd/app/ten-days-forecast" target="_blank" rel="noopener noreferrer">10-day forecast</a> ·
+                    <a href="https://ffwc.gov.bd/app/fifteen-days-forecast" target="_blank" rel="noopener noreferrer">15-day forecast</a>
+                  </div>
+                </div>
+              </details>
+
+              <details class="context-accordion">
+                <summary>Terrain (DEM), soil, crops (BARC / BAMIS) &amp; land references</summary>
+                <div class="context-accordion-body">
+                  <h3 class="weather-title">Terrain surface context</h3><div id="terrain-summary" class="weather-summary">Loading Copernicus DEM context…</div>
+                  <h3 class="weather-title">Regional soil-property context</h3><div id="soilgrids-summary" class="weather-summary">Loading SoilGrids context…</div>
+                  <h3 class="weather-title">BAMIS crop seasons · BARC upazila zoning context</h3><div id="crop-calendar-summary" class="weather-summary">Loading regional crop references…</div>
+                  <h3 class="weather-title">BARC crop suitability · upazila reference only</h3><div id="barc-crop-suitability-summary" class="weather-summary">Loading public BARC suitability data…</div>
+                  <h3 class="weather-title">BARC GIS reference layers</h3>
+                  <div class="weather-summary" aria-label="Potential BARC GIS reference layers">
+                    <p>BARC describes 1:50,000 upazila spatial data for 460 upazilas. Available layers and pilot coverage are unconfirmed.</p>
+                    <a href="https://apps.barc.gov.bd/maps/index.php?t=shape_file" target="_blank" rel="noopener noreferrer">Open BARC shapefile portal</a> ·
+                    <a href="https://barc.gov.bd/pages/static-pages/6922dfed933eb65569e24b15" target="_blank" rel="noopener noreferrer">Read BARC spatial database description</a>
+                  </div>
+                  <h3 class="weather-title">Official land-use lookup · Smart Bhumi Naksha</h3>
+                  <div class="weather-summary" aria-label="Official Bangladesh land-use lookup reference">
+                    <p>Use the Ministry of Land viewer for manual division, district, upazila, mouza, sheet, and plot lookup where coverage is available.</p>
+                    <a href="https://map.land.gov.bd/" target="_blank" rel="noopener noreferrer">Open Smart Bhumi Naksha</a> ·
+                    <a href="https://map.land.gov.bd/assets/user-manual/LandUserManual_v1.pdf" target="_blank" rel="noopener noreferrer">Read the official user manual</a>
+                  </div>
+                </div>
+              </details>
+
+              <details class="context-accordion">
+                <summary>Connected data providers &amp; system status</summary>
+                <div class="context-accordion-body">
+                  <div id="provider-grid" class="provider-grid"><p>Loading provider status…</p></div>
+                </div>
+              </details>
+            </article>
+            <article class="live-panel scene-panel"><h3>Find satellite scenes</h3>
+              <form id="scene-search-form" class="scene-search-form">
+                <label>Sensor<select id="scene-collection"><option value="sentinel-2">Sentinel-2 optical</option><option value="sentinel-1">Sentinel-1 radar</option><option value="landsat">Landsat 8/9 optical</option></select></label>
+                <label>From<input id="scene-start" type="date" required /></label>
+                <label>Through<input id="scene-end" type="date" required /></label>
+                <label class="cloud-filter">Maximum cloud cover <span><input id="scene-cloud" type="number" min="0" max="100" value="80" />%</span></label>
+                <button class="primary-button" type="submit" id="scene-search-button">Search scenes</button>
+              </form>
+              <p class="workspace-message" id="scene-search-message" role="status">Pick a sensor and date range to search the catalog.</p>
+              <div id="scene-selectors" class="scene-selectors" hidden>
+                <label>Earlier reference<select id="before-scene"></select></label>
+                <label>Later comparison<select id="after-scene"></select></label>
+                <label class="optional-radar">Earlier radar · optional<select id="before-radar"><option value="">Search scenes to load radar pair</option></select></label>
+                <label class="optional-radar">Later radar · optional<select id="after-radar"><option value="">Search scenes to load radar pair</option></select></label>
+                <label class="threshold-override">MNDWI threshold override · optional<input id="mndwi-water-threshold" type="number" min="-5" max="5" step="0.01" placeholder="Workspace default" /></label>
+                <small class="threshold-override-note">Use a reviewed calibration candidate for this analysis only. Leave blank for the workspace default; this does not calibrate SAR or water-fraction thresholds.</small>
+                <button class="primary-button" id="run-analysis" type="button">Run paired screening</button>
+              </div>
+              <div id="scene-previews" class="scene-preview-panel" aria-label="Selected satellite scene quicklooks" hidden>
+                <div id="scene-swipe-compare" class="scene-swipe-compare" hidden>
+                  <div class="scene-swipe-stage" id="scene-swipe-stage" role="img" aria-label="Swipe comparison of earlier and later satellite catalog quicklooks">
+                    <img id="scene-swipe-after" alt="Later satellite catalog quicklook" />
+                    <img id="scene-swipe-before" alt="Earlier satellite catalog quicklook" />
+                    <span class="scene-swipe-label scene-swipe-label-before" id="scene-swipe-before-label">Earlier</span>
+                    <span class="scene-swipe-label scene-swipe-label-after" id="scene-swipe-after-label">Later</span>
+                    <span class="scene-swipe-divider" aria-hidden="true"></span>
+                  </div>
+                  <div class="scene-swipe-details">
+                    <div><strong id="before-preview-title">Earlier optical scene</strong><p id="before-preview-caption"></p></div>
+                    <div><strong id="after-preview-title">Later optical scene</strong><p id="after-preview-caption"></p></div>
+                  </div>
+                  <label class="scene-swipe-control" for="scene-swipe-range"><span>Swipe to compare</span><output id="scene-swipe-value" for="scene-swipe-range">50%</output><input id="scene-swipe-range" type="range" min="0" max="100" step="1" value="50" aria-label="Earlier-scene share of the swipe comparison" /></label>
+                </div>
+                <div id="scene-optical-preview-pair" class="scene-preview-pair">
+                  <figure><figcaption id="before-preview-fallback-title">Earlier optical scene</figcaption><img id="before-preview" alt="Earlier satellite scene quicklook" /><p id="before-preview-fallback-caption"></p></figure>
+                  <figure><figcaption id="after-preview-fallback-title">Later optical scene</figcaption><img id="after-preview" alt="Later satellite scene quicklook" /><p id="after-preview-fallback-caption"></p></figure>
+                </div>
+                <div class="scene-preview-pair scene-radar-preview-pair">
+                  <figure id="before-radar-preview-figure" hidden><figcaption>Earlier paired Sentinel-1 scene</figcaption><img id="before-radar-preview" alt="Earlier paired Sentinel-1 catalog quicklook" /><p id="before-radar-preview-caption"></p></figure>
+                  <figure id="after-radar-preview-figure" hidden><figcaption>Later paired Sentinel-1 scene</figcaption><img id="after-radar-preview" alt="Later paired Sentinel-1 catalog quicklook" /><p id="after-radar-preview-caption"></p></figure>
+                </div>
+              </div>
+              <p class="scene-preview-note" id="scene-preview-note" hidden>Catalog quicklooks aid scene selection; they are provider-rendered previews, not the analysis rasters or a calibrated SAR visualization.</p>
+              <div class="job-status" id="job-status" role="status" hidden></div>
+              <details class="nisar-browser">
+                <summary>Search NASA NISAR L-band scenes</summary>
+                <p>Public GCOV discovery is available for recent acquisitions. With local Earthdata Login, select a granule to request HH/HV GeoTIFF layers. If those layers are already installed and only their mask is missing, request the valid-sample mask alone. Paired Sentinel analysis uses NISAR only for time-matched descriptive context.</p>
+                <label class="nisar-mask-only-control"><input id="nisar-mask-only" type="checkbox" /> Request valid-sample mask only for existing HH/HV layers</label>
+                <form id="nisar-search-form" class="nisar-search-form">
+                  <label>From<input id="nisar-start" type="date" required /></label>
+                  <label>Through<input id="nisar-end" type="date" required /></label>
+                  <button class="outline-button" type="submit" id="nisar-search-button">Search NISAR</button>
+                </form>
+                <div id="nisar-search-results" class="nisar-search-results" role="status">Choose dates to search NASA CMR.</div>
+              </details>
+            </article>
+          </div>
+          <article class="live-panel live-results" id="live-results" hidden>
+            <div class="live-results-heading"><div><h3 id="live-result-title">Saved paired-scene review</h3><p id="live-result-note">Preliminary screening result awaiting field verification.</p><label class="analysis-history-control" for="analysis-history-select"><span>Saved reviews for this pilot</span><select id="analysis-history-select" aria-label="Choose a saved analysis review"><option value="">Loading saved reviews…</option></select></label></div>
+              <div class="result-downloads"><a class="outline-button" id="download-live-report" href="#" download>Download review PDF</a><a class="outline-button" id="download-live-raster" href="#" download>Download GeoTIFF</a><a class="outline-button" id="download-live-bundle" href="#" download>Download review bundle</a></div></div>
+            <div id="live-metrics" class="live-metrics"></div>
+            <section class="event-inspector" id="event-inspector" hidden aria-labelledby="event-inspector-title">
+              <div class="event-inspector-heading"><div><h4 id="event-inspector-title">Candidate event · five-panel review</h4><p id="event-review-window">Waiting for scene dates.</p></div><span>Pending field review</span></div>
+              <div class="event-review-grid">
+                <figure class="event-review-frame"><figcaption id="event-baseline-title">Historic optical baseline</figcaption><img id="event-baseline-preview" alt="Historic optical baseline catalog quicklook" hidden /><p id="event-baseline-caption">No optical baseline is available.</p></figure>
+                <figure class="event-review-frame"><figcaption id="event-current-title">Current optical scene</figcaption><img id="event-current-preview" alt="Current optical comparison catalog quicklook" hidden /><p id="event-current-caption">No optical comparison is available.</p></figure>
+                <figure class="event-review-frame"><figcaption id="event-radar-title">Sentinel-1 radar view</figcaption><img id="event-radar-preview" alt="Sentinel-1 comparison catalog quicklook" hidden /><p id="event-radar-caption">No date-matched radar scene was used.</p></figure>
+                <article class="event-review-frame event-signature-frame"><h5>24-month spectral signature</h5><div id="event-spectral-chart" class="event-spectral-chart" role="img" aria-label="Monthly area-average spectral indices"></div><p id="event-spectral-caption">Loading monthly history for this pilot area…</p><button class="text-button" id="event-spectral-aoi" type="button" hidden>Show AOI-wide history</button><a class="text-button" id="event-spectral-report" href="#" download hidden>Download candidate review PDF</a></article>
+                <article class="event-review-frame event-nisar-frame"><h5>Co-timed NISAR L-band context</h5><p id="event-nisar-caption">Waiting for a time-matched NISAR comparison.</p></article>
+              </div>
+              <p class="event-review-caveat">The transition is bracketed by scene dates; this does not identify an exact fill date or cause. Images are provider-rendered quicklooks, not the analysis rasters; Sentinel-1 previews are not calibrated visualizations. The AOI-wide chart is descriptive. Select a candidate polygon on the map to compute its monthly spectral sample; sparse pixels, resampled SWIR, cloud gaps, and the uncalibrated screen limit interpretation. NISAR statistics are a single-date, native-pixel context comparison; they do not alter classifications or establish change.</p>
+            </section>
+            <details class="limitations-details" id="field-validation-details"><summary>Water-screen holdout comparison</summary><div id="field-validation-summary"><p>Waiting for reviewed holdout labels and matching pixels.</p></div></details>
+            <details class="limitations-details"><summary>Method, confidence and limitations</summary><div id="live-limitations"></div></details>
+          </article>
+          <div class="live-footnote">Satellite scenes are candidate imagery. This system runs transparent screening rules and JRC historical context; it does not provide validated deep-learning predictions, official FFWC warnings, legal parcel findings, or crop-safety advice.</div>
+        </section>
+
+        <section class="lower-grid" aria-label="Supporting monitoring details">
+          <article class="chart-card" hidden>
+            <div class="section-heading"><div><p class="eyebrow small-eyebrow">RIVER EDGE</p><h2 id="chart-heading">Bank retreat by season</h2></div><button class="select-like" type="button" id="chart-unit">Metres / year <span>⌄</span></button></div>
+            <div class="chart-legend"><span><i class="chart-line-key"></i>Observed shift <small>(demo)</small></span><span><i class="chart-band-key"></i>Forecast envelope</span></div>
+            <div class="chart-wrap">
+              <div class="chart-y-labels"><span>40 m</span><span>30 m</span><span>20 m</span><span>10 m</span><span>0</span></div>
+              <svg class="retreat-chart" viewBox="0 0 760 150" preserveAspectRatio="none" role="img" aria-label="Illustrative chart of seasonal bank retreat since 2019">
+                <defs><linearGradient id="band-fill" x1="0" x2="0" y1="0" y2="1"><stop offset="0" stop-color="#d3664b" stop-opacity=".22"/><stop offset="1" stop-color="#d3664b" stop-opacity=".015"/></linearGradient></defs>
+                <path class="gridline" d="M0 12H760M0 43H760M0 74H760M0 105H760M0 136H760"/>
+                <path d="M0 116C48 106 70 93 114 96s65 8 106-4 71-26 116-22 67-13 111-9 57 14 96 3 73-22 114-17 75-11 103-22v89H0z" fill="url(#band-fill)"/>
+                <path class="forecast-line" d="M540 67c46-9 73-14 111-14s76-12 109-28"/>
+                <path class="observed-line" d="M0 118c48-11 70-26 114-24s65 9 106-3 71-26 116-23 67-15 111-10 57 12 93 1"/>
+                <path class="current-rule" id="chart-current-rule" d="M658 12V137"/>
+                <circle class="current-point" id="chart-current-point" cx="658" cy="57" r="5"/>
+              </svg>
+              <div class="chart-x-labels"><span>2019</span><span>2021</span><span>2023</span><span>2025</span><span>2026</span></div>
+            </div>
+            <div class="chart-foot"><span><i class="chart-dot-high"></i>Peak shift aligns with late monsoon</span><span class="chart-foot-value" id="chart-foot-value">24 m / season <b>•</b> selected transect</span></div>
+          </article>
+
+          <article class="observations-card" id="observations">
+            <div class="section-heading observations-heading"><div><p class="eyebrow small-eyebrow">COMMUNITY SIGNAL</p><h2>Field observations</h2></div><button class="add-observation" id="add-observation" type="button"><span>+</span> Log a report</button></div>
+            <details class="review-tools" id="observation-review-tools" hidden>
+              <summary>Reviewer tools</summary>
+              <div class="review-tools-body">
+                <p>Set <code>API_ADMIN_TOKEN</code> in the local <code>.env</code> first. The token entered here stays in this page's memory and is sent only with review/import actions to this local API.</p>
+                <label for="observation-admin-token">Local admin token</label>
+                <input id="observation-admin-token" type="password" autocomplete="off" spellcheck="false" />
+                <div class="review-tools-actions"><button class="outline-button" id="enable-observation-review" type="button">Enable review actions</button><button class="text-button" id="clear-observation-review" type="button">Clear token</button></div>
+                <label for="field-label-file">Import field-label GeoJSON · up to 10 MB</label>
+                <input id="field-label-file" type="file" accept=".geojson,.json,application/geo+json,application/json" />
+                <label for="field-validation-role">Imported label role<select id="field-validation-role"><option value="holdout" selected>Holdout · evaluation only</option><option value="calibration">Calibration · threshold tuning only</option></select></label>
+                <small>Feature properties: <code>class</code>, timezone-aware <code>observed_at</code>, and <code>source</code>. Classes: open_water, seasonal_waterway, vegetation_covered_waterway, bare_fill, built_surface, unchanged_reference. Imports enter pending review. Keep calibration and holdout locations at least 1 km apart; holdout labels within that distance are excluded.</small>
+                <small><a id="download-field-label-template" href="/api/v1/observations/field-label-template/sariakandi?validation_role=holdout" download>Download blank GeoJSON template</a> · <a href="/guide/field-validation" download="canalwatchai-field-validation.md">Download field collection guide</a>. The template has no observations; add only actual field records before import.</small>
+                <button class="outline-button" id="import-field-labels" type="button">Import labels for selected area</button>
+                <small id="observation-review-status" aria-live="polite">No reviewer token is active in this page.</small>
+                <div class="microzone-import-section" id="field-measurements-tools">
+                  <h4>Soil and hydrology measurements</h4>
+                  <p>Import existing, time-stamped field or lab measurements with method, units, location, and source. These records are stored separately and never enter screening, forecasts, validation scores, or crop advice.</p>
+                  <small><a id="download-field-measurements-template" href="/api/v1/measurements/template/sariakandi" download>Download empty measurement template</a> · <a href="/guide/field-measurements" download="canalwatchai-field-measurements.md">Download collection guide</a></small>
+                  <label for="field-measurements-file">Measurement GeoJSON FeatureCollection · up to 10 MB<input id="field-measurements-file" type="file" accept=".geojson,.json,application/geo+json,application/json" /></label>
+                  <small>Allowed types: soil moisture/pH/EC/organic carbon/clay/sand, water level, discharge, flow velocity, and rainfall. Each feature needs a method, unit, source, timezone-aware time, and WGS84 Point; water level also needs a datum, soil values a depth, and rainfall a duration. Keep personal details out of source codes and notes.</small>
+                  <button class="outline-button" id="import-field-measurements" type="button">Import measurements for selected area</button>
+                  <small id="field-measurements-status" aria-live="polite">No measurement records loaded for this area.</small>
+                  <a class="view-observations reviewed-export" id="download-verified-measurements" href="#" hidden>Download verified measurements · GeoJSON <span>↓</span></a>
+                  <div class="field-measurement-list" id="field-measurement-list"></div>
+                </div>
+                <div class="microzone-import-section">
+                  <h4>Operator-defined local zones</h4>
+                  <p>Draw a polygon directly on the Bangladesh map or import GeoJSON when the source permits reuse and labels were checked locally. These remain unverified reference zones, not cadastral or legal boundaries.</p>
+                  <div class="microzone-draw-box">
+                    <div class="bank-shift-actions">
+                      <button class="outline-button" id="draw-microzone-polygon" type="button">Draw zone on map</button>
+                      <button class="outline-button" id="undo-microzone-vertex" type="button" disabled>Undo point</button>
+                      <button class="outline-button" id="clear-microzone-polygon" type="button" disabled>Clear</button>
+                    </div>
+                    <div class="microzone-draw-fields">
+                      <label for="draw-microzone-code">Zone code<input id="draw-microzone-code" maxlength="80" placeholder="e.g. C-04" /></label>
+                      <label for="draw-microzone-label">Zone label<input id="draw-microzone-label" maxlength="200" placeholder="e.g. Char Kalitola North" /></label>
+                      <label for="draw-microzone-landmark">Landmark · optional<input id="draw-microzone-landmark" maxlength="240" placeholder="e.g. Kalitola Ghat" /></label>
+                    </div>
+                    <div class="bank-shift-actions">
+                      <button class="primary-button" id="save-drawn-microzone" type="button" disabled>Save drawn zone to pilot</button>
+                      <button class="outline-button" id="download-drawn-microzone" type="button" disabled>Download drawn GeoJSON</button>
+                    </div>
+                    <small id="draw-microzone-status" role="status">Click “Draw zone on map” and place at least 3 vertices inside the selected pilot area.</small>
+                  </div>
+                  <small><a id="download-microzone-template" href="/api/v1/regions/sariakandi/microzones/template" download>Download empty GeoJSON template</a>. It contains no boundary data or usable example polygon; add only locally checked zones and record the source permission.</small>
+                  <label for="microzone-source-name">Boundary source name<input id="microzone-source-name" maxlength="240" placeholder="Dataset or approved local source" /></label>
+                  <label for="microzone-source-license">Licence or permission basis<input id="microzone-source-license" maxlength="160" placeholder="Public licence or written permission" /></label>
+                  <label for="microzone-source-url">Source URL · optional<input id="microzone-source-url" type="url" maxlength="500" placeholder="https://…" /></label>
+                  <label for="microzone-source-date">Source date or vintage · optional<input id="microzone-source-date" maxlength="32" placeholder="e.g. 2024-06 or 2020 vintage" /></label>
+                  <label for="microzone-file">Zone GeoJSON FeatureCollection · up to 10 MB<input id="microzone-file" type="file" accept=".geojson,.json,application/geo+json,application/json" /></label>
+                  <small>Each polygon needs <code>zone_code</code> and <code>label</code>; <code>landmark</code> is optional. Coordinates must be WGS84 (EPSG:4326) and intersect this pilot's approximate review envelope. Duplicate zone codes are rejected.</small>
+                  <button class="outline-button" id="import-microzones" type="button">Import zones for selected area</button>
+                  <small id="microzone-import-status" role="status">No operator-defined zones are loaded for this area.</small>
+                </div>
+              </div>
+            </details>
+            <div class="observation-list" id="observation-list"><p class="workspace-message">Illustrative sample reports are disabled. Connect the local API to view reports stored in the project database.</p></div>
+            <button class="view-observations" type="button" id="view-observations">View all field observations <span>→</span></button>
+            <a class="view-observations reviewed-export" id="download-verified-observations" href="#" hidden>Download reviewed labels · GeoJSON <span>↓</span></a>
+            <small class="reviewed-export-note" id="reviewed-export-note" hidden>Exports only field-verified, timestamped point or mapped-area labels; reporter names and free-text notes are omitted.</small>
+          </article>
+        </section>
+        <footer class="page-footer"><span>CanalWatchAI · Bangladesh waterway monitoring</span><span class="page-footer-tools"><a href="/guide/operator-runbook" download="canalwatchai-operator-runbook.md">Operator runbook</a><span id="footer-status">Demonstration build <i></i> Bangladesh Standard Time</span></span></footer>
+      </main>
+    </div>
+
+    <dialog id="info-dialog" class="app-dialog">
+      <form method="dialog"><button class="dialog-close" aria-label="Close" value="close">×</button></form>
+      <div class="dialog-mark"><svg viewBox="0 0 40 40" fill="none"><path d="M5 7c8 4 8 9 14 12s9 2 16 0M5 18c6 1 8 5 14 8s10 3 16 1M5 29c7-2 9 1 15 4s10 2 15-1" stroke="currentColor" stroke-width="2.5" stroke-linecap="round"/></svg></div>
+      <p class="eyebrow small-eyebrow">ABOUT THIS VIEW</p><h2 id="dialog-title">A field atlas in demonstration mode</h2>
+      <p id="dialog-copy">The map drawing is an illustrative, non-georeferenced diagram. No live satellite scenes, scores, field reports, or forecast values are loaded in demonstration mode.</p>
+      <div class="dialog-note"><strong>For operational use</strong><span>Connect validated Sentinel scenes, local reference maps, and approved agency data before making field or enforcement decisions.</span></div>
+      <button class="primary-button dialog-done" type="button" id="dialog-done">Got it</button>
+    </dialog>
+
+    <dialog id="ivr-dialog" class="app-dialog ivr-dialog">
+      <form method="dialog"><button class="dialog-close" aria-label="Close" value="close">×</button></form>
+      <p class="eyebrow small-eyebrow" id="ivr-label">BANGLA IVR · DEMO</p><h2>Choose a phone menu option</h2>
+      <p class="dialog-intro" id="ivr-intro">The audio drafts below are generated on this computer and need local Bangla review. Phone service still needs telephony access and a public HTTPS endpoint.</p>
+      <div class="ivr-options">
+        <button type="button" data-ivr="1"><b>1</b><span><strong>Crop calendar</strong><small>Official seasonal references only; no validated crop window</small></span><i>Listen</i></button>
+        <button type="button" data-ivr="2"><b>2</b><span><strong>Bank or channel change</strong><small>Historical transect tools only; no verified current retreat speed</small></span><i>Listen</i></button>
+        <button type="button" data-ivr="3"><b>3</b><span><strong>Log an observation</strong><small>Opens the community report form; saved reports remain pending review</small></span><i>Open form</i></button>
+      </div>
+      <div class="ivr-response" id="ivr-response" aria-live="polite">Choose 1 for crop calendar references, 2 for bank or channel change, or 3 to log an observation.</div>
+      <details class="ivr-audio-drafts">
+        <summary>Offline Bangla IVR audio drafts</summary>
+        <p>Machine-generated with a Bengali model. A local speaker should review wording, dialect, and pronunciation before public use.</p>
+        <div class="ivr-audio-buttons">
+          <button type="button" data-ivr-audio="welcome">Welcome</button>
+          <button type="button" data-ivr-audio="main_menu">Main menu</button>
+          <button type="button" data-ivr-audio="crop_response">Crop information</button>
+          <button type="button" data-ivr-audio="bank_response">Bank / channel information</button>
+          <button type="button" data-ivr-audio="observation_menu">Report categories</button>
+          <button type="button" data-ivr-audio="no_selection">No selection</button>
+          <button type="button" data-ivr-audio="invalid_choice">Invalid choice</button>
+          <button type="button" data-ivr-audio="report_acknowledged">Report acknowledgement</button>
+        </div>
+        <audio id="ivr-audio-player" controls preload="none" hidden></audio>
+        <small id="ivr-audio-status" aria-live="polite">Audio previews are stored locally under .data/telephony_prompts/.</small>
+        <p class="ivr-review-link-wrap"><a href="/guide/ivr-audio-review" target="_blank" rel="noopener noreferrer">Open local Bangla speaker review form</a></p>
+      </details>
+      <details class="ivr-audio-drafts sms-preview-box" id="sms-preview-section">
+        <summary>Bangla / English SMS alert draft preview</summary>
+        <p>Compose a preliminary screening SMS draft for the selected pilot. Preview runs locally and never transmits an SMS unless a gateway and allowlist are configured in <code>.env</code>.</p>
+        <div class="sms-controls">
+          <label for="sms-template-select">Template
+            <select id="sms-template-select">
+              <option value="screening_review">Preliminary screening notice</option>
+              <option value="bank_watch">Riverbank watch notice</option>
+              <option value="field_verification">Field verification request</option>
+            </select>
+          </label>
+          <label for="sms-language-select">Language
+            <select id="sms-language-select">
+              <option value="bn">বাংলা (BN)</option>
+              <option value="en">English (EN)</option>
+            </select>
+          </label>
+          <label for="sms-zone-code">Zone code · optional<input id="sms-zone-code" maxlength="80" placeholder="e.g. C-04" /></label>
+        </div>
+        <div class="sms-preview-actions">
+          <button class="outline-button" id="refresh-sms-preview" type="button">Build SMS draft</button>
+          <button class="outline-button" id="copy-sms-preview" type="button" disabled>Copy draft</button>
+        </div>
+        <textarea id="sms-preview-text" rows="3" readonly placeholder="Click “Build SMS draft” to preview the message text and segment count."></textarea>
+        <small id="sms-preview-meta" role="status">Preview only · live SMS dispatch requires gateway credentials and SMS_ALLOWED_TO.</small>
+      </details>
+    </dialog>
+
+    <dialog id="report-dialog" class="app-dialog report-dialog">
+      <form method="dialog"><button class="dialog-close" aria-label="Close" value="close">×</button></form>
+      <p class="eyebrow small-eyebrow">COMMUNITY SIGNAL</p><h2>Log a field observation</h2>
+      <p class="dialog-intro" id="report-intro">Record what was observed and when. Location sharing is optional and only happens if you request device location.</p>
+      <form id="report-form" class="report-form">
+        <label>Your name or group (optional)<input name="name" maxlength="120" placeholder="Leave blank to report anonymously" /></label>
+        <label>Observed at · Bangladesh time<input name="observed_at" id="observation-time" type="datetime-local" required /></label>
+        <label>Observation class<select name="kind" required><option value="open_water">Open water</option><option value="seasonal_waterway">Seasonal waterway</option><option value="vegetation_covered_waterway">Vegetation-covered waterway</option><option value="bare_fill">Bare fill or exposed sediment</option><option value="built_surface">Built surface</option><option value="bank_erosion">Riverbank cracking or collapse</option><option value="flood_condition">Water level or flood condition</option><option value="unchanged_reference">Unchanged reference point</option><option value="other">Other local change</option></select></label>
+        <div class="observation-location-capture"><div class="observation-coordinate-grid"><label>Latitude<input name="latitude" id="observation-latitude" type="number" min="-90" max="90" step="any" inputmode="decimal" placeholder="Optional" /></label><label>Longitude<input name="longitude" id="observation-longitude" type="number" min="-180" max="180" step="any" inputmode="decimal" placeholder="Optional" /></label><label>Accuracy · metres<input name="accuracy_m" id="observation-accuracy" type="number" min="0.1" max="100000" step="any" inputmode="decimal" placeholder="Optional" /></label></div><button class="outline-button" id="use-observation-location" type="button">Use device location</button><button class="outline-button" id="locate-observation-zone" type="button">Find local zone label</button><small id="observation-location-status" aria-live="polite">Coordinates are optional. Device location is requested only after you press the button.</small><small id="observation-zone-status" aria-live="polite">Zone lookup sends coordinates to this local API and checks only operator-supplied polygons; no zone is inferred from the approximate pilot area.</small></div>
+        <label>What did you observe?<textarea name="note" required maxlength="1000" rows="3" placeholder="Describe the location and what changed"></textarea></label>
+        <button class="primary-button" type="submit">Save for field review</button>
+        <p id="observation-submit-status" class="observation-submit-status" aria-live="polite"></p>
+      </form>
+    </dialog>
+
+    <dialog id="dossier-dialog" class="app-dialog dossier-dialog">
+      <form method="dialog"><button class="dialog-close" aria-label="Close" value="close">×</button></form>
+      <p class="eyebrow small-eyebrow" id="dossier-label">EVIDENCE REPORT · DEMO</p><h2 id="dossier-title">Review a suspected waterway change</h2>
+      <p class="dialog-intro" id="dossier-description">Demonstration interface only. No satellite analysis, forecast, measurement, or verified evidence is loaded.</p>
+      <div class="dossier-preview">
+        <div class="dossier-preview-head"><span class="dossier-seal">DF</span><div><strong id="dossier-brand">DeltaField · CanalWatch</strong><small id="dossier-subtitle">Illustrative interface preview</small></div><span class="review-stamp">DEMO<br/>ONLY</span></div>
+        <div class="dossier-fields"><div><span>Review area</span><strong id="dossier-area">Illustrative pilot area only</strong></div><div><span>Change class</span><strong id="dossier-class">No analysis loaded</strong></div><div><span>Observed window</span><strong id="dossier-window">Illustrative timeline only</strong></div><div><span>Estimated area</span><strong id="dossier-size">No measurement available</strong></div><div><span>Reference layer</span><strong id="dossier-reference">No parcel layer connected</strong></div><div><span>Confidence</span><strong>Not assessed</strong></div></div>
+        <div class="dossier-caveat" id="dossier-caveat">This prototype does not connect to authoritative cadastral records or satellite imagery. Do not submit this preview as a legal or enforcement document.</div>
+      </div>
+      <button class="primary-button dossier-download" id="download-dossier" type="button"><svg viewBox="0 0 20 20"><path d="M10 2.5v10m0 0 3.5-3.5M10 12.5 6.5 9M3 13.5v3h14v-3"/></svg><span id="download-dossier-label">Download illustrative PDF</span></button>
+    </dialog>
+
+    <script src="/bangladesh-map.js?v=20261125-fast60fps"></script>
+    <script src="/app.js?v=20261124-01"></script>
+  </body>
+</html>

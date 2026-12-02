@@ -1,0 +1,289 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Jamuna model-cell review · CanalWatchAI</title>
+  <link rel="stylesheet" href="/styles.css?v=20261123-01">
+  <style>
+    :root { color-scheme: light; --ink:#172533; --muted:#536779; --line:#d7e1e8; --blue:#126782; --red:#b43a30; --amber:#a56a00; --purple:#6549a5; }
+    * { box-sizing:border-box; }
+    body { margin:0; background:#f4f7f9; color:var(--ink); font:15px/1.5 system-ui,-apple-system,"Segoe UI",sans-serif; }
+    main { width:min(1180px,calc(100% - 32px)); margin:28px auto 48px; }
+    header,.panel { background:#fff; border:1px solid var(--line); border-radius:14px; box-shadow:0 6px 20px #20394a0b; }
+    header { padding:24px 28px; border-top:5px solid #b43a30; }
+    h1 { margin:0 0 7px; font-size:clamp(1.45rem,3vw,2rem); line-height:1.2; }
+    h2 { margin:0 0 12px; font-size:1.13rem; }
+    p { margin:8px 0; }
+    .eyebrow { color:#8d2f28; font-size:.77rem; font-weight:800; letter-spacing:.1em; text-transform:uppercase; }
+    .lede { max-width:900px; color:var(--muted); }
+    .gate { margin-top:16px; padding:12px 14px; border-left:4px solid var(--red); background:#fff4f1; color:#602820; }
+    .layout { display:grid; grid-template-columns:minmax(0,1fr) 290px; gap:16px; margin-top:16px; align-items:start; }
+    .panel { padding:18px; }
+    .controls { display:flex; flex-wrap:wrap; gap:10px 18px; align-items:center; margin-bottom:12px; }
+    label { color:#344a5b; }
+    select { border:1px solid #b8c8d4; border-radius:8px; padding:8px 10px; background:#fff; color:var(--ink); font:inherit; }
+    .toggle { display:inline-flex; gap:7px; align-items:center; font-size:.9rem; }
+    #map { height:570px; min-height:420px; background-color:#f8fafb; border:1px solid var(--line); border-radius:10px; }
+    .map-note { color:var(--muted); font-size:.83rem; margin:10px 2px 0; }
+    .legend { display:grid; gap:11px; font-size:.88rem; }
+    .legend-row { display:flex; gap:9px; align-items:center; }
+    .swatch { width:18px; height:12px; border-radius:3px; flex:none; }
+    .swatch.river { height:3px; background:var(--blue); }
+    .swatch.sample { border:2px solid #185e4a; border-radius:50%; background:#fff; width:12px; height:12px; margin:0 3px; }
+    .swatch.selected { border:2px solid var(--red); background:#b43a3030; }
+    .swatch.candidate { border:2px dashed var(--purple); background:#6549a518; }
+    .swatch.cems { border:1px solid var(--purple); background:#6549a548; }
+    .stats { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:10px; margin-top:16px; }
+    .stat { border:1px solid var(--line); border-radius:10px; padding:11px 12px; background:#fbfcfd; }
+    .stat strong { display:block; font-size:1.05rem; }
+    .stat span { display:block; color:var(--muted); font-size:.78rem; }
+    table { width:100%; border-collapse:collapse; margin-top:16px; font-size:.88rem; }
+    th,td { padding:9px 8px; border-bottom:1px solid var(--line); text-align:left; vertical-align:top; }
+    th { color:#40596c; font-size:.76rem; text-transform:uppercase; letter-spacing:.04em; }
+    td.num { font-variant-numeric:tabular-nums; white-space:nowrap; }
+    .side { display:grid; gap:16px; }
+    .small { color:var(--muted); font-size:.86rem; }
+    .source { margin-top:14px; padding-top:12px; border-top:1px solid var(--line); font-size:.82rem; color:var(--muted); }
+    a { color:#075c82; }
+    .error { padding:14px; background:#fff4f1; color:#792d25; border-radius:8px; }
+    button { background:#176b57; color:#fff; border:0; border-radius:8px; padding:10px 14px; font:inherit; font-weight:700; cursor:pointer; }
+    button:disabled { opacity:.6; cursor:wait; }
+    .preview-output { margin-top:12px; }
+    #tableWrap { overflow-x:auto; }
+    #tableWrap table { min-width:760px; }
+    @media (max-width:850px) { .layout { grid-template-columns:1fr; } #map { height:490px; } }
+    @media (max-width:520px) { main { width:calc(100% - 20px); margin:10px auto 28px; } header,.panel { padding:15px; } #map { height:430px; min-height:360px; } .stats { grid-template-columns:1fr; } table { font-size:.79rem; } th,td { padding:7px 5px; } }
+  </style>
+</head>
+<body>
+<main>
+  <header>
+    <div class="eyebrow">Local review map · on-demand research preview</div>
+    <h1>Jamuna model-cell review</h1>
+    <p class="lede">Compare the points queried from Open-Meteo with local HydroRIVERS reaches and the official CEMS GloFAS v4.0 upstream-area grid. Red outlines show returned cells; purple squares show large-basin CEMS grid cells.</p>
+    <div class="gate"><strong>Cell mapping is unverified.</strong> Local geometry shows all three unique returned-cell footprints overlap HydroRIVERS reaches with main-river ID 41067217 (stream order 8); nearest reach centers are 0.21–1.91 km away. This confirms broad spatial proximity only. Open-Meteo documents GloFAS v4 Seamless as its default, but its response gives no grid-cell or river ID and the provider warns that selection within roughly 5 km may pick the wrong river. No preview value is used in CanalWatchAI analysis, reports, or warnings.</div>
+  </header>
+
+  <div class="layout">
+    <section class="panel">
+      <div class="controls">
+        <label for="site">Pilot</label>
+        <select id="site"><option value="sariakandi">Sariakandi</option><option value="kazipur">Kazipur</option></select>
+        <label class="toggle"><input id="showRiver" type="checkbox" checked> HydroRIVERS</label>
+        <label class="toggle"><input id="showCems" type="checkbox" checked> CEMS v4.0 large-basin grid</label>
+        <label class="toggle"><input id="showSamples" type="checkbox" checked> queried points</label>
+        <label class="toggle"><input id="showCells" type="checkbox" checked> returned cells</label>
+      </div>
+      <div id="map" role="img" aria-label="Diagnostic map showing local major-river lines, requested points, and GloFAS model-cell centers"></div>
+      <p id="map-status" class="map-note" role="status">Loading the local review layers…</p>
+      <p class="map-note">The map is vector-only and has no external basemap. The purple CEMS layer displays v4.0 upstream-area cells of at least 10,000 km²; inspect each cell for its grid area. This static grid is model context only, not a forecast, gauge, cell-identity validation, or warning. HydroRIVERS represents major rivers and does not map urban khals.</p>
+      <div id="stats" class="stats"></div>
+      <div id="tableWrap"></div>
+      <section class="panel" style="margin-top:18px">
+        <h2>On-demand GloFAS preview · review only</h2>
+        <p class="small">Requests the selected Jamuna pilot's current GloFAS v4 Seamless reference from Open-Meteo only when you click. The selected cell may represent the wrong river. Treat the output as an unverified model sample, not a gauge reading, flood warning, or operational decision.</p>
+        <button id="fetchPreview" type="button">Fetch current model reference</button>
+        <p id="previewStatus" class="map-note" role="status">No live request made. Select Sariakandi or Kazipur, then request a preview if needed.</p>
+        <div id="previewOutput" class="preview-output"></div>
+        <p class="small">Attribution: Copernicus GloFAS via Open-Meteo, CC BY 4.0. <a href="https://open-meteo.com/en/docs/flood-api" target="_blank" rel="noopener noreferrer">Flood API documentation</a> · <a href="https://open-meteo.com/en/terms" target="_blank" rel="noopener noreferrer">Open-Meteo terms</a>.</p>
+      </section>
+    </section>
+
+    <aside class="side">
+      <section class="panel">
+        <h2>Map key</h2>
+        <div class="legend">
+          <div class="legend-row"><span class="swatch river"></span><span>HydroRIVERS v1 major-river reaches</span></div>
+          <div class="legend-row"><span class="swatch cems"></span><span>CEMS GloFAS v4.0 grid cells · upstream area ≥10,000 km²</span></div>
+          <div class="legend-row"><span class="swatch sample"></span><span>Point sampled on a mapped Jamuna reach</span></div>
+          <div class="legend-row"><span class="swatch selected"></span><span>Open-Meteo returned cell center and 0.05° footprint</span></div>
+        </div>
+      </section>
+      <section class="panel">
+        <h2>How to review</h2>
+        <ol class="small">
+          <li>Check whether each returned center and its cell footprint overlap a plausible major-river reach.</li>
+          <li>Compare the returned red cell with the purple official CEMS v4.0 large-basin grid. A nearby purple cell shows basin-scale context only; it does not prove Open-Meteo selected that CEMS cell or version.</li>
+          <li>Keep operational use disabled until a reviewer confirms the selected cell and explains the low-flow discrepancy. The preview below is review-only.</li>
+        </ol>
+        <p class="small">Proximity to HydroRIVERS alone is not sufficient. HydroRIVERS average flow is a long-term attribute, not a same-date validation target.</p>
+      </section>
+      <section class="panel">
+        <h2>Sources and limits</h2>
+        <p class="small">The map uses Open-Meteo Flood API sample responses dated 2026-11-06 UTC, HydroRIVERS v1 pilot clips, and the official CEMS GloFAS v4.0 auxiliary upstream-area grid. An optional button request fetches current Open-Meteo values. No CEMS forecast has been downloaded.</p>
+        <p class="small">The owner reports an EWDS account and accepted CEMS-FLOODS licence. CEMS v4.0 auxiliary grid files are included for context. Direct forecasts are downloaded only with the optional local tool and never enter this map's analyses, reports, or warnings. Local setup instructions: <code>docs/guides/ewds-api-setup.md</code>.</p>
+        <p id="cemsStatus" class="small" role="status">Checking local EWDS configuration…</p>
+        <div class="source">
+          <a href="https://open-meteo.com/en/docs/flood-api" target="_blank" rel="noopener noreferrer">Open-Meteo Flood API docs</a><br>
+          <a href="https://ewds.climate.copernicus.eu/datasets/cems-glofas-forecast?tab=overview" target="_blank" rel="noopener noreferrer">CEMS GloFAS forecast dataset</a><br>
+          <a href="https://confluence.ecmwf.int/spaces/CEMS/pages/242067380/Auxiliary+Data" target="_blank" rel="noopener noreferrer">Official CEMS auxiliary grid and upstream-area data</a><br>
+          <a href="https://ewds.climate.copernicus.eu/licences/cems-floods" target="_blank" rel="noopener noreferrer">CEMS-FLOODS licence</a><br>
+          <a href="https://www.hydrosheds.org/products/hydrorivers" target="_blank" rel="noopener noreferrer">HydroRIVERS source and license</a>
+        </div>
+      </section>
+    </aside>
+  </div>
+</main>
+
+<script src="/bangladesh-map.js?v=20261123-01"></script>
+<script>
+(() => {
+  const fmt = value => Number(value).toLocaleString('en-US', {maximumFractionDigits:2});
+  const fmtValue = value => value == null || !Number.isFinite(Number(value)) ? '—' : fmt(Number(value));
+  const esc = value => String(value).replace(/[&<>"']/g, ch => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[ch]));
+  const map = new window.CanalWatchMap('map', { center: [24.8, 89.68], zoom: 10.5 });
+  fetch('/api/v1/reference/bangladesh-basemap').then(r => r.ok ? r.json() : null).then(data => { if (data) map.setBasemap(data); }).catch(() => {});
+  const siteSelect = document.getElementById('site');
+  const requestedSite = new URLSearchParams(window.location.search).get('site');
+  if (requestedSite === 'kazipur') siteSelect.value = 'kazipur';
+  let cellReview = null;
+  let cemsNetwork = null;
+  const sampleGroup = map.createDrawGroup('samples', 80);
+  const cellGroup = map.createDrawGroup('cells', 75);
+  const setLayer = (key, enabled) => {
+    if (key === 'samples') { map.drawGroups.get('samples').visible = enabled; map.scheduleRender(); return; }
+    if (key === 'cells') { map.drawGroups.get('cells').visible = enabled; map.scheduleRender(); return; }
+    map.setLayerVisible(key, enabled);
+  };
+  const popupPoint = (item) =>
+    `<strong>${esc(item.id)}</strong><br>Returned cell center: ${item.selectedLat.toFixed(5)}, ${item.selectedLon.toFixed(5)}<br>Nominal cell size: 0.05° × 0.05° (~5 km)<br>Nearest local HydroRIVERS reach: ${esc(item.nearestReachId)} · ${fmt(item.nearestReachDistanceKm)} km from center<br>Reach metadata: MAIN_RIV ${esc(item.mainRiverId)}, stream order ${esc(item.streamOrder)}<br>Nominal cell footprint intersects a local reach with that MAIN_RIV ID: ${item.cellIntersectsMainRiver ? 'yes' : 'no'}<br>CEMS v4.0 auxiliary-grid upstream area at nearest cell: ${fmtValue(item.cemsUpstreamArea)} km²<br>Open-Meteo flow: ${fmt(item.daily)} m³/s · 2026-11-06 UTC<br><em>Proximity does not prove the provider selected this river or model version.</em>`;
+  function setStats(site, rivers, samples) {
+    const selected = new Set(samples.map(x => `${x.selectedLat.toFixed(5)},${x.selectedLon.toFixed(5)}`)).size;
+    document.getElementById('stats').innerHTML = [
+      [`${rivers.features.length}`, 'local major-river reaches in pilot clip'],
+      [`${samples.length}`, 'sampled mapped-channel points'],
+      [`${selected}`, 'unique Open-Meteo cell centers']
+    ].map(([n,label]) => `<div class="stat"><strong>${esc(n)}</strong><span>${esc(label)}</span></div>`).join('');
+    const rows = samples.map(x => `<tr><td>${esc(x.id)}</td><td class="num">${x.lat.toFixed(5)}, ${x.lon.toFixed(5)}</td><td class="num">${x.selectedLat.toFixed(5)}, ${x.selectedLon.toFixed(5)}</td><td>${esc(x.nearestReachId)} · ${fmt(x.nearestReachDistanceKm)} km; MAIN_RIV ${esc(x.mainRiverId)}, order ${esc(x.streamOrder)}; cell footprint overlap ${x.cellIntersectsMainRiver ? 'yes' : 'no'}</td><td class="num">${fmtValue(x.cemsUpstreamArea)} km²</td><td class="num">${fmt(x.daily)} m³/s</td></tr>`).join('');
+    document.getElementById('tableWrap').innerHTML = `<table><thead><tr><th>Sample</th><th>Requested point</th><th>Returned cell center</th><th>Nearest local HydroRIVERS context</th><th>CEMS v4.0 nearest cell area</th><th>Model output · Nov 6 UTC</th></tr></thead><tbody>${rows}</tbody></table>`;
+  }
+  async function draw(site) {
+    if (!cellReview) return;
+    map.closePopup();
+    map.removeLayer('river');
+    map.removeLayer('cems');
+    sampleGroup.clearLayers();
+    cellGroup.clearLayers();
+    const siteLabel = site === 'sariakandi' ? 'Sariakandi' : 'Kazipur';
+    const sampleFeatures = cellReview.features.filter(feature => feature.properties.feature_role === 'hydrorivers_main_channel_sample' && feature.properties.site === siteLabel);
+    const selectedFeatures = cellReview.features.filter(feature => feature.properties.feature_role === 'openmeteo_selected_glofas_cell' && feature.properties.site === siteLabel);
+    const samples = sampleFeatures.map(feature => {
+      const properties = feature.properties;
+      const selected = selectedFeatures.find(item => (item.properties.linked_samples || []).includes(properties.sample_id));
+      if (!selected) throw new Error(`No returned GloFAS cell is linked to ${properties.sample_id}.`);
+      const [lon,lat] = feature.geometry.coordinates;
+      const [selectedLon,selectedLat] = selected.geometry.coordinates;
+      return {id:properties.sample_id,lat,lon,selectedLat,selectedLon,daily:selected.properties.daily_discharge_m3s,
+        hydroFlow:properties.hydrorivers_average_flow_cms,hydroArea:properties.hydrorivers_upstream_skm,
+        cemsUpstreamArea:selected.properties.cems_v4_0_upstream_area_km2,
+        nearestReachId:selected.properties.local_hydrorivers_nearest_reach_id,nearestReachDistanceKm:selected.properties.local_hydrorivers_center_distance_km,
+        mainRiverId:selected.properties.local_hydrorivers_main_river_id,streamOrder:selected.properties.local_hydrorivers_stream_order,
+        cellIntersectsMainRiver:selected.properties.cell_footprint_intersects_local_main_river};
+    });
+    const riverResponse = await fetch(`/api/v1/reference/hydrorivers/${site}/geojson`);
+    if (!riverResponse.ok) throw new Error(`HydroRIVERS context unavailable for ${site} (${riverResponse.status}).`);
+    const rivers = await riverResponse.json();
+    map.setLayer('river', rivers, { zIndex: 35, style: { color: '#126782', weight: 2.6, opacity: .88, casingColor: '#c3e4ec', casingWeight: 2.2 } });
+    if (!cemsNetwork) {
+      const cemsResponse = await fetch('/api/v1/reference/glofas-v4-network/geojson');
+      if (!cemsResponse.ok) throw new Error(`CEMS GloFAS v4.0 context unavailable (${cemsResponse.status}).`);
+      cemsNetwork = await cemsResponse.json();
+    }
+    map.setLayer('cems', cemsNetwork, {
+      zIndex: 25,
+      style: { color: '#6549a5', weight: 1.4, fillColor: '#6549a5', fillOpacity: .22 },
+      popup: feature => {
+        const p = feature.properties;
+        return `<strong>CEMS GloFAS v4.0 grid cell</strong><br>Center: ${fmt(p.grid_center_latitude)}, ${fmt(p.grid_center_longitude)}<br>Upstream area: ${fmt(p.upstream_area_km2)} km²<br>Display threshold: ${fmt(p.network_display_threshold_km2)} km²<br><em>Static model-grid context only. Not a forecast, gauge, selected-cell validation, or warning.</em>`;
+      }
+    });
+    samples.forEach(item => {
+      sampleGroup.addMarker(
+        item.lat, item.lon,
+        { radius: 6, color: '#185e4a', weight: 2, fillColor: '#fff', fillOpacity: 1 },
+        item.id,
+        `<strong>${esc(item.id)} · requested mapped-channel point</strong><br>${item.lat.toFixed(6)}, ${item.lon.toFixed(6)}<br>HydroRIVERS long-term average: ${fmt(item.hydroFlow)} m³/s<br>HydroRIVERS upstream area: ${fmt(item.hydroArea)} km²`
+      );
+    });
+    const selectedCells = new Map();
+    samples.forEach(item => {
+      const key = `${item.selectedLat.toFixed(5)},${item.selectedLon.toFixed(5)}`;
+      if (selectedCells.has(key)) return;
+      selectedCells.set(key, item);
+      cellGroup.addRectangle(
+        [[item.selectedLat - .025, item.selectedLon - .025], [item.selectedLat + .025, item.selectedLon + .025]],
+        { color: '#b43a30', weight: 2, fillColor: '#b43a30', fillOpacity: .12 },
+        `${item.id} returned cell`,
+        popupPoint(item)
+      );
+      cellGroup.addMarker(
+        item.selectedLat, item.selectedLon,
+        { radius: 5, color: '#b43a30', weight: 2, fillColor: '#fff', fillOpacity: 1 },
+        `${item.id} returned cell`,
+        popupPoint(item)
+      );
+    });
+    setLayer('cems', document.getElementById('showCems').checked);
+    setLayer('river', document.getElementById('showRiver').checked);
+    setLayer('samples', document.getElementById('showSamples').checked);
+    setLayer('cells', document.getElementById('showCells').checked);
+
+    let minLat = Infinity, minLng = Infinity, maxLat = -Infinity, maxLng = -Infinity;
+    const extend = (lat, lng) => {
+      if (lat < minLat) minLat = lat;
+      if (lat > maxLat) maxLat = lat;
+      if (lng < minLng) minLng = lng;
+      if (lng > maxLng) maxLng = lng;
+    };
+    const riverBounds = document.getElementById('showRiver').checked ? map.getLayerBounds('river') : null;
+    if (riverBounds) { extend(riverBounds[0][0], riverBounds[0][1]); extend(riverBounds[1][0], riverBounds[1][1]); }
+    samples.forEach(item => {
+      extend(item.lat, item.lon);
+      extend(item.selectedLat - .03, item.selectedLon - .03);
+      extend(item.selectedLat + .03, item.selectedLon + .03);
+    });
+    if (Number.isFinite(minLat)) map.fitBounds([[minLat, minLng], [maxLat, maxLng]], { padding: 30, maxZoom: 13 });
+    setStats(site, rivers, samples);
+    document.getElementById('map-status').textContent = `Loaded ${rivers.features.length} HydroRIVERS reaches, ${cemsNetwork.features.length} CEMS v4.0 context cells, and ${samples.length} queried points for ${siteLabel}.`;
+  }
+  fetch('/api/v1/reference/glofas-cell-review/geojson').then(r => { if (!r.ok) throw new Error(`Cell review data unavailable (${r.status}).`); return r.json(); })
+    .then(data => { cellReview=data; return draw(siteSelect.value); })
+    .catch(error => { document.getElementById('map-status').textContent=`${error.message} Open the local review packet in artifacts/glofas-cell-review-2026-11-06/.`; });
+  siteSelect.addEventListener('change',event => draw(event.target.value).catch(error => { document.getElementById('map-status').textContent=error.message; }));
+  fetch('/api/v1/providers').then(response => {
+    if (!response.ok) throw new Error('Provider status is unavailable.');
+    return response.json();
+  }).then(data => {
+    const cems = data.glofas || {};
+    const acceptance = cems.cems_floods_terms_accepted ? 'CEMS-FLOODS acceptance recorded' : 'CEMS-FLOODS acceptance not recorded locally';
+    const apiConfig = cems.ewds_client_config_detected ? 'EWDS API config file detected (credentials not checked)' : 'EWDS API config file not detected';
+    document.getElementById('cemsStatus').textContent = `${acceptance} · ${apiConfig} · ${cems.forecast_file_count || 0} local forecast file(s); reference only.`;
+  }).catch(error => { document.getElementById('cemsStatus').textContent = error.message; });
+  const previewButton = document.getElementById('fetchPreview');
+  const previewStatus = document.getElementById('previewStatus');
+  const previewOutput = document.getElementById('previewOutput');
+  previewButton.addEventListener('click', async () => {
+    previewButton.disabled = true;
+    previewOutput.innerHTML = '';
+    previewStatus.textContent = 'Requesting a review-only model sample…';
+    try {
+      const response = await fetch(`/api/v1/reference/river-discharge-preview/${encodeURIComponent(siteSelect.value)}`);
+      const payload = await response.json();
+      if (!response.ok) throw new Error(payload.detail || `Request failed (${response.status}).`);
+      const rows = (payload.series || []).slice(0, 7);
+      const tableRows = rows.map(row => `<tr><td>${esc(row.date_utc)}</td><td>${fmtValue(row.river_discharge)}</td><td>${fmtValue(row.river_discharge_p25)}</td><td>${fmtValue(row.river_discharge_p75)}</td></tr>`).join('');
+      const cell = payload.model_cell || {};
+      previewOutput.innerHTML = `<div class="gate"><strong>REVIEW ONLY · ${payload.cell_mapping_validated ? 'cell review recorded' : 'cell unverified'}.</strong> ${esc(payload.notice)}</div><p class="small">${esc(payload.model || 'GloFAS v4 Seamless')} · API-selected cell ${fmtValue(cell.latitude)}, ${fmtValue(cell.longitude)} · ${fmtValue(cell.distance_from_requested_point_km)} km from the requested point · retrieved ${esc(payload.retrieved_at || 'time unavailable')}</p><table><thead><tr><th>Date (UTC)</th><th>Daily discharge (m³/s)</th><th>25th percentile (m³/s)</th><th>75th percentile (m³/s)</th></tr></thead><tbody>${tableRows || '<tr><td colspan="4">No daily values returned.</td></tr>'}</tbody></table><p class="small">${esc(payload.attribution || 'Copernicus GloFAS via Open-Meteo; CC BY 4.0.')}</p>`;
+      previewStatus.textContent = 'Preview loaded. It is cached in memory only; it is not saved to the database and does not affect analysis, reports, or warnings.';
+    } catch (error) {
+      previewStatus.textContent = `Preview unavailable: ${error.message}`;
+    } finally {
+      previewButton.disabled = false;
+    }
+  });
+  [['river','showRiver'],['cems','showCems'],['samples','showSamples'],['cells','showCells']].forEach(([layer,id]) => document.getElementById(id).addEventListener('change',event => setLayer(layer,event.target.checked)));
+})();
+</script>
+</body>
+</html>

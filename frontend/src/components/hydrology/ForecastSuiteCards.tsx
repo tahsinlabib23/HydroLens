@@ -1,0 +1,413 @@
+import { useEffect, useState } from 'react';
+import {
+  Area,
+  AreaChart,
+  CartesianGrid,
+  ResponsiveContainer,
+  Tooltip,
+  XAxis,
+  YAxis,
+} from 'recharts';
+import { AlertTriangle, Droplets, Layers, MapPin, Waves } from 'lucide-react';
+import { api } from '../../api/client';
+import type { ModuleId, RegionItem } from '../../types/canalwatch';
+import { InfoTip } from '../common/InfoTip';
+
+interface ForecastSuiteCardsProps {
+  region: RegionItem | null;
+  activeModule: ModuleId;
+}
+
+function tierBadge(tier?: string) {
+  const t = String(tier || 'normal').toLowerCase();
+  if (t === 'severe' || t === 'critical') return 'bg-red-600 text-white';
+  if (t === 'warning' || t === 'high') return 'bg-amber-500 text-white';
+  if (t === 'watch' || t === 'moderate') return 'bg-sky-600 text-white';
+  return 'bg-emerald-100 text-emerald-800';
+}
+
+function barColor(score: number) {
+  if (score >= 75) return 'bg-red-600';
+  if (score >= 50) return 'bg-amber-500';
+  if (score >= 28) return 'bg-sky-500';
+  return 'bg-emerald-500';
+}
+
+export function ForecastSuiteCards({ region, activeModule }: ForecastSuiteCardsProps) {
+  const [flood, setFlood] = useState<any>(null);
+  const [floodLoading, setFloodLoading] = useState(false);
+  const [canal, setCanal] = useState<any>(null);
+  const [canalLoading, setCanalLoading] = useState(false);
+  const [erosion2d, setErosion2d] = useState<any>(null);
+  const [erosionLoading, setErosionLoading] = useState(false);
+
+  useEffect(() => {
+    if (!region) return;
+    let cancelled = false;
+    setFloodLoading(true);
+    setCanalLoading(true);
+    setErosionLoading(true);
+
+    api.getFloodForecast(region.id)
+      .then((d) => { if (!cancelled) setFlood(d); })
+      .catch(() => { if (!cancelled) setFlood(null); })
+      .finally(() => { if (!cancelled) setFloodLoading(false); });
+
+    api.getCanalFillForecast(region.id)
+      .then((d) => { if (!cancelled) setCanal(d); })
+      .catch(() => { if (!cancelled) setCanal(null); })
+      .finally(() => { if (!cancelled) setCanalLoading(false); });
+
+    api.getErosion2D(region.id)
+      .then((d) => { if (!cancelled) setErosion2d(d); })
+      .catch(() => { if (!cancelled) setErosion2d(null); })
+      .finally(() => { if (!cancelled) setErosionLoading(false); });
+
+    return () => { cancelled = true; };
+  }, [region?.id]);
+
+  const floodSeries = (flood?.daily_series || []).map((d: any) => ({
+    day: String(d.date || '').slice(5),
+    median: d.discharge_median_m3s ?? 0,
+    p75: d.discharge_p75_m3s ?? d.discharge_median_m3s ?? 0,
+    risk: d.risk_score ?? 0,
+  }));
+
+  const isCanalPrimary = activeModule === 'canalwatch';
+
+  return (
+    <div className="space-y-5">
+      {/* 1. 14-Day Flood Risk Forecast Card */}
+      <div className="bg-white border border-emerald-950/10 rounded-2xl p-5 shadow-sm space-y-4">
+        <div className="flex flex-wrap items-start justify-between gap-3">
+          <div className="flex items-start gap-3">
+            <div className="w-10 h-10 rounded-xl bg-sky-100 text-sky-700 grid place-items-center shrink-0">
+              <Waves className="w-5 h-5" />
+            </div>
+            <div>
+              <h3 className="text-sm font-extrabold text-slate-900 inline-flex items-center gap-1.5">
+                14-Day Flood Risk Forecast
+                <InfoTip text="Snaps to the highest-flow GloFAS main river channel near this site, blends upstream catchment rain, soil saturation (API), JRC flood frequency, and OSM residents/buildings." />
+              </h3>
+              <p className="text-xs text-slate-500 mt-0.5">
+                Main-channel river flow + upstream catchment rain + soil saturation for <strong>{region?.label || 'this area'}</strong>.
+              </p>
+            </div>
+          </div>
+
+          {flood?.status === 'available' && (
+            <div className="flex flex-wrap items-center gap-2">
+              {flood.snapped_channel_coordinate?.snapped_from_center && (
+                <span className="px-2 py-0.5 rounded-full bg-sky-50 text-sky-800 border border-sky-200 text-[10px] font-bold">
+                  Main-Channel Snapped
+                </span>
+              )}
+              <span className={`px-2.5 py-1 rounded-full text-[11px] font-extrabold uppercase ${tierBadge(flood.peak_risk_tier)}`}>
+                {flood.peak_risk_tier} · {Math.round(flood.peak_risk_score)}/100
+              </span>
+            </div>
+          )}
+        </div>
+
+        {floodLoading ? (
+          <div className="h-24 rounded-xl bg-slate-50 animate-pulse grid place-items-center text-xs text-slate-500">
+            Loading 14-day GloFAS ensemble &amp; upstream catchment forecast…
+          </div>
+        ) : flood?.status === 'available' ? (
+          <>
+            <div className="p-3 rounded-xl bg-sky-50/60 border border-sky-200/80 text-xs text-slate-800 leading-relaxed">
+              {flood.plain_summary}
+            </div>
+
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 text-xs">
+              <div className="p-3 rounded-xl bg-slate-50 border border-slate-200/70">
+                <div className="text-[10px] font-bold uppercase text-slate-500">Main River Flow (14d)</div>
+                <div className="font-extrabold text-slate-900 mt-0.5">
+                  {flood.peak_discharge_m3s != null ? `${Number(flood.peak_discharge_m3s).toLocaleString()} m³/s` : '—'}
+                </div>
+                <div className="text-[10px] text-slate-500 capitalize">
+                  {flood.discharge_trend || 'steady'} · {flood.peak_discharge_date?.slice(5)}
+                </div>
+              </div>
+              <div className="p-3 rounded-xl bg-slate-50 border border-slate-200/70">
+                <div className="text-[10px] font-bold uppercase text-slate-500">Local + Upstream Rain</div>
+                <div className="font-extrabold text-slate-900 mt-0.5">
+                  {flood.rain_7d_forecast_mm ?? 0} mm · Up {flood.upstream_7d_rain_mm ?? '—'} mm
+                </div>
+                <div className="text-[10px] text-slate-500 truncate">
+                  {flood.upstream_station_name || `Soil API ${flood.soil_saturation_api_mm ?? 0} mm`}
+                </div>
+              </div>
+              <div className="p-3 rounded-xl bg-slate-50 border border-slate-200/70">
+                <div className="text-[10px] font-bold uppercase text-slate-500">Flood Threshold (95th)</div>
+                <div className="font-extrabold text-slate-900 mt-0.5">
+                  {flood.historical_thresholds?.q95_m3s != null
+                    ? `${Number(flood.historical_thresholds.q95_m3s).toLocaleString()} m³/s`
+                    : '—'}
+                </div>
+                <div className="text-[10px] text-slate-500">
+                  JRC water freq: {flood.jrc_water_occurrence_pct ?? 0}%
+                </div>
+              </div>
+              <div className="p-3 rounded-xl bg-slate-50 border border-slate-200/70">
+                <div className="text-[10px] font-bold uppercase text-slate-500">Exposed in Zone</div>
+                <div className="font-extrabold text-slate-900 mt-0.5">
+                  ~{(flood.exposure?.estimated_residents ?? 0).toLocaleString()} people
+                </div>
+                <div className="text-[10px] text-slate-500">
+                  {(flood.exposure?.buildings ?? 0).toLocaleString()} buildings · {flood.exposure?.schools ?? 0} schools
+                </div>
+              </div>
+            </div>
+
+            {floodSeries.length > 0 && (
+              <div className="h-48 w-full">
+                <ResponsiveContainer width="100%" height="100%">
+                  <AreaChart data={floodSeries} margin={{ top: 6, right: 14, left: -8, bottom: 2 }}>
+                    <defs>
+                      <linearGradient id="glofasBand" x1="0" y1="0" x2="0" y2="1">
+                        <stop offset="5%" stopColor="#0284c7" stopOpacity={0.32} />
+                        <stop offset="95%" stopColor="#0284c7" stopOpacity={0.04} />
+                      </linearGradient>
+                    </defs>
+                    <CartesianGrid strokeDasharray="3 3" stroke="#e2e8f0" />
+                    <XAxis dataKey="day" tick={{ fontSize: 10 }} />
+                    <YAxis tick={{ fontSize: 10 }} />
+                    <Tooltip
+                      formatter={(val: any, name: any) => [
+                        `${Number(val).toLocaleString()} ${name === 'risk' ? '/100' : 'm³/s'}`,
+                        name === 'median' ? 'Median Flow' : name === 'p75' ? '75th % High Flow' : 'Flood Risk',
+                      ]}
+                    />
+                    <Area type="monotone" dataKey="p75" stroke="#7dd3fc" strokeWidth={1.2} fill="url(#glofasBand)" />
+                    <Area type="monotone" dataKey="median" stroke="#0369a1" strokeWidth={2.2} fill="none" />
+                  </AreaChart>
+                </ResponsiveContainer>
+              </div>
+            )}
+          </>
+        ) : (
+          <div className="text-xs text-slate-500 bg-slate-50 rounded-xl p-3 border border-slate-200/70">
+            {flood?.notice || 'Live flood discharge feed unavailable right now.'}
+          </div>
+        )}
+      </div>
+
+      {/* 2. Automatic 2D Riverbank Erosion Map Card (when river scans / masks exist) */}
+      {(erosionLoading || erosion2d?.status === 'available') && (
+        <div className={`bg-white border rounded-2xl p-5 shadow-sm space-y-3 ${!isCanalPrimary ? 'border-char-500/35 ring-1 ring-char-500/10' : 'border-emerald-950/10'}`}>
+          <div className="flex flex-wrap items-start justify-between gap-2">
+            <div className="flex items-start gap-3">
+              <div className="w-10 h-10 rounded-xl bg-orange-100 text-char-700 grid place-items-center shrink-0">
+                <MapPin className="w-5 h-5" />
+              </div>
+              <div>
+                <h3 className="text-sm font-extrabold text-slate-900 inline-flex items-center gap-1.5">
+                  Automatic 2D Riverbank Erosion &amp; Bend Risk
+                  <InfoTip text="Automatically finds where land eroded into river across the whole area (no manual line drawing required) and counts OSM buildings & people behind the top 5 fastest-cutting bends." />
+                </h3>
+                <p className="text-xs text-slate-500 mt-0.5">
+                  {erosion2d?.source_basis || 'Comparing multi-year 10 m river bank contours'}
+                  {erosion2d?.period ? ` · ${erosion2d.period[0]} → ${erosion2d.period[1]} (${erosion2d.span_years} yrs)` : ''}
+                </p>
+              </div>
+            </div>
+            {erosion2d?.status === 'available' && (
+              <div className="flex flex-wrap gap-1.5 text-[11px]">
+                <span className="px-2.5 py-0.5 rounded-full bg-red-50 text-red-800 border border-red-200 font-bold">
+                  Eroded: {erosion2d.total_eroded_ha} ha
+                </span>
+                <span className="px-2.5 py-0.5 rounded-full bg-amber-50 text-amber-800 border border-amber-200 font-bold">
+                  New Char: {erosion2d.total_accreted_ha} ha
+                </span>
+              </div>
+            )}
+          </div>
+
+          {erosionLoading ? (
+            <div className="h-16 rounded-xl bg-slate-50 animate-pulse grid place-items-center text-xs text-slate-500">
+              Scanning 2D riverbank contours &amp; exposed settlements…
+            </div>
+          ) : (
+            <>
+              <div className="p-3 rounded-xl bg-orange-50/60 border border-orange-200/80 text-xs text-slate-800">
+                {erosion2d.plain_summary}
+              </div>
+              {erosion2d.top_cutting_bends?.length > 0 && (
+                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2">
+                  {erosion2d.top_cutting_bends.map((b: any) => (
+                    <div key={`${b.rank}-${b.lat}-${b.lon}`} className="p-3 rounded-xl bg-slate-50 border border-slate-200/80 text-xs space-y-1">
+                      <div className="flex items-center justify-between">
+                        <span className="font-extrabold text-slate-900">Bend #{b.rank} · ~{b.retreat_rate_m_yr} m/yr</span>
+                        <span className="px-2 py-0.5 rounded-full bg-red-100 text-red-800 font-bold text-[10px]">
+                          -{b.eroded_ha} ha
+                        </span>
+                      </div>
+                      <div className="text-[11px] text-slate-700">
+                        Behind bank: <strong>{b.buildings_at_risk}</strong> bldgs · ~<strong>{b.residents_at_risk}</strong> residents
+                      </div>
+                      <div className="text-[10px] text-slate-500 font-mono">
+                        {b.lat}°N, {b.lon}°E · {b.schools_at_risk} school(s)
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </>
+          )}
+        </div>
+      )}
+
+      {/* 3. Canal Filling & Vegetation Choking Prediction Card */}
+      <div className={`bg-white border rounded-2xl p-5 shadow-sm space-y-4 ${isCanalPrimary ? 'border-canal-500/35 ring-1 ring-canal-500/10' : 'border-emerald-950/10'}`}>
+        <div className="flex flex-wrap items-start justify-between gap-3">
+          <div className="flex items-start gap-3">
+            <div className="w-10 h-10 rounded-xl bg-teal-100 text-teal-800 grid place-items-center shrink-0">
+              <Layers className="w-5 h-5" />
+            </div>
+            <div>
+              <h3 className="text-sm font-extrabold text-slate-900 inline-flex items-center gap-1.5">
+                Canal Filling &amp; Choking Predictor (6–12 Months)
+                <InfoTip text="Masks analysis strictly to OSM 80 m mapped canal corridors, combines 2018–2026 trends + trained CanalFillMLP ML probabilities + U-Net v4 + OSM urban pressure." />
+              </h3>
+              <p className="text-xs text-slate-500 mt-0.5">
+                Forecasts corridor narrowing rate &amp; identifies highest-risk canal encroachment spots.
+              </p>
+            </div>
+          </div>
+
+          {canal?.status === 'available' && (
+            <div className="flex flex-wrap items-center gap-2">
+              {canal.osm_corridor_masked && (
+                <span className="px-2 py-0.5 rounded-full bg-teal-50 text-teal-800 border border-teal-200 text-[10px] font-bold">
+                  OSM 80m Corridor Masked
+                </span>
+              )}
+              {canal.ml_roc_auc != null && (
+                <span className="px-2 py-0.5 rounded-full bg-violet-50 text-violet-800 border border-violet-200 text-[10px] font-bold">
+                  ML ROC-AUC {(Number(canal.ml_roc_auc) * 100).toFixed(1)}%
+                </span>
+              )}
+              <span className={`px-2.5 py-1 rounded-full text-[11px] font-extrabold uppercase ${tierBadge(canal.overall_risk_tier)}`}>
+                {canal.overall_risk_tier} · {Math.round(canal.overall_risk_score)}/100
+              </span>
+            </div>
+          )}
+        </div>
+
+        {canalLoading ? (
+          <div className="h-24 rounded-xl bg-slate-50 animate-pulse grid place-items-center text-xs text-slate-500">
+            Calculating canal filling &amp; vegetation choking forecast…
+          </div>
+        ) : canal?.status === 'available' ? (
+          <>
+            <div className="p-3 rounded-xl bg-teal-50/60 border border-teal-200/80 text-xs text-slate-800 leading-relaxed">
+              {canal.plain_summary}
+            </div>
+
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+              <div className="p-3.5 rounded-xl bg-slate-50 border border-slate-200/80 space-y-2">
+                <div className="flex items-center justify-between text-xs">
+                  <span className="font-bold text-slate-800 inline-flex items-center gap-1">
+                    <AlertTriangle className="w-3.5 h-3.5 text-amber-600" />
+                    Illegal Earth / Concrete Filling Risk
+                  </span>
+                  <span className={`px-2 py-0.5 rounded-full text-[10px] font-extrabold uppercase ${tierBadge(canal.earth_fill_risk_tier)}`}>
+                    {Math.round(canal.earth_fill_risk_score)}/100
+                  </span>
+                </div>
+                <div className="h-2 rounded-full bg-slate-200 overflow-hidden">
+                  <div className={`h-full rounded-full ${barColor(canal.earth_fill_risk_score)}`} style={{ width: `${Math.min(100, canal.earth_fill_risk_score)}%` }} />
+                </div>
+                <div className="text-[11px] text-slate-500">
+                  Corridor fill: <strong>{canal.drivers?.latest_bare_fill_ha ?? 0} ha</strong>
+                  {canal.ml_fill_prob_pct != null ? ` · ML next-season fill prob: ${canal.ml_fill_prob_pct}%` : ''}
+                </div>
+              </div>
+
+              <div className="p-3.5 rounded-xl bg-slate-50 border border-slate-200/80 space-y-2">
+                <div className="flex items-center justify-between text-xs">
+                  <span className="font-bold text-slate-800 inline-flex items-center gap-1">
+                    <Droplets className="w-3.5 h-3.5 text-emerald-700" />
+                    Vegetation / Hyacinth Choking Risk
+                  </span>
+                  <span className={`px-2 py-0.5 rounded-full text-[10px] font-extrabold uppercase ${tierBadge(canal.vegetation_choking_risk_tier)}`}>
+                    {Math.round(canal.vegetation_choking_risk_score)}/100
+                  </span>
+                </div>
+                <div className="h-2 rounded-full bg-slate-200 overflow-hidden">
+                  <div className={`h-full rounded-full ${barColor(canal.vegetation_choking_risk_score)}`} style={{ width: `${Math.min(100, canal.vegetation_choking_risk_score)}%` }} />
+                </div>
+                <div className="text-[11px] text-slate-500">
+                  Corridor veg: <strong>{canal.drivers?.latest_vegetation_blockage_ha ?? 0} ha</strong>
+                  {canal.ml_choke_prob_pct != null ? ` · ML choke prob: ${canal.ml_choke_prob_pct}%` : ''}
+                </div>
+              </div>
+            </div>
+
+            {canal.projections?.length > 0 && (
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 text-xs">
+                {canal.projections.map((p: any) => (
+                  <div key={p.horizon} className="p-3 rounded-xl bg-emerald-50/50 border border-emerald-200/70">
+                    <div className="text-[10px] font-bold uppercase text-emerald-800">{p.label}</div>
+                    <div className="text-base font-extrabold text-slate-900 mt-0.5">
+                      -{Number(p.projected_loss_ha).toFixed(2)} ha
+                    </div>
+                    <div className="text-[10px] text-slate-600">
+                      ~{p.projected_loss_katha} katha ({p.band_ha?.[0]}–{p.band_ha?.[1]} ha)
+                    </div>
+                  </div>
+                ))}
+                <div className="p-3 rounded-xl bg-slate-50 border border-slate-200/80">
+                  <div className="text-[10px] font-bold uppercase text-slate-600">Time to 25% Loss</div>
+                  <div className="text-base font-extrabold text-slate-900 mt-0.5">
+                    {canal.estimated_years_to_25pct_loss != null ? `${canal.estimated_years_to_25pct_loss} yrs` : 'Slow / Stable'}
+                  </div>
+                  <div className="text-[10px] text-slate-500">
+                    {canal.multiyr_sentinel2_dates ? `${canal.multiyr_sentinel2_dates} S2 (${canal.multiyr_sentinel2_span})` : `${canal.analyses_used} scan(s)`}
+                  </div>
+                </div>
+              </div>
+            )}
+
+            {canal.top_hotspots?.length > 0 && (
+              <div className="space-y-1.5">
+                <div className="text-[11px] font-bold uppercase tracking-wide text-slate-500">
+                  Top Priority Canal Inspection Spots
+                </div>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                  {canal.top_hotspots.slice(0, 4).map((hs: any) => (
+                    <div key={`${hs.rank}-${hs.lat}-${hs.lon}`} className="flex items-center justify-between px-3 py-2 rounded-xl bg-slate-50 border border-slate-200/70 text-xs">
+                      <div>
+                        <span className="font-bold text-slate-900">#{hs.rank} </span>
+                        <span className="text-slate-700">
+                          {hs.threat_type === 'earth_or_built_fill'
+                            ? 'Earth / Built Fill'
+                            : hs.threat_type === 'vegetation_choking'
+                              ? 'Veg Choking'
+                              : 'Water Loss'}
+                        </span>
+                        {hs.lat != null && hs.lon != null && (
+                          <div className="text-[10px] text-slate-500 font-mono">
+                            {hs.lat}°N, {hs.lon}°E · {hs.area_katha} katha
+                          </div>
+                        )}
+                      </div>
+                      <span className={`px-2 py-0.5 rounded-full text-[10px] font-extrabold ${tierBadge(hs.risk_score >= 70 ? 'critical' : hs.risk_score >= 45 ? 'high' : 'moderate')}`}>
+                        {Math.round(hs.risk_score)}
+                      </span>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
+          </>
+        ) : (
+          <div className="text-xs text-slate-500 bg-slate-50 rounded-xl p-3 border border-slate-200/70">
+            {canal?.notice || 'Run a satellite scan to generate canal filling & choking risk predictions.'}
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}

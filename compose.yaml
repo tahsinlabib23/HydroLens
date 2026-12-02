@@ -1,0 +1,88 @@
+services:
+  database:
+    image: postgis/postgis:16-3.6
+    environment:
+      POSTGRES_DB: canalwatch
+      POSTGRES_USER: canalwatch
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-local-only-change-this}
+    volumes:
+      - canalwatch_pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U canalwatch -d canalwatch"]
+      interval: 5s
+      timeout: 5s
+      retries: 12
+    restart: unless-stopped
+
+  app:
+    build: .
+    environment:
+      DATABASE_URL: postgresql+psycopg://canalwatch:${POSTGRES_PASSWORD:-local-only-change-this}@database:5432/canalwatch
+      CELERY_BROKER_URL: redis://queue:6379/0
+      CELERY_RESULT_BACKEND: redis://queue:6379/1
+      DATA_DIR: /app/.data
+      API_ADMIN_TOKEN: ${API_ADMIN_TOKEN:-}
+      STAC_URL: ${STAC_URL:-https://planetarycomputer.microsoft.com/api/stac/v1}
+      OPEN_METEO_URL: ${OPEN_METEO_URL:-https://api.open-meteo.com/v1/forecast}
+      GOOGLE_EE_PROJECT: ${GOOGLE_EE_PROJECT:-}
+      FFWC_API_BASE_URL: ${FFWC_API_BASE_URL:-}
+      FFWC_API_TOKEN: ${FFWC_API_TOKEN:-}
+      FFWC_STATIONS_PATH: ${FFWC_STATIONS_PATH:-}
+      FFWC_LEVELS_PATH: ${FFWC_LEVELS_PATH:-}
+      PUBLIC_BASE_URL: ${PUBLIC_BASE_URL:-}
+      TWILIO_ACCOUNT_SID: ${TWILIO_ACCOUNT_SID:-}
+      TWILIO_AUTH_TOKEN: ${TWILIO_AUTH_TOKEN:-}
+      TWILIO_FROM_NUMBER: ${TWILIO_FROM_NUMBER:-}
+      TWILIO_ALLOWED_TO: ${TWILIO_ALLOWED_TO:-}
+      TWILIO_BN_AUDIO_URL: ${TWILIO_BN_AUDIO_URL:-}
+      TWILIO_BN_MENU_AUDIO_URL: ${TWILIO_BN_MENU_AUDIO_URL:-}
+      TWILIO_BN_OBSERVATION_AUDIO_URL: ${TWILIO_BN_OBSERVATION_AUDIO_URL:-}
+      TWILIO_BN_CROP_AUDIO_URL: ${TWILIO_BN_CROP_AUDIO_URL:-}
+      TWILIO_BN_BANK_AUDIO_URL: ${TWILIO_BN_BANK_AUDIO_URL:-}
+      TWILIO_BN_NO_SELECTION_AUDIO_URL: ${TWILIO_BN_NO_SELECTION_AUDIO_URL:-}
+      TWILIO_BN_INVALID_AUDIO_URL: ${TWILIO_BN_INVALID_AUDIO_URL:-}
+      TWILIO_BN_REPORT_ACK_AUDIO_URL: ${TWILIO_BN_REPORT_ACK_AUDIO_URL:-}
+    ports:
+      - "127.0.0.1:8000:8000"
+    volumes:
+      - canalwatch_data:/app/.data
+    depends_on:
+      database:
+        condition: service_healthy
+      queue:
+        condition: service_healthy
+    restart: unless-stopped
+
+  queue:
+    image: redis:7-alpine
+    command: ["redis-server", "--appendonly", "yes"]
+    volumes:
+      - canalwatch_queue:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 12
+    restart: unless-stopped
+
+  worker:
+    build: .
+    command: ["celery", "-A", "canalwatchai.tasks.celery_app", "worker", "--loglevel=INFO", "--concurrency=1"]
+    environment:
+      DATABASE_URL: postgresql+psycopg://canalwatch:${POSTGRES_PASSWORD:-local-only-change-this}@database:5432/canalwatch
+      CELERY_BROKER_URL: redis://queue:6379/0
+      CELERY_RESULT_BACKEND: redis://queue:6379/1
+      DATA_DIR: /app/.data
+    volumes:
+      - canalwatch_data:/app/.data
+    depends_on:
+      database:
+        condition: service_healthy
+      queue:
+        condition: service_healthy
+    restart: unless-stopped
+
+volumes:
+  canalwatch_data:
+  canalwatch_pgdata:
+  canalwatch_queue:

@@ -1,0 +1,658 @@
+import { useEffect, useState } from 'react';
+import {
+  Bar,
+  BarChart,
+  CartesianGrid,
+  Legend,
+  Line,
+  LineChart,
+  ResponsiveContainer,
+  Tooltip,
+  XAxis,
+  YAxis,
+} from 'recharts';
+import { CloudOff, Cpu, Download, Play, Radio, Search, Sparkles } from 'lucide-react';
+import { api } from '../../api/client';
+import { InfoTip } from '../common/InfoTip';
+import type {
+  AnalysisSummary,
+  MLPredictionResponse,
+  ModelStatusResponse,
+  RegionItem,
+  SpectralHistoryResponse,
+} from '../../types/canalwatch';
+import { dhakaIsoDate, formatAreaMetric } from '../../utils/format';
+import { SatelliteSwipeComparator } from './SatelliteSwipeComparator';
+
+interface SatelliteMLPanelProps {
+  region: RegionItem | null;
+  analysis: AnalysisSummary | null;
+  mlResult: MLPredictionResponse | null;
+  mlRunning: boolean;
+  onRunMl: () => void;
+  onAnalysisCreated: (analysisId: string) => void;
+  candidateHistory: any;
+  candidateHistoryLoading: boolean;
+  onClearCandidateHistory: () => void;
+}
+
+export function SatelliteMLPanel({
+  region,
+  analysis,
+  mlResult,
+  mlRunning,
+  onRunMl,
+  onAnalysisCreated,
+  candidateHistory,
+  candidateHistoryLoading,
+  onClearCandidateHistory,
+}: SatelliteMLPanelProps) {
+  const [modelStatus, setModelStatus] = useState<ModelStatusResponse | null>(null);
+  const [spectral, setSpectral] = useState<SpectralHistoryResponse | null>(null);
+  const [collection, setCollection] = useState('sentinel-2-l2a');
+  const [startDate, setStartDate] = useState('2025-10-01');
+  const [endDate, setEndDate] = useState('2026-11-24');
+  const [scenes, setScenes] = useState<Array<Record<string, any>>>([]);
+  const [beforeId, setBeforeId] = useState('');
+  const [afterId, setAfterId] = useState('');
+  const [searching, setSearching] = useState(false);
+  const [jobMessage, setJobMessage] = useState<string | null>(null);
+  const [runningJob, setRunningJob] = useState(false);
+  const [fusionRunning, setFusionRunning] = useState(false);
+  const [fusionMessage, setFusionMessage] = useState<string | null>(null);
+
+  const handleRunAutoFusion = async (mode: 'fusion' | 'sar') => {
+    if (!region) return;
+    setFusionRunning(true);
+    setFusionMessage(
+      mode === 'sar'
+        ? `Searching cloud-penetrating Sentinel-1 C-band SAR scenes for ${region.label}…`
+        : `Pairing Sentinel-2 optical + Sentinel-1 SAR radar for ${region.label}…`
+    );
+    try {
+      const queued = await api.runAutoFusionAnalysis({
+        region_id: region.id,
+        mode,
+        start_date: startDate,
+        end_date: endDate,
+        run_unet: true,
+      });
+      setFusionMessage(`Mode: ${String(queued.resolved_mode || mode).replaceAll('_', ' ')} · processing…`);
+      for (let i = 0; i < 180; i++) {
+        await new Promise((r) => setTimeout(r, 2000));
+        const st = await api.getJobStatus(queued.job_id);
+        setFusionMessage(`${st.state} · ${st.progress ?? 0}% · ${st.message || 'Processing'}`);
+        if (st.state === 'complete') {
+          const newId = st.result_json?.analysis_id || queued.analysis_id;
+          if (newId) onAnalysisCreated(newId);
+          setFusionMessage(`All-weather ${String(queued.resolved_mode || mode).replaceAll('_', ' ')} screening complete!`);
+          return;
+        }
+        if (st.state === 'failed') throw new Error(st.error || st.message || 'Fusion job failed.');
+      }
+    } catch (err: any) {
+      setFusionMessage(err.message || 'Could not complete all-weather SAR fusion.');
+    } finally {
+      setFusionRunning(false);
+    }
+  };
+
+  useEffect(() => {
+    api.getModelStatus().then(setModelStatus).catch(() => {});
+  }, []);
+
+  useEffect(() => {
+    if (!region) return;
+    setSpectral(null);
+    setScenes([]);
+    setBeforeId('');
+    setAfterId('');
+    api.getSpectralHistory(region.id).then(setSpectral).catch(() => {});
+  }, [region]);
+
+  const handleSearchScenes = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!region) return;
+    setSearching(true);
+    setJobMessage('Searching public satellite catalog…');
+    try {
+      const res = await api.searchScenes({
+        region_id: region.id,
+        collection,
+        start: startDate,
+        end: endDate,
+        max_cloud: 40,
+      });
+      const list = res.scenes || [];
+      setScenes(list);
+      if (list.length >= 2) {
+        setBeforeId(list[list.length - 1].id);
+        setAfterId(list[0].id);
+      }
+      setJobMessage(`Found ${list.length} scene(s) for ${region.label}.`);
+    } catch (err: any) {
+      setJobMessage(err.message || 'Scene search failed.');
+    } finally {
+      setSearching(false);
+    }
+  };
+
+  const handleRunPairedAnalysis = async () => {
+    if (!region || !beforeId || !afterId) return;
+    setRunningJob(true);
+    setJobMessage('Submitting paired-scene screening job…');
+    try {
+      const queued = await api.runAnalysisJob({
+        region_id: region.id,
+        collection,
+        before_scene_id: beforeId,
+        after_scene_id: afterId,
+      });
+      for (let i = 0; i < 180; i++) {
+        await new Promise((r) => setTimeout(r, 2000));
+        const st = await api.getJobStatus(queued.job_id);
+        setJobMessage(`${st.state} · ${st.progress ?? 0}% · ${st.message || 'Processing'}`);
+        if (st.state === 'complete') {
+          const newId = st.result_json?.analysis_id || st.result_json?.id;
+          if (newId) onAnalysisCreated(newId);
+          setJobMessage('Paired-scene screening complete!');
+          return;
+        }
+        if (st.state === 'failed') throw new Error(st.error || st.message || 'Analysis failed.');
+      }
+    } catch (err: any) {
+      setJobMessage(err.message || 'Could not complete analysis.');
+    } finally {
+      setRunningJob(false);
+    }
+  };
+
+  const activeHistory = candidateHistory || spectral?.history;
+  const chartData = (activeHistory?.points || [])
+    .filter((p: any) => p.mndwi_mean != null || p.ndvi_mean != null || p.water_share_percent != null)
+    .map((p: any) => ({
+      period: p.period,
+      MNDWI: p.mndwi_mean != null ? Number(Number(p.mndwi_mean).toFixed(3)) : null,
+      NDVI: p.ndvi_mean != null ? Number(Number(p.ndvi_mean).toFixed(3)) : null,
+      NDBI: p.ndbi_mean != null ? Number(Number(p.ndbi_mean).toFixed(3)) : null,
+    }));
+
+  const metrics = analysis?.metrics || {};
+
+  return (
+    <div className="space-y-5">
+      {/* PyTorch U-Net ML Banner */}
+      <div className="bg-white border border-emerald-950/10 rounded-2xl p-5 shadow-sm flex flex-wrap items-center justify-between gap-4">
+        <div className="flex items-start gap-3">
+          <div className="w-10 h-10 rounded-xl bg-violet-100 text-violet-700 grid place-items-center shrink-0">
+            <Cpu className="w-5 h-5" />
+          </div>
+          <div>
+            <div className="flex flex-wrap items-center gap-2">
+              <h3 className="text-sm font-extrabold text-slate-900">
+                AI Satellite Land-Cover Scanner
+              </h3>
+              <span className="px-2 py-0.5 rounded-full bg-violet-100 text-violet-800 text-[10px] font-bold">
+                PyTorch U-Net v3
+              </span>
+            </div>
+            <p className="text-xs text-slate-500 mt-0.5">
+              Automatically classifies open water, bare earth/built fill, and vegetation blockage from 10 m satellite imagery. Outputs are early indicators—confirm on the ground.
+            </p>
+            {modelStatus && (
+              <div className="mt-2 flex flex-wrap gap-2 text-[11px]">
+                <span className="px-2 py-0.5 rounded-full bg-violet-50 text-violet-800 font-semibold border border-violet-200">
+                  AI Engine: {modelStatus.pytorch_available === false ? 'Unavailable' : 'Ready'}
+                </span>
+                {mlResult?.model_type && (
+                  <span className="px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-800 font-semibold border border-emerald-200">
+                    Last run: {mlResult.model_type}
+                  </span>
+                )}
+              </div>
+            )}
+          </div>
+        </div>
+        <button
+          type="button"
+          disabled={!analysis || mlRunning}
+          onClick={onRunMl}
+          className="px-4 py-2 rounded-xl bg-violet-600 text-white text-xs font-bold hover:bg-violet-700 disabled:opacity-45 inline-flex items-center gap-2 shadow-sm"
+        >
+          <Sparkles className="w-4 h-4" />
+          {mlRunning ? 'Running AI scan…' : 'Run AI Scan on Current Scene'}
+        </button>
+      </div>
+
+      {/* PyTorch U-Net Baseline vs. Active Champion Benchmark */}
+      {(() => {
+        const allAblations = modelStatus?.unet_ablation || [];
+        if (!allAblations.length) return null;
+        const activeCkpt = modelStatus?.unet_checkpoint;
+        const baseline = allAblations[0];
+        const champion =
+          allAblations.find((e) => e.checkpoint === activeCkpt) ||
+          allAblations[allAblations.length - 1];
+        const featured =
+          champion && baseline && champion.checkpoint !== baseline.checkpoint
+            ? [baseline, champion]
+            : [champion || baseline];
+        const miouDelta =
+          featured.length === 2 &&
+          champion?.test_miou != null &&
+          baseline?.test_miou != null
+            ? (champion.test_miou - baseline.test_miou) * 100
+            : null;
+        const vegBase = baseline?.per_class_iou?.vegetation_blockage;
+        const vegChamp = champion?.per_class_iou?.vegetation_blockage;
+        const vegDelta =
+          featured.length === 2 && vegChamp != null && vegBase != null
+            ? (vegChamp - vegBase) * 100
+            : null;
+        const activeShort = activeCkpt?.includes('v4')
+          ? 'v4'
+          : activeCkpt?.includes('v3')
+          ? 'v3'
+          : activeCkpt?.includes('v2')
+          ? 'v2'
+          : 'Active';
+
+        return (
+          <div className="bg-white border border-emerald-950/10 rounded-2xl p-5 shadow-sm space-y-3">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <h3 className="text-sm font-extrabold text-slate-900 inline-flex items-center gap-1.5">
+                  {`AI Accuracy Benchmark · Baseline v1 vs. Active ${activeShort}`}
+                  <InfoTip text="mIoU (Mean Intersection over Union) measures how accurately the AI separates water, bare fill, buildings, and plants compared to ground reference." />
+                </h3>
+                <p className="text-xs text-slate-500">
+                  Higher % means better accuracy separating water, buildings, and vegetation on unseen Bangladesh satellite tiles. Active model:{' '}
+                  <strong>{activeCkpt || '—'}</strong>
+                </p>
+              </div>
+              {miouDelta != null && miouDelta > 0 && (
+                <div className="flex flex-wrap gap-1.5 text-[11px]">
+                  <span className="px-2.5 py-0.5 rounded-full bg-emerald-50 text-emerald-800 font-bold border border-emerald-200">
+                    +{miouDelta.toFixed(1)} pts Test mIoU
+                  </span>
+                  {vegDelta != null && vegDelta > 0 && (
+                    <span className="px-2.5 py-0.5 rounded-full bg-teal-50 text-teal-800 font-bold border border-teal-200">
+                      +{vegDelta.toFixed(1)} pts Vegetation Blockage IoU
+                    </span>
+                  )}
+                </div>
+              )}
+            </div>
+
+            <div className="grid grid-cols-1 lg:grid-cols-[1fr_290px] gap-4 items-center">
+              <div className="h-56 w-full">
+                <ResponsiveContainer width="100%" height="100%">
+                  <BarChart
+                    data={featured.map((e) => ({
+                      name: e.checkpoint === activeCkpt ? `${e.version} ★` : e.version,
+                      'Val mIoU (%)': e.val_miou != null ? Number((e.val_miou * 100).toFixed(1)) : 0,
+                      'Test mIoU (%)': e.test_miou != null ? Number((e.test_miou * 100).toFixed(1)) : 0,
+                      'Test Pixel Acc (%)':
+                        e.test_pixel_accuracy != null ? Number((e.test_pixel_accuracy * 100).toFixed(1)) : 0,
+                    }))}
+                    margin={{ top: 8, right: 16, left: -12, bottom: 4 }}
+                  >
+                    <CartesianGrid strokeDasharray="3 3" stroke="#e2e8f0" />
+                    <XAxis dataKey="name" tick={{ fontSize: 11 }} />
+                    <YAxis domain={[0, 100]} unit="%" tick={{ fontSize: 11 }} />
+                    <Tooltip />
+                    <Legend wrapperStyle={{ fontSize: '12px' }} />
+                    <Bar dataKey="Val mIoU (%)" fill="#7c3aed" radius={[4, 4, 0, 0]} maxBarSize={48} />
+                    <Bar dataKey="Test mIoU (%)" fill="#0e7490" radius={[4, 4, 0, 0]} maxBarSize={48} />
+                    <Bar dataKey="Test Pixel Acc (%)" fill="#0e5f4d" radius={[4, 4, 0, 0]} maxBarSize={48} />
+                  </BarChart>
+                </ResponsiveContainer>
+              </div>
+
+              <div className="space-y-2.5">
+                {featured.map((e) => {
+                  const isActive = e.checkpoint === activeCkpt;
+                  const vegIou = e.per_class_iou?.vegetation_blockage;
+                  return (
+                    <div
+                      key={e.checkpoint}
+                      className={`p-3.5 rounded-xl border text-xs space-y-1.5 ${
+                        isActive
+                          ? 'bg-emerald-50/60 border-emerald-300/90 shadow-sm'
+                          : 'bg-slate-50 border-slate-200/80'
+                      }`}
+                    >
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="font-bold text-slate-900">{e.version}</span>
+                        <span
+                          className={`px-2 py-0.5 rounded-full text-[10px] font-extrabold uppercase tracking-wide ${
+                            isActive
+                              ? 'bg-emerald-600 text-white'
+                              : 'bg-slate-200 text-slate-700'
+                          }`}
+                        >
+                          {isActive ? 'Active' : 'Baseline'}
+                        </span>
+                      </div>
+                      <div className="text-slate-600 flex justify-between">
+                        <span>Val mIoU:</span>
+                        <strong>{e.val_miou != null ? `${(e.val_miou * 100).toFixed(1)}%` : '—'}</strong>
+                      </div>
+                      <div className="text-slate-600 flex justify-between">
+                        <span>Held-out Test mIoU:</span>
+                        <strong className={isActive ? 'text-emerald-800' : ''}>
+                          {e.test_miou != null ? `${(e.test_miou * 100).toFixed(1)}%` : '—'}
+                        </strong>
+                      </div>
+                      <div className="text-slate-600 flex justify-between">
+                        <span>Held-out Pixel Acc:</span>
+                        <strong>
+                          {e.test_pixel_accuracy != null ? `${(e.test_pixel_accuracy * 100).toFixed(1)}%` : '—'}
+                        </strong>
+                      </div>
+                      {vegIou != null && (
+                        <div className="text-slate-600 flex justify-between pt-1 border-t border-slate-200/70">
+                          <span>Vegetation Blockage IoU:</span>
+                          <strong className={isActive ? 'text-teal-800' : ''}>
+                            {(vegIou * 100).toFixed(1)}%
+                          </strong>
+                        </div>
+                      )}
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+          </div>
+        );
+      })()}
+
+      {/* All-Weather Monsoon Sentinel-1 SAR + Optical Fusion Card */}
+      <div className="bg-gradient-to-r from-cyan-50/80 via-white to-emerald-50/70 border border-cyan-900/15 rounded-2xl p-5 shadow-sm space-y-3">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div className="flex items-start gap-3">
+            <div className="w-10 h-10 rounded-xl bg-cyan-100 text-cyan-800 grid place-items-center shrink-0">
+              <Radio className="w-5 h-5" />
+            </div>
+            <div>
+              <div className="flex flex-wrap items-center gap-2">
+                <h3 className="text-sm font-extrabold text-slate-900">
+                  Cloud-Proof Radar + Optical Scan
+                </h3>
+                <span className="px-2 py-0.5 rounded-full bg-cyan-700 text-white text-[10px] font-extrabold uppercase">
+                  Cloud-Proof
+                </span>
+              </div>
+              <p className="text-xs text-slate-600 mt-0.5">
+                Uses Sentinel-1 radar to see through monsoon clouds when regular optical satellites are blocked.
+              </p>
+            </div>
+          </div>
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              disabled={!region || fusionRunning}
+              onClick={() => handleRunAutoFusion('fusion')}
+              className="px-3.5 py-2 rounded-xl bg-cyan-700 text-white text-xs font-bold hover:bg-cyan-800 disabled:opacity-45 inline-flex items-center gap-1.5 shadow-sm"
+            >
+              <Radio className="w-3.5 h-3.5" />
+              {fusionRunning ? 'Processing…' : 'Run Optical + SAR Fusion'}
+            </button>
+            <button
+              type="button"
+              disabled={!region || fusionRunning}
+              onClick={() => handleRunAutoFusion('sar')}
+              className="px-3.5 py-2 rounded-xl border border-cyan-700/30 bg-white text-cyan-900 text-xs font-bold hover:bg-cyan-50 disabled:opacity-45 inline-flex items-center gap-1.5"
+            >
+              <CloudOff className="w-3.5 h-3.5" />
+              100% Cloud-Proof SAR Only
+            </button>
+          </div>
+        </div>
+
+        {(analysis as any)?.radar && (
+          <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 pt-1 text-xs">
+            <div className="p-2.5 rounded-xl bg-white/90 border border-cyan-200/70">
+              <div className="text-[10px] font-bold uppercase text-cyan-800">Cloud-Free Radar Coverage</div>
+              <div className="font-extrabold text-slate-900 mt-0.5">
+                {(analysis as any).radar.valid_sar_coverage_percent ?? '—'}%
+              </div>
+            </div>
+            <div className="p-2.5 rounded-xl bg-white/90 border border-cyan-200/70">
+              <div className="text-[10px] font-bold uppercase text-cyan-800">Radar Signal (VV / VH)</div>
+              <div className="font-extrabold text-slate-900 mt-0.5">
+                {(analysis as any).radar.vv_after_mean_db ?? '—'} / {(analysis as any).radar.vh_after_mean_db ?? '—'}
+              </div>
+            </div>
+            <div className="p-2.5 rounded-xl bg-white/90 border border-cyan-200/70">
+              <div className="text-[10px] font-bold uppercase text-cyan-800">Radar Water Shift</div>
+              <div className="font-extrabold text-slate-900 mt-0.5">
+                {(analysis as any).radar.sdwi_change_mean ?? '—'}
+              </div>
+            </div>
+            <div className="p-2.5 rounded-xl bg-white/90 border border-cyan-200/70">
+              <div className="text-[10px] font-bold uppercase text-cyan-800">New Built / Fill Radar Area</div>
+              <div className="font-extrabold text-slate-900 mt-0.5">
+                {formatAreaMetric((analysis as any).radar.high_vv_structure_gain)}
+              </div>
+            </div>
+          </div>
+        )}
+
+        {fusionMessage && (
+          <div className="text-xs px-3 py-2 rounded-lg bg-white border border-cyan-200 text-cyan-950 font-medium">
+            {fusionMessage}
+          </div>
+        )}
+      </div>
+
+      {/* Before / After Satellite Swipe Comparator */}
+      <SatelliteSwipeComparator analysis={analysis} regionId={region?.id} />
+
+      {/* Analysis Metrics Grid */}
+      {analysis && (
+        <div className="bg-white border border-emerald-950/10 rounded-2xl p-5 shadow-sm space-y-3">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <h3 className="text-sm font-extrabold text-slate-900">
+                Paired-Scene Screening Metrics · {dhakaIsoDate(analysis.before?.datetime)} →{' '}
+                {dhakaIsoDate(analysis.after?.datetime)}
+              </h3>
+              <p className="text-xs text-slate-500">
+                {analysis.before?.collection || 'Satellite'} · Status: {analysis.status}
+              </p>
+            </div>
+            <div className="flex items-center gap-2">
+              <a
+                href={`/api/v1/analyses/${encodeURIComponent(analysis.id)}/report.pdf`}
+                className="px-3 py-1.5 rounded-lg border border-slate-200 text-xs font-semibold text-slate-700 hover:border-brand-600 hover:text-brand-700 inline-flex items-center gap-1.5"
+              >
+                <Download className="w-3.5 h-3.5" />
+                PDF Report
+              </a>
+              <a
+                href={`/api/v1/analyses/${encodeURIComponent(analysis.id)}/review-bundle.zip`}
+                className="px-3 py-1.5 rounded-lg border border-slate-200 text-xs font-semibold text-slate-700 hover:border-brand-600 hover:text-brand-700 inline-flex items-center gap-1.5"
+              >
+                <Download className="w-3.5 h-3.5" />
+                ZIP Bundle
+              </a>
+            </div>
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+            <div className="p-3 rounded-xl bg-red-50/70 border border-red-200/70">
+              <div className="text-[11px] font-bold text-red-800">Water → Land change</div>
+              <div className="text-sm font-extrabold text-slate-900 mt-1">
+                {formatAreaMetric(metrics.water_to_land_change)}
+              </div>
+            </div>
+            <div className="p-3 rounded-xl bg-cyan-50/70 border border-cyan-200/70">
+              <div className="text-[11px] font-bold text-cyan-800">New water extent</div>
+              <div className="text-sm font-extrabold text-slate-900 mt-1">
+                {formatAreaMetric(metrics.new_water_extent)}
+              </div>
+            </div>
+            <div className="p-3 rounded-xl bg-amber-50/70 border border-amber-200/70">
+              <div className="text-[11px] font-bold text-amber-800">Possible vegetation / sediment</div>
+              <div className="text-sm font-extrabold text-slate-900 mt-1">
+                {formatAreaMetric(metrics.possible_vegetation_blockage)}
+              </div>
+            </div>
+            <div className="p-3 rounded-xl bg-slate-50 border border-slate-200">
+              <div className="text-[11px] font-bold text-slate-700">Possible bare / built fill</div>
+              <div className="text-sm font-extrabold text-slate-900 mt-1">
+                {formatAreaMetric(metrics.possible_bare_or_built_fill)}
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Interactive 24-Month Spectral History Chart (Recharts) */}
+      <div className="bg-white border border-emerald-950/10 rounded-2xl p-5 shadow-sm space-y-3">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <h3 className="text-sm font-extrabold text-slate-900">
+              {candidateHistory
+                ? `Hotspot #${Number(candidateHistory.feature_index) + 1} · 2-Year Water & Vegetation Trend`
+                : `2-Year Water & Vegetation Trend · ${region?.label || ''}`}
+            </h3>
+            <p className="text-xs text-slate-500">
+              {candidateHistoryLoading
+                ? 'Loading monthly satellite trend for this spot…'
+                : 'Blue = Water (MNDWI) · Green = Plants/Hyacinth (NDVI) · Red = Concrete/Bare Fill (NDBI). Hover any month to inspect.'}
+            </p>
+          </div>
+          {candidateHistory && (
+            <button
+              type="button"
+              onClick={onClearCandidateHistory}
+              className="px-3 py-1 rounded-lg border border-slate-200 text-xs font-semibold text-slate-700 hover:bg-slate-50"
+            >
+              Back to AOI average
+            </button>
+          )}
+        </div>
+
+        {chartData.length > 0 ? (
+          <div className="h-64 w-full">
+            <ResponsiveContainer width="100%" height="100%">
+              <LineChart data={chartData} margin={{ top: 8, right: 16, left: -12, bottom: 4 }}>
+                <CartesianGrid strokeDasharray="3 3" stroke="#e2e8f0" />
+                <XAxis dataKey="period" tick={{ fontSize: 11 }} />
+                <YAxis domain={[-1, 1]} tick={{ fontSize: 11 }} />
+                <Tooltip />
+                <Legend wrapperStyle={{ fontSize: '12px' }} />
+                <Line type="monotone" dataKey="MNDWI" stroke="#0e7490" strokeWidth={2.2} dot={{ r: 3 }} connectNulls />
+                <Line type="monotone" dataKey="NDVI" stroke="#15803d" strokeWidth={2} dot={{ r: 2.5 }} connectNulls />
+                <Line type="monotone" dataKey="NDBI" stroke="#c93e2e" strokeWidth={1.8} dot={{ r: 2.5 }} connectNulls />
+              </LineChart>
+            </ResponsiveContainer>
+          </div>
+        ) : (
+          <div className="h-36 rounded-xl bg-slate-50 border border-dashed border-slate-200 grid place-items-center text-xs text-slate-500">
+            No cached 24-month spectral series loaded for this pilot yet. Click any red hotspot on the map to sample it.
+          </div>
+        )}
+      </div>
+
+      {/* Satellite Catalog Search & Paired Runner */}
+      <div className="bg-white border border-emerald-950/10 rounded-2xl p-5 shadow-sm space-y-4">
+        <div>
+          <h3 className="text-sm font-extrabold text-slate-900">Compare Two Custom Satellite Dates</h3>
+          <p className="text-xs text-slate-500">
+            Search public Sentinel-2, Landsat, or cloud-proof Sentinel-1 radar imagery for {region?.label || 'this site'}.
+          </p>
+        </div>
+
+        <form onSubmit={handleSearchScenes} className="grid grid-cols-1 sm:grid-cols-4 gap-3 items-end">
+          <label className="block text-xs font-semibold text-slate-700">
+            Sensor collection
+            <select
+              value={collection}
+              onChange={(e) => setCollection(e.target.value)}
+              className="mt-1 w-full h-9 px-2.5 rounded-lg border border-slate-200 bg-white text-xs"
+            >
+              <option value="sentinel-2-l2a">Sentinel-2 L2A (10m optical)</option>
+              <option value="landsat-c2-l2">Landsat C2 L2 (30m optical)</option>
+              <option value="sentinel-1-rtc">Sentinel-1 RTC (SAR radar)</option>
+            </select>
+          </label>
+          <label className="block text-xs font-semibold text-slate-700">
+            Start date
+            <input
+              type="date"
+              value={startDate}
+              onChange={(e) => setStartDate(e.target.value)}
+              className="mt-1 w-full h-9 px-2.5 rounded-lg border border-slate-200 bg-white text-xs"
+            />
+          </label>
+          <label className="block text-xs font-semibold text-slate-700">
+            End date
+            <input
+              type="date"
+              value={endDate}
+              onChange={(e) => setEndDate(e.target.value)}
+              className="mt-1 w-full h-9 px-2.5 rounded-lg border border-slate-200 bg-white text-xs"
+            />
+          </label>
+          <button
+            type="submit"
+            disabled={searching}
+            className="h-9 px-4 rounded-lg bg-brand-600 text-white text-xs font-bold hover:bg-brand-700 disabled:opacity-50 inline-flex items-center justify-center gap-1.5"
+          >
+            <Search className="w-3.5 h-3.5" />
+            {searching ? 'Searching…' : 'Search scenes'}
+          </button>
+        </form>
+
+        {scenes.length >= 2 && (
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 items-end pt-2 border-t border-slate-100">
+            <label className="block text-xs font-semibold text-slate-700">
+              Before (reference) scene
+              <select
+                value={beforeId}
+                onChange={(e) => setBeforeId(e.target.value)}
+                className="mt-1 w-full h-9 px-2.5 rounded-lg border border-slate-200 bg-white text-xs"
+              >
+                {scenes.map((s) => (
+                  <option key={s.id} value={s.id}>
+                    {dhakaIsoDate(s.datetime)} · cloud {s.cloud_cover ?? '—'}%
+                  </option>
+                ))}
+              </select>
+            </label>
+            <label className="block text-xs font-semibold text-slate-700">
+              After (comparison) scene
+              <select
+                value={afterId}
+                onChange={(e) => setAfterId(e.target.value)}
+                className="mt-1 w-full h-9 px-2.5 rounded-lg border border-slate-200 bg-white text-xs"
+              >
+                {scenes.map((s) => (
+                  <option key={s.id} value={s.id}>
+                    {dhakaIsoDate(s.datetime)} · cloud {s.cloud_cover ?? '—'}%
+                  </option>
+                ))}
+              </select>
+            </label>
+            <button
+              type="button"
+              disabled={runningJob || !beforeId || !afterId}
+              onClick={handleRunPairedAnalysis}
+              className="h-9 px-4 rounded-lg bg-slate-900 text-white text-xs font-bold hover:bg-slate-800 disabled:opacity-50 inline-flex items-center justify-center gap-1.5"
+            >
+              <Play className="w-3.5 h-3.5" />
+              {runningJob ? 'Processing…' : 'Compare Selected Dates'}
+            </button>
+          </div>
+        )}
+
+        {jobMessage && (
+          <div className="text-xs px-3 py-2 rounded-lg bg-slate-100 text-slate-700 font-medium">{jobMessage}</div>
+        )}
+      </div>
+    </div>
+  );
+}

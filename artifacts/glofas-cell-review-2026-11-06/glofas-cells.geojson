@@ -1,0 +1,191 @@
+{
+  "type": "FeatureCollection",
+  "name": "CanalWatchAI GloFAS cell review 2026-11-06",
+  "features": [
+    {
+      "type": "Feature",
+      "properties": {
+        "feature_role": "hydrorivers_main_channel_sample",
+        "hydrorivers_feature_id": "40981856",
+        "sample_id": "SAR-1",
+        "site": "Sariakandi",
+        "hydrorivers_average_flow_cms": 20662.09,
+        "hydrorivers_upstream_skm": 519791.8
+      },
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          89.64044627825443,
+          24.85122038841133
+        ]
+      }
+    },
+    {
+      "type": "Feature",
+      "properties": {
+        "feature_role": "hydrorivers_main_channel_sample",
+        "hydrorivers_feature_id": "40985056",
+        "sample_id": "SAR-2",
+        "site": "Sariakandi",
+        "hydrorivers_average_flow_cms": 20656.623,
+        "hydrorivers_upstream_skm": 519844.5
+      },
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          89.65523794492093,
+          24.82392872174487
+        ]
+      }
+    },
+    {
+      "type": "Feature",
+      "properties": {
+        "feature_role": "hydrorivers_main_channel_sample",
+        "hydrorivers_feature_id": "40989876",
+        "sample_id": "KAZ-1",
+        "site": "Kazipur",
+        "hydrorivers_average_flow_cms": 20668.494,
+        "hydrorivers_upstream_skm": 520420.8
+      },
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          89.75208333333282,
+          24.698958333333138
+        ]
+      }
+    },
+    {
+      "type": "Feature",
+      "properties": {
+        "feature_role": "hydrorivers_main_channel_sample",
+        "hydrorivers_feature_id": "40990831",
+        "sample_id": "KAZ-2",
+        "site": "Kazipur",
+        "hydrorivers_average_flow_cms": 20666.717,
+        "hydrorivers_upstream_skm": 520433.7
+      },
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          89.75919627825441,
+          24.690803721744654
+        ]
+      }
+    },
+    {
+      "type": "Feature",
+      "properties": {
+        "feature_role": "openmeteo_selected_glofas_cell",
+        "provider": "Open-Meteo Flood API",
+        "daily_discharge_m3s": 1.35,
+        "valid_date_utc": "2026-11-06",
+        "sample_id": "SAR-1",
+        "site": "Sariakandi",
+        "linked_samples": [
+          "SAR-1"
+        ],
+        "model": "GloFAS v4",
+        "cell_selection": "nearest",
+        "local_hydrorivers_nearest_reach_id": "40980151",
+        "local_hydrorivers_center_distance_km": 0.2107,
+        "local_hydrorivers_main_river_id": "41067217",
+        "local_hydrorivers_stream_order": 8,
+        "cell_footprint_intersects_local_main_river": true,
+        "cems_v4_0_grid_center_latitude": 24.875,
+        "cems_v4_0_grid_center_longitude": 89.625,
+        "cems_v4_0_upstream_area_km2": 56.0,
+        "cems_v4_0_ldd_code": 2,
+        "cems_v4_0_context_notice": "Official CEMS v4.0 auxiliary-grid match by nearest cell center; not proof that Open-Meteo used this exact grid/version or river."
+      },
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          89.625,
+          24.875
+        ]
+      }
+    },
+    {
+      "type": "Feature",
+      "properties": {
+        "feature_role": "openmeteo_selected_glofas_cell",
+        "provider": "Open-Meteo Flood API",
+        "daily_discharge_m3s": 3.55,
+        "valid_date_utc": "2026-11-06",
+        "sample_id": "SAR-2",
+        "site": "Sariakandi",
+        "linked_samples": [
+          "SAR-2"
+        ],
+        "model": "GloFAS v4",
+        "cell_selection": "nearest",
+        "local_hydrorivers_nearest_reach_id": "40985056",
+        "local_hydrorivers_center_distance_km": 1.9135,
+        "local_hydrorivers_main_river_id": "41067217",
+        "local_hydrorivers_stream_order": 8,
+        "cell_footprint_intersects_local_main_river": true,
+        "cems_v4_0_grid_center_latitude": 24.825,
+        "cems_v4_0_grid_center_longitude": 89.675,
+        "cems_v4_0_upstream_area_km2": 167.9,
+        "cems_v4_0_ldd_code": 2,
+        "cems_v4_0_context_notice": "Official CEMS v4.0 auxiliary-grid match by nearest cell center; not proof that Open-Meteo used this exact grid/version or river."
+      },
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          89.67502,
+          24.825005
+        ]
+      }
+    },
+    {
+      "type": "Feature",
+      "properties": {
+        "feature_role": "openmeteo_selected_glofas_cell",
+        "provider": "Open-Meteo Flood API",
+        "daily_discharge_m3s": 12.49,
+        "valid_date_utc": "2026-11-06",
+        "sample_id": "KAZ-1/KAZ-2",
+        "site": "Kazipur",
+        "linked_samples": [
+          "KAZ-1",
+          "KAZ-2"
+        ],
+        "model": "GloFAS v4",
+        "cell_selection": "nearest",
+        "local_hydrorivers_nearest_reach_id": "40991787",
+        "local_hydrorivers_center_distance_km": 0.86,
+        "local_hydrorivers_main_river_id": "41067217",
+        "local_hydrorivers_stream_order": 8,
+        "cell_footprint_intersects_local_main_river": true,
+        "cems_v4_0_grid_center_latitude": 24.675,
+        "cems_v4_0_grid_center_longitude": 89.775,
+        "cems_v4_0_upstream_area_km2": 84.1,
+        "cems_v4_0_ldd_code": 7,
+        "cems_v4_0_context_notice": "Official CEMS v4.0 auxiliary-grid match by nearest cell center; not proof that Open-Meteo used this exact grid/version or river."
+      },
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          89.775024,
+          24.675003
+        ]
+      }
+    }
+  ],
+  "metadata": {
+    "coordinate_reference": "WGS84 longitude/latitude (RFC 7946)",
+    "hydrorivers_attribution": "This product CanalWatchAI incorporates data from the HydroSHEDS version 1 database which is © World Wildlife Fund, Inc. (2006-2022) and has been used herein under license. WWF has not evaluated the data as altered and incorporated within CanalWatchAI, and therefore gives no warranty regarding its accuracy, completeness, currency or suitability for any particular purpose.\n\nPortions of the HydroSHEDS v1 database incorporate data which are the intellectual property rights of © USGS (2006-2008), NASA (2000-2005), ESRI (1992-1998), CIAT (2004-2006), UNEP-WCMC (1993), WWF (2004), Commonwealth of Australia (2007), and Her Royal Majesty and the British Crown and are used under license. The HydroSHEDS v1 database and more information are available at https://www.hydrosheds.org.",
+    "status": "diagnostic_only_model_cell_unverified",
+    "openmeteo_attribution": "Copernicus GloFAS v4 via Open-Meteo. Data under CC BY 4.0; summary by CanalWatchAI.",
+    "purpose": "Visual comparison of mapped HydroRIVERS main-channel sample coordinates and the model cells selected by Open-Meteo.",
+    "openmeteo_license": "https://open-meteo.com/en/licence",
+    "notice": "Not an operational flow feed. Do not use for alerts, analysis, reports, or decisions. HydroRIVERS long-term average flow attributes and a single-day GloFAS discharge are not directly comparable. The selected model cells have not been verified as Jamuna main-channel cells.",
+    "hydrorivers_license": "https://data.hydrosheds.org/file/technical-documentation/HydroSHEDS_TechDoc_v1_4.pdf",
+    "hydrorivers_source": "HydroRIVERS v1, HydroSHEDS",
+    "hydrorivers_source_page": "https://www.hydrosheds.org/products/hydrorivers",
+    "openmeteo_docs": "https://open-meteo.com/en/docs/flood-api"
+  }
+}

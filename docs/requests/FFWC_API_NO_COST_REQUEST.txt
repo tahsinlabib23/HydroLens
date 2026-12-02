@@ -1,0 +1,17 @@
+To: api.support@bwdb.gov.bd
+Subject: Request for FFWC API documentation and no-cost read-only access
+Official portal: https://api.ffwc.gov.bd/
+
+Hello FFWC API Support,
+
+I am preparing a Bangladesh-only CanalWatchAI public-data pilot for Sariakandi and Kazipur (Jamuna), Ramchandrapur Khal, Chaktai Khal, and a compact Arial Beel sample. The public API portal says developer documentation is provided after registration, but I could not find published API registration or usage fees.
+
+Please confirm in writing whether read-only API registration, API use, and internal dashboard display are available at no charge. If any fee or paid service applies, please provide the terms; I will not proceed with a paid subscription, data order, or purchase.
+
+If no-cost access is available, please provide the current production API documentation and sample responses, including the supported base URL/version, authentication, station and water-level/forecast routes, query parameters, timestamps and time zone, units and vertical datum, quality flags, rate limits, attribution, caching, and internal display permissions. Please also confirm which gauges actually represent each pilot reach, their coordinates and hydrological connection, latest-data timestamps, and which station metadata or sample records can be shared at no charge. The station references in my separate project notes are discovery leads only and are not assumed to be suitable gauges.
+
+I am not requesting any fee-based historical archive product. Please identify any BRIMS API material that remains test-only and the supported production service, if one is available.
+
+Thank you.
+
+This is a draft for the project owner to review and send. It has not been sent. Do not attach credentials, tokens, or personal information.

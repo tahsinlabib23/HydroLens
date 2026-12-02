@@ -1,0 +1,49 @@
+"""MVC Controller: 14-day Nationwide Flood Risk Forecast & Canal Filling/Choking Predictor."""
+from __future__ import annotations
+
+from fastapi import APIRouter, HTTPException
+from sqlalchemy import select
+
+from .. import canal_fill_forecast, erosion_2d, flood_forecast, settings
+from ..database import engine, regions, row_dict
+
+router = APIRouter(tags=["forecasts"])
+
+
+def _resolve_region(region_id: str) -> dict:
+    with engine.connect() as conn:
+        row = conn.execute(select(regions).where(regions.c.id == region_id)).first()
+    if row is not None:
+        rec = row_dict(row)
+        return {
+            "id": rec["id"],
+            "module": rec["module"],
+            "label": rec["label"],
+            "district": rec["district"],
+            "upazila": rec["upazila"],
+            "bbox": rec["bbox"],
+            "center": rec["center"],
+            "geometry_json": rec.get("geometry_json"),
+            "aoi_source": rec.get("aoi_source"),
+        }
+    if region_id in settings.REGIONS:
+        return {"id": region_id, **settings.REGIONS[region_id]}
+    raise HTTPException(404, f"Unknown monitoring area: {region_id}")
+
+
+@router.get("/api/v1/forecasts/flood/{region_id}")
+def get_flood_forecast(region_id: str):
+    region = _resolve_region(region_id)
+    return flood_forecast.forecast_region(region)
+
+
+@router.get("/api/v1/forecasts/canal-fill/{region_id}")
+def get_canal_fill_forecast(region_id: str):
+    region = _resolve_region(region_id)
+    return canal_fill_forecast.forecast_region(region)
+
+
+@router.get("/api/v1/forecasts/erosion-2d/{region_id}")
+def get_erosion_2d_forecast(region_id: str):
+    region = _resolve_region(region_id)
+    return erosion_2d.compute_erosion_2d(region)

@@ -1,0 +1,75 @@
+{
+  "type": "FeatureCollection",
+  "name": "canalwatchai-arial_beel-field-measurements-template",
+  "metadata": {
+    "template_version": 1,
+    "region_id": "arial_beel",
+    "region_label": "Arial Beel · Shyamsiddhi sample",
+    "collection_note": "Empty import template. Add only directly observed measurements with their source, method, units, time, and location.",
+    "measurement_types": {
+      "soil_moisture_vwc_pct": {
+        "label": "Soil volumetric moisture",
+        "unit": "% v/v",
+        "minimum": 0,
+        "maximum": 100
+      },
+      "soil_ph": {
+        "label": "Soil pH",
+        "unit": "pH",
+        "minimum": 0,
+        "maximum": 14
+      },
+      "soil_ec": {
+        "label": "Soil electrical conductivity",
+        "unit": "dS/m",
+        "minimum": 0,
+        "maximum": 1000
+      },
+      "soil_organic_carbon": {
+        "label": "Soil organic carbon",
+        "unit": "g/kg",
+        "minimum": 0,
+        "maximum": 1000
+      },
+      "soil_clay": {
+        "label": "Soil clay fraction",
+        "unit": "% dry mass",
+        "minimum": 0,
+        "maximum": 100
+      },
+      "soil_sand": {
+        "label": "Soil sand fraction",
+        "unit": "% dry mass",
+        "minimum": 0,
+        "maximum": 100
+      },
+      "water_level": {
+        "label": "Water level",
+        "unit": "m",
+        "minimum": -100,
+        "maximum": 100
+      },
+      "discharge": {
+        "label": "River or channel discharge",
+        "unit": "m3/s",
+        "minimum": 0,
+        "maximum": 100000
+      },
+      "flow_velocity": {
+        "label": "Water flow velocity",
+        "unit": "m/s",
+        "minimum": 0,
+        "maximum": 30
+      },
+      "rainfall": {
+        "label": "Gauge rainfall over a recorded duration",
+        "unit": "mm",
+        "minimum": 0,
+        "maximum": 5000
+      }
+    },
+    "status_on_import": "pending_review",
+    "analysis_usage": "Stored measurements do not enter classifications, validation scores, forecasts, or advice."
+  },
+  "features": []
+}

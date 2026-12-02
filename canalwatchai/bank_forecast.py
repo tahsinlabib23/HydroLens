@@ -1,0 +1,737 @@
+"""CharLife statistical & physics-informed bank-shift + erosion forecaster (v2).
+
+Fuses:
+  1. 1984–2024 JRC historical water masks (yearly + monthly)
+  2. 2025–2026 saved Sentinel-2 / Sentinel-1 analyses (live anchor)
+  3. Ensemble Ridge damped-trend/harmonic + Damped Holt filter + regime-shift detection
+  4. Walk-forward backtesting (MAE, RMSE, skill vs. persistence, 90% PI coverage)
+  5. Live 14-day GloFAS discharge drawdown (dQ/dt), CHIRPS/forecast rain, soil saturation (API),
+     SoilGrids clay cohesion, and OSM erosion-corridor exposure.
+"""
+from __future__ import annotations
+
+import math
+from datetime import datetime, timezone
+from typing import Any
+
+import numpy as np
+import rasterio
+from pyproj import Transformer
+from rasterio.transform import rowcol
+from sqlalchemy import select
+
+from . import (
+    bank_shift,
+    chirps_rainfall,
+    flood_discharge,
+    flood_forecast,
+    imerg_rainfall,
+    settings,
+    soilgrids,
+)
+from .database import analyses, engine, row_dict
+
+
+def _norm_cdf(z: float) -> float:
+    return 0.5 * (1.0 + math.erf(z / math.sqrt(2.0)))
+
+
+def _sample_recent_analyses_along_transect(
+    region_id: str,
+    region: dict[str, Any],
+    coordinates: list[list[float]],
+) -> list[dict[str, Any]]:
+    """Sample saved 2025–2026 analysis water screens along the user's transect."""
+    longitude, latitude, length, count = bank_shift._projected_line(region, coordinates)
+    distances = np.linspace(0.0, length, count, dtype=np.float64)
+
+    with engine.connect() as conn:
+        rows = [
+            row_dict(r)
+            for r in conn.execute(
+                select(analyses)
+                .where(analyses.c.region_id == region_id)
+                .order_by(analyses.c.created_at.asc())
+            ).all()
+        ]
+
+    by_month: dict[str, dict[str, Any]] = {}
+    for rec in rows:
+        fname = rec.get("after_raster")
+        if not fname:
+            continue
+        rpath = settings.RESULTS_DIR / fname
+        if not rpath.is_file():
+            continue
+        res_json = rec.get("result_json") or {}
+        after_dt_raw = (res_json.get("after") or {}).get("datetime") or rec.get("created_at")
+        if not after_dt_raw:
+            continue
+        try:
+            dt = datetime.fromisoformat(str(after_dt_raw).replace("Z", "+00:00"))
+        except ValueError:
+            continue
+        if dt.year < 2025:
+            continue
+
+        try:
+            with rasterio.open(rpath) as src:
+                desc = list(src.descriptions or [])
+                band_idx = {name: i + 1 for i, name in enumerate(desc) if name}
+                band_name = (
+                    "after_water_screen"
+                    if "after_water_screen" in band_idx
+                    else ("after_sar_water_screen" if "after_sar_water_screen" in band_idx else None)
+                )
+                if band_name is None:
+                    continue
+                tx = Transformer.from_crs("EPSG:4326", src.crs, always_xy=True)
+                xs, ys = tx.transform(longitude, latitude)
+                r_idx, c_idx = rowcol(src.transform, xs, ys)
+                r_arr = np.asarray(r_idx, dtype=np.int64)
+                c_arr = np.asarray(c_idx, dtype=np.int64)
+                inside = (r_arr >= 0) & (c_arr >= 0) & (r_arr < src.height) & (c_arr < src.width)
+                arr = src.read(band_idx[band_name], masked=False).astype(np.float32)
+                nodata = src.nodata
+
+                codes = np.zeros(longitude.shape, dtype=np.uint8)
+                if np.any(inside):
+                    sampled = arr[r_arr[inside], c_arr[inside]]
+                    valid = np.isfinite(sampled)
+                    if nodata is not None:
+                        valid &= sampled != float(nodata)
+                    valid &= sampled > -999.0
+                    mapped = np.zeros(sampled.shape, dtype=np.uint8)
+                    mapped[valid & (sampled >= 0.5)] = 2
+                    mapped[valid & (sampled < 0.5)] = 1
+                    codes[inside] = mapped
+
+            status, position = bank_shift._edge_position(codes, distances, water_codes=(2,), observed_codes=(1, 2))
+            if status == "measured" and position is not None:
+                ym = f"{dt.year}-{dt.month:02d}"
+                year_float = dt.year + (dt.timetuple().tm_yday - 0.5) / 365.25
+                by_month[ym] = {
+                    "period": ym,
+                    "year": dt.year,
+                    "month": dt.month,
+                    "year_float": year_float,
+                    "shoreline_position_m": round(float(position), 1),
+                    "source": "live_sentinel_analysis",
+                }
+        except Exception:
+            continue
+
+    return sorted(by_month.values(), key=lambda x: x["year_float"])
+
+
+def _sample_multiyr_sentinel2_masks(
+    region_id: str,
+    region: dict[str, Any],
+    coordinates: list[list[float]],
+) -> list[dict[str, Any]]:
+    """Sample precomputed 2018–2026 Sentinel-2 10 m water-mask GeoTIFFs along the transect."""
+    mask_dir = settings.DATA_DIR / "reference" / "sentinel2_multiyr" / region_id
+    if not mask_dir.is_dir():
+        return []
+    files = sorted(mask_dir.glob("*_water.tif"))
+    if not files:
+        return []
+
+    longitude, latitude, length, count = bank_shift._projected_line(region, coordinates)
+    distances = np.linspace(0.0, length, count, dtype=np.float64)
+    pts: list[dict[str, Any]] = []
+    for fpath in files:
+        date_str = fpath.name.replace("_water.tif", "")
+        try:
+            dt = datetime.fromisoformat(date_str)
+        except ValueError:
+            continue
+        try:
+            with rasterio.open(fpath) as src:
+                tx = Transformer.from_crs("EPSG:4326", src.crs, always_xy=True)
+                xs, ys = tx.transform(longitude, latitude)
+                r_idx, c_idx = rowcol(src.transform, xs, ys)
+                r_arr = np.asarray(r_idx, dtype=np.int64)
+                c_arr = np.asarray(c_idx, dtype=np.int64)
+                inside = (r_arr >= 0) & (c_arr >= 0) & (r_arr < src.height) & (c_arr < src.width)
+                arr = src.read(1, masked=False)
+                codes = np.zeros(longitude.shape, dtype=np.uint8)
+                if np.any(inside):
+                    codes[inside] = arr[r_arr[inside], c_arr[inside]]
+            status, position = bank_shift._edge_position(codes, distances, water_codes=(2,), observed_codes=(1, 2))
+            if status == "measured" and position is not None:
+                year_float = dt.year + (dt.timetuple().tm_yday - 0.5) / 365.25
+                pts.append({
+                    "period": f"{dt.year}-{dt.month:02d}",
+                    "year": dt.year,
+                    "month": dt.month,
+                    "year_float": year_float,
+                    "shoreline_position_m": round(float(position), 1),
+                    "source": "sentinel2_10m_multiyr",
+                })
+        except Exception:
+            continue
+    return sorted(pts, key=lambda x: x["year_float"])
+
+
+def _monsoon_covariate(region: dict[str, Any]) -> dict[str, Any]:
+    """Compute a multi-driver hydro-geomorphic covariate fusing:
+      1. Bangladesh seasonal monsoon phase
+      2. 14-day live forecast rain + antecedent soil saturation (API) + CHIRPS v3 (5.6 km)
+      3. 14-day GloFAS v4 post-peak discharge drawdown rate (dQ/dt)
+      4. ISRIC SoilGrids (250 m) clay cohesion alluvial bank erodibility
+    """
+    month = datetime.now(timezone.utc).month
+    if month in (6, 7, 8, 9):
+        season_factor = 1.20
+        season_phase = "peak_monsoon"
+    elif month in (5, 10):
+        season_factor = 1.08
+        season_phase = "monsoon_transition"
+    else:
+        season_factor = 0.92
+        season_phase = "dry_low_flow"
+
+    rainfall_source = "none"
+    chirps_mean_mm_day: float | None = None
+    chirps_total_mm: float | None = None
+    chirps_days = 0
+    rain_7d_mm: float | None = None
+    rain_7d_forecast_mm: float | None = None
+    soil_api_mm: float | None = None
+    rain_boost = 0.0
+
+    # Try cached/local CHIRPS v3 first
+    try:
+        csum = chirps_rainfall.summarize_region(region["id"], region)
+        if csum.get("status") == "available" and csum.get("center_mean_mm_day") is not None:
+            rainfall_source = "CHIRPS v3.0 (0.05° / ~5.6 km)"
+            chirps_mean_mm_day = round(float(csum["center_mean_mm_day"]), 2)
+            chirps_days = int(csum.get("available_days") or 0)
+            days_list = csum.get("days") or []
+            vals = [float(d["center_cell_mm_day"]) for d in days_list if d.get("center_cell_mm_day") is not None]
+            if vals:
+                chirps_total_mm = round(sum(vals), 1)
+                rain_7d_mm = round(sum(vals[-7:]), 1)
+                peak_day = max(vals)
+                rain_boost = min(
+                    0.18,
+                    max(0.0, (chirps_mean_mm_day - 3.5) / 65.0) + max(0.0, (peak_day - 35.0) / 400.0),
+                )
+    except Exception:
+        pass
+
+    # Pull unified 14-day flood forecast (GloFAS ensemble + 7d rain + API)
+    glofas_status = "unavailable"
+    glofas_peak_m3s: float | None = None
+    glofas_drawdown_pct: float | None = None
+    flood_risk_tier: str | None = None
+    drawdown_boost = 0.0
+
+    try:
+        ff = flood_forecast.forecast_region(region)
+        if ff.get("status") == "available":
+            glofas_status = "available_14d_ensemble"
+            glofas_peak_m3s = ff.get("peak_discharge_m3s")
+            glofas_drawdown_pct = ff.get("max_5d_drawdown_pct")
+            rain_7d_forecast_mm = ff.get("rain_7d_forecast_mm")
+            soil_api_mm = ff.get("soil_saturation_api_mm")
+            flood_risk_tier = ff.get("peak_risk_tier")
+
+            if glofas_drawdown_pct is not None and float(glofas_drawdown_pct) >= 12.0:
+                drawdown_boost = min(0.16, (float(glofas_drawdown_pct) - 10.0) / 180.0)
+
+            forecast_rain_boost = min(
+                0.18,
+                max(0.0, (float(rain_7d_forecast_mm or 0.0) - 25.0) / 350.0)
+                + max(0.0, (float(soil_api_mm or 0.0) - 35.0) / 400.0),
+            )
+            rain_boost = max(rain_boost, forecast_rain_boost)
+            if rainfall_source == "none":
+                rainfall_source = "Open-Meteo 7d forecast + API soil moisture"
+            elif rain_7d_forecast_mm is not None:
+                rainfall_source = f"{rainfall_source} + 7d forecast"
+    except Exception:
+        pass
+
+    if rainfall_source == "none":
+        try:
+            summary = imerg_rainfall.region_rainfall_summary(region)
+            recent = summary.get("recent_seven_day") or {}
+            val = recent.get("center_cell_total_mm")
+            if val is not None and math.isfinite(float(val)):
+                rainfall_source = "NASA GPM IMERG (0.1° / ~11 km)"
+                rain_7d_mm = round(float(val), 1)
+                rain_boost = min(0.15, max(0.0, (rain_7d_mm - 50.0) / 500.0))
+        except Exception:
+            pass
+
+    if glofas_status == "unavailable":
+        try:
+            gdata = flood_discharge.discharge_for_region(region["id"], allow_unverified=True)
+            series = gdata.get("series") or []
+            q_vals = [float(r["river_discharge"]) for r in series if r.get("river_discharge") is not None]
+            if len(q_vals) >= 6:
+                glofas_status = "available"
+                glofas_peak_m3s = round(max(q_vals), 1)
+                max_drop_pct = 0.0
+                for i in range(len(q_vals) - 5):
+                    q0, q5 = q_vals[i], q_vals[i + 5]
+                    if q0 > 500.0 and q5 < q0:
+                        drop_pct = ((q0 - q5) / q0) * 100.0
+                        if drop_pct > max_drop_pct:
+                            max_drop_pct = drop_pct
+                glofas_drawdown_pct = round(max_drop_pct, 1)
+                if max_drop_pct >= 12.0:
+                    drawdown_boost = min(0.14, (max_drop_pct - 10.0) / 200.0)
+        except Exception:
+            pass
+
+    # SoilGrids 250 m clay cohesion erodibility
+    soil_status = "unavailable"
+    sand_median: float | None = None
+    clay_median: float | None = None
+    sand_clay_ratio: float | None = None
+    erodibility_class = "moderate"
+    soil_erodibility_factor = 1.0
+    try:
+        sdata = soilgrids.summarize_region(region)
+        layers = sdata.get("layers") or {}
+        sand_l = layers.get("sand") or {}
+        clay_l = layers.get("clay") or {}
+        if clay_l.get("spatial_median") is not None:
+            soil_status = "available"
+            clay_median = round(float(clay_l["spatial_median"]), 1)
+            if sand_l.get("spatial_median") is not None:
+                sand_median = round(float(sand_l["spatial_median"]), 1)
+                ratio_basis = sand_median
+            else:
+                ratio_basis = max(0.0, 100.0 - clay_median)
+            if clay_median > 1.0:
+                sand_clay_ratio = round(ratio_basis / clay_median, 2)
+                if clay_median < 25.0 or sand_clay_ratio >= 2.5:
+                    erodibility_class = "high_low_cohesion_alluvium"
+                    soil_erodibility_factor = 1.12
+                elif clay_median <= 35.0 or sand_clay_ratio >= 1.5:
+                    erodibility_class = "moderate_silty_loam"
+                    soil_erodibility_factor = 1.04
+                else:
+                    erodibility_class = "lower_cohesive_clay"
+                    soil_erodibility_factor = 0.94
+    except Exception:
+        pass
+
+    raw_mult = (season_factor + rain_boost + drawdown_boost) * soil_erodibility_factor
+    combined_multiplier = round(max(0.80, min(1.60, raw_mult)), 3)
+    return {
+        "season_phase": season_phase,
+        "season_factor": season_factor,
+        "rainfall_source": rainfall_source,
+        "chirps_days_used": chirps_days,
+        "chirps_mean_mm_day": chirps_mean_mm_day,
+        "chirps_total_mm": chirps_total_mm,
+        "imerg_7d_rainfall_mm": rain_7d_mm,
+        "rain_7d_forecast_mm": rain_7d_forecast_mm,
+        "soil_saturation_api_mm": soil_api_mm,
+        "rainfall_sensitivity_boost": round(rain_boost, 3),
+        "glofas_status": glofas_status,
+        "glofas_peak_discharge_m3s": glofas_peak_m3s,
+        "glofas_max_5d_drawdown_pct": glofas_drawdown_pct,
+        "flood_risk_tier": flood_risk_tier,
+        "drawdown_sensitivity_boost": round(drawdown_boost, 3),
+        "soil_status": soil_status,
+        "soil_sand_median": sand_median,
+        "soil_clay_median": clay_median,
+        "soil_sand_clay_ratio": sand_clay_ratio,
+        "soil_erodibility_class": erodibility_class,
+        "soil_erodibility_factor": soil_erodibility_factor,
+        "combined_90d_multiplier": combined_multiplier,
+        "note": (
+            "Physics-informed multi-driver sensitivity combining monsoon phase, CHIRPS v3 + 7d forecast rain, "
+            "antecedent soil moisture (API), 14-day GloFAS post-peak drawdown (dQ/dt), and 250 m SoilGrids cohesion."
+        ),
+    }
+
+
+def _fit_weighted_trend(
+    t: np.ndarray,
+    y: np.ndarray,
+    *,
+    seasonal: bool = False,
+    half_life: float = 10.0,
+) -> tuple[np.ndarray, float, float]:
+    t_max = float(np.max(t))
+    age = np.maximum(0.0, t_max - t)
+    weights = np.power(0.5, age / max(half_life, 1.0))
+    t_shifted = t - t_max
+    if seasonal:
+        X = np.column_stack([
+            np.ones_like(t_shifted),
+            t_shifted,
+            np.sin(2.0 * math.pi * t),
+            np.cos(2.0 * math.pi * t),
+        ])
+    else:
+        X = np.column_stack([np.ones_like(t_shifted), t_shifted])
+
+    W = np.sqrt(weights)[:, None]
+    Xw = X * W
+    yw = y * W[:, 0]
+    reg = np.eye(X.shape[1], dtype=np.float64) * 1e-4
+    reg[0, 0] = 0.0
+    beta = np.linalg.solve(Xw.T @ Xw + reg, Xw.T @ yw)
+    preds = X @ beta
+    resid = y - preds
+    dof = max(1, len(y) - X.shape[1])
+    sigma = float(math.sqrt(np.sum(weights * resid * resid) / max(np.sum(weights) * (dof / len(y)), 1e-6)))
+    return beta, t_max, max(sigma, 15.0)
+
+
+def _predict_ridge(
+    beta: np.ndarray,
+    t_origin: float,
+    t_future: np.ndarray,
+    *,
+    seasonal: bool = False,
+    damping: float = 0.85,
+) -> np.ndarray:
+    dt = t_future - t_origin
+    damped_dt = np.where(dt > 0, (1.0 - np.power(damping, dt)) / max(1.0 - damping, 1e-6), dt)
+    if seasonal and beta.size == 4:
+        return (
+            beta[0]
+            + beta[1] * damped_dt
+            + beta[2] * np.sin(2.0 * math.pi * t_future)
+            + beta[3] * np.cos(2.0 * math.pi * t_future)
+        )
+    return beta[0] + beta[1] * damped_dt
+
+
+def _fit_damped_holt(
+    t: np.ndarray,
+    y: np.ndarray,
+    *,
+    alpha: float = 0.45,
+    beta_s: float = 0.25,
+    phi: float = 0.85,
+) -> tuple[float, float, float]:
+    """Time-normalized damped Holt local linear trend (handles uneven time steps)."""
+    if len(y) < 3:
+        return float(y[-1]), 0.0, 15.0
+    level = float(y[0])
+    dt0 = max(float(t[1] - t[0]), 1.0 / 12.0)
+    slope = float(y[1] - y[0]) / dt0
+    residuals: list[float] = []
+    for i in range(1, len(y)):
+        dt = max(float(t[i] - t[i - 1]), 1.0 / 12.0)
+        damped_h = phi ** min(dt, 2.0)
+        forecast_i = level + slope * dt * damped_h
+        residuals.append(float(y[i]) - forecast_i)
+        prev_level = level
+        level = alpha * float(y[i]) + (1.0 - alpha) * forecast_i
+        inst_slope = (level - prev_level) / dt
+        slope = beta_s * inst_slope + (1.0 - beta_s) * slope * damped_h
+    sigma = float(np.std(residuals)) if residuals else 15.0
+    return level, slope, max(sigma, 15.0)
+
+
+def _predict_holt(level: float, slope: float, t_origin: float, t_future: np.ndarray, *, phi: float = 0.85) -> np.ndarray:
+    dt = np.maximum(0.0, t_future - t_origin)
+    damped_dt = (1.0 - np.power(phi, dt)) / max(1.0 - phi, 1e-6)
+    return level + slope * damped_dt
+
+
+def _ensemble_predict(
+    t: np.ndarray,
+    y: np.ndarray,
+    t_future: np.ndarray,
+    *,
+    seasonal: bool,
+    half_life: float,
+) -> tuple[np.ndarray, float, float, float]:
+    beta, t_origin, sigma_r = _fit_weighted_trend(t, y, seasonal=seasonal, half_life=half_life)
+    ridge_p = _predict_ridge(beta, t_origin, t_future, seasonal=seasonal)
+    if len(y) >= 6:
+        h_level, h_slope, sigma_h = _fit_damped_holt(t, y)
+        holt_p = _predict_holt(h_level, h_slope, t_origin, t_future)
+        pred = 0.60 * ridge_p + 0.40 * holt_p
+        sigma = max(sigma_r, 0.5 * (sigma_r + sigma_h))
+        blended_rate = 0.60 * float(beta[1]) + 0.40 * float(h_slope)
+    else:
+        pred = ridge_p
+        sigma = sigma_r
+        blended_rate = float(beta[1])
+    return pred, t_origin, sigma, blended_rate
+
+
+def _detect_regime_shift(t: np.ndarray, y: np.ndarray, long_term_rate: float) -> dict[str, Any]:
+    recent_mask = t >= (float(t[-1]) - 3.0)
+    if np.count_nonzero(recent_mask) < 4:
+        recent_mask = np.zeros(len(t), dtype=bool)
+        recent_mask[-min(len(t), 5):] = True
+    t_rec = t[recent_mask]
+    y_rec = y[recent_mask]
+    span = float(t_rec[-1] - t_rec[0]) if len(t_rec) >= 2 else 0.0
+    if len(t_rec) >= 3 and span >= 0.4:
+        rec_slope = float(np.polyfit(t_rec - t_rec[0], y_rec, 1)[0])
+    else:
+        rec_slope = long_term_rate
+
+    if rec_slope > 15.0 and rec_slope > max(abs(long_term_rate) * 1.4, long_term_rate + 12.0):
+        regime = "accelerating_cut"
+    elif rec_slope < -15.0:
+        regime = "accreting"
+    elif abs(rec_slope) < max(8.0, abs(long_term_rate) * 0.6) and abs(long_term_rate) > 15.0:
+        regime = "decelerating"
+    else:
+        regime = "steady"
+
+    return {
+        "regime": regime,
+        "recent_3y_rate_m_per_year": round(rec_slope, 1),
+        "long_term_rate_m_per_year": round(long_term_rate, 1),
+    }
+
+
+def _walk_forward_backtest(
+    t: np.ndarray,
+    y: np.ndarray,
+    *,
+    seasonal: bool = False,
+    half_life: float = 10.0,
+) -> dict[str, Any]:
+    min_train = 6 if seasonal else 4
+    if len(y) < min_train + 2:
+        return {"status": "insufficient_history", "evaluated_points": 0, "mae_m": None, "rmse_m": None}
+    split = max(min_train, int(math.floor(len(y) * 0.7)))
+    errors: list[float] = []
+    base_errors: list[float] = []
+    inside_90 = 0
+    for i in range(split, len(y)):
+        pred_arr, t_orig, sig, _ = _ensemble_predict(t[:i], y[:i], np.array([t[i]]), seasonal=seasonal, half_life=half_life)
+        pred = float(pred_arr[0])
+        err_i = float(y[i] - pred)
+        errors.append(err_i)
+        base_errors.append(float(y[i] - y[i - 1]))
+        dt_i = max(0.25, float(t[i] - t_orig))
+        if abs(err_i) <= 1.645 * sig * math.sqrt(dt_i):
+            inside_90 += 1
+
+    err = np.asarray(errors, dtype=np.float64)
+    base_err = np.asarray(base_errors, dtype=np.float64)
+    mae = float(np.mean(np.abs(err)))
+    base_mae = float(np.mean(np.abs(base_err)))
+    skill = ((base_mae - mae) / max(base_mae, 1e-6)) * 100.0
+    return {
+        "status": "available",
+        "evaluated_points": int(err.size),
+        "mae_m": round(mae, 2),
+        "rmse_m": round(float(np.sqrt(np.mean(err * err))), 2),
+        "bias_m": round(float(np.mean(err)), 2),
+        "baseline_mae_m": round(base_mae, 2),
+        "skill_vs_baseline_pct": round(skill, 1),
+        "coverage_90_pct": round((inside_90 / max(1, err.size)) * 100.0, 1),
+    }
+
+
+def _position_to_wgs84(
+    coordinates: list[list[float]],
+    distance_m: float,
+    transect_length_m: float,
+) -> list[float]:
+    lon0, lat0 = float(coordinates[0][0]), float(coordinates[0][1])
+    lon1, lat1 = float(coordinates[1][0]), float(coordinates[1][1])
+    mean_lon = (lon0 + lon1) / 2.0
+    mean_lat = (lat0 + lat1) / 2.0
+    zone = math.floor((mean_lon + 180.0) / 6.0) + 1
+    epsg = (32600 if mean_lat >= 0 else 32700) + zone
+    to_local = Transformer.from_crs("EPSG:4326", f"EPSG:{epsg}", always_xy=True)
+    to_wgs84 = Transformer.from_crs(f"EPSG:{epsg}", "EPSG:4326", always_xy=True)
+    x0, y0 = to_local.transform(lon0, lat0)
+    x1, y1 = to_local.transform(lon1, lat1)
+    frac = max(0.0, min(1.0, distance_m / max(transect_length_m, 1.0)))
+    x = x0 + frac * (x1 - x0)
+    y = y0 + frac * (y1 - y0)
+    lon, lat = to_wgs84.transform(x, y)
+    return [round(float(lon), 6), round(float(lat), 6)]
+
+
+def forecast_transect(
+    region: dict[str, Any],
+    coordinates: list[list[float]],
+    name: str | None = None,
+) -> dict[str, Any]:
+    """Run JRC + 2025-2026 live-anchored ensemble bank-shift forecast with backtesting."""
+    measured = bank_shift.measure_region_transect(region["id"], region, coordinates, name or "Bank transect")
+    transect_len = float(measured["transect_length_m"])
+
+    monthly_pts = [
+        item for item in (measured.get("monthly_observations") or [])
+        if item.get("status") == "measured" and item.get("shoreline_position_m") is not None
+    ]
+    annual_pts = [
+        item for item in (measured.get("observations") or [])
+        if item.get("status") == "measured" and item.get("shoreline_position_m") is not None
+    ]
+    live_pts = _sample_recent_analyses_along_transect(region["id"], region, coordinates)
+    s2_multiyr_pts = _sample_multiyr_sentinel2_masks(region["id"], region, coordinates)
+
+    combined_recent: dict[str, dict[str, Any]] = {}
+    for pt in s2_multiyr_pts + live_pts:
+        combined_recent[pt["period"]] = pt
+    all_s2_pts = sorted(combined_recent.values(), key=lambda x: x["year_float"])
+    s2_recent_anchors = [p for p in all_s2_pts if p["year"] >= 2025]
+
+    use_monthly = len(monthly_pts) >= 10
+    if use_monthly:
+        t_list = [int(p["year"]) + (int(p["month"]) - 0.5) / 12.0 for p in monthly_pts]
+        y_list = [float(p["shoreline_position_m"]) for p in monthly_pts]
+        basis = "JRC v1.5 monthly (2022–2024)"
+        last_period = str(monthly_pts[-1].get("period") or "")
+        seasonal = True
+        half_life = 2.0
+    elif len(annual_pts) >= 4:
+        t_list = [float(p["year"]) for p in annual_pts]
+        y_list = [float(p["shoreline_position_m"]) for p in annual_pts]
+        basis = "JRC annual (1984–2021)"
+        last_period = str(annual_pts[-1].get("year") or "")
+        seasonal = False
+        half_life = 12.0
+    elif len(all_s2_pts) >= 4:
+        t_list = [float(p["year_float"]) for p in all_s2_pts]
+        y_list = [float(p["shoreline_position_m"]) for p in all_s2_pts]
+        basis = f"Sentinel-2 10m seasonal ({all_s2_pts[0]['year']}–{all_s2_pts[-1]['year']})"
+        last_period = str(all_s2_pts[-1].get("period") or "")
+        seasonal = len(all_s2_pts) >= 8
+        half_life = 4.0
+    else:
+        return {
+            "status": "insufficient_valid_edges",
+            "region_id": region["id"],
+            "model_mode": "experimental_jrc_time_series_forecast_v2",
+            "valid_annual_edges": len(annual_pts),
+            "valid_monthly_edges": len(monthly_pts),
+            "live_satellite_anchor_count": len(s2_recent_anchors),
+            "notice": (
+                "At least 4 valid annual JRC edges, 10 valid monthly JRC edges, or 4 Sentinel-2 edges are required "
+                "to fit a bank-shift forecast."
+            ),
+            "measured": measured,
+        }
+
+    # Anchor JRC series into 2025-2026 Sentinel-2 / SAR observations when available
+    if (use_monthly or len(annual_pts) >= 4) and s2_recent_anchors:
+        added_anchors = 0
+        for lp in s2_recent_anchors:
+            if lp["year_float"] > t_list[-1] + 0.02:
+                t_list.append(float(lp["year_float"]))
+                y_list.append(float(lp["shoreline_position_m"]))
+                last_period = str(lp["period"])
+                added_anchors += 1
+        if added_anchors:
+            basis = f"{basis} + {added_anchors} Sentinel 2025–2026 anchor(s)"
+    anchor_count = len(s2_recent_anchors) if (use_monthly or len(annual_pts) >= 4) else len(all_s2_pts)
+
+    t = np.asarray(t_list, dtype=np.float64)
+    y = np.asarray(y_list, dtype=np.float64)
+
+    _, t_origin, sigma, blended_rate = _ensemble_predict(
+        t, y, np.array([t[-1]], dtype=np.float64), seasonal=seasonal, half_life=half_life
+    )
+    backtest = _walk_forward_backtest(t, y, seasonal=seasonal, half_life=half_life)
+    sigma_eff = max(sigma, float(backtest["rmse_m"])) if backtest.get("rmse_m") else sigma
+    last_observed_m = float(y[-1])
+    regime_shift = _detect_regime_shift(t, y, blended_rate)
+    monsoon_cov = _monsoon_covariate(region)
+
+    # Apply hydro-geomorphic sensitivity across near-term horizons (strongest at 90d, tapering at 1y)
+    cov_mult_90 = float(monsoon_cov["combined_90d_multiplier"])
+    cov_mult_1y = 1.0 + (cov_mult_90 - 1.0) * 0.45
+
+    horizons_spec = [
+        ("90_days", "90 days", 0.25, cov_mult_90),
+        ("1_year", "1 year", 1.0, cov_mult_1y),
+        ("3_years", "3 years", 3.0, 1.0),
+    ]
+    horizons: list[dict[str, Any]] = []
+    for key, label, dt_years, cov_mult in horizons_spec:
+        t_target = np.array([t_origin + dt_years], dtype=np.float64)
+        pred_arr, _, _, _ = _ensemble_predict(t, y, t_target, seasonal=seasonal, half_life=half_life)
+        pred_raw = float(pred_arr[0])
+        raw_delta = pred_raw - last_observed_m
+        pred_raw = last_observed_m + raw_delta * cov_mult
+        pred_clamped = max(0.0, min(transect_len, pred_raw))
+
+        scale = math.sqrt(max(dt_years, 0.25))
+        sigma_h = sigma_eff * scale
+        half_50 = 0.674 * sigma_h
+        half_90 = 1.645 * sigma_h
+        low_90 = max(0.0, pred_clamped - half_90)
+        high_90 = min(transect_len, pred_clamped + half_90)
+        low_50 = max(0.0, pred_clamped - half_50)
+        high_50 = min(transect_len, pred_clamped + half_50)
+        delta_m = pred_clamped - last_observed_m
+
+        # Collapse exceedance probabilities (positive shift = bank cut toward land)
+        p_gt_25 = round((1.0 - _norm_cdf((25.0 - delta_m) / max(sigma_h, 1.0))) * 100.0, 1)
+        p_gt_50 = round((1.0 - _norm_cdf((50.0 - delta_m) / max(sigma_h, 1.0))) * 100.0, 1)
+        p_gt_100 = round((1.0 - _norm_cdf((100.0 - delta_m) / max(sigma_h, 1.0))) * 100.0, 1)
+
+        pred_point = _position_to_wgs84(coordinates, pred_clamped, transect_len)
+        last_point = _position_to_wgs84(coordinates, last_observed_m, transect_len)
+        try:
+            from . import exposure as _exposure
+            horizon_exposure = _exposure.compute_transect_erosion_exposure(
+                coordinates, last_point, pred_point, corridor_width_m=220.0
+            )
+        except Exception:
+            horizon_exposure = None
+
+        horizons.append({
+            "horizon": key,
+            "label": label,
+            "horizon_years": dt_years,
+            "predicted_position_m": round(pred_clamped, 1),
+            "projected_shift_m": round(delta_m, 1),
+            "direction": "retreat_toward_land" if delta_m > 5 else ("accretion_toward_water" if delta_m < -5 else "near_stationary"),
+            "band_50_m": [round(low_50, 1), round(high_50, 1)],
+            "band_90_m": [round(low_90, 1), round(high_90, 1)],
+            "prob_retreat_gt_25m_pct": p_gt_25,
+            "prob_retreat_gt_50m_pct": p_gt_50,
+            "prob_retreat_gt_100m_pct": p_gt_100,
+            "predicted_point_wgs84": pred_point,
+            "band_90_segment_wgs84": [
+                _position_to_wgs84(coordinates, low_90, transect_len),
+                _position_to_wgs84(coordinates, high_90, transect_len),
+            ],
+            "exposure": horizon_exposure,
+        })
+
+    return {
+        "status": "available",
+        "region_id": region["id"],
+        "model_mode": "ensemble_hydro_erosion_forecast_v2",
+        "model_description": (
+            "Ensemble Ridge damped-trend/seasonal + Damped Holt filter anchored to 2018–2026 Sentinel-2 & live scans"
+            if anchor_count
+            else "Ensemble Ridge damped-trend/seasonal + Damped Holt filter (JRC historical baseline)"
+        ),
+        "basis_series": basis,
+        "live_satellite_anchor_count": anchor_count,
+        "last_observed_period": last_period,
+        "last_observed_position_m": round(last_observed_m, 1),
+        "last_observed_point_wgs84": _position_to_wgs84(coordinates, last_observed_m, transect_len),
+        "fitted_trend_m_per_year": round(blended_rate, 2),
+        "regime_shift": regime_shift,
+        "residual_std_m": round(sigma_eff, 1),
+        "backtest": backtest,
+        "monsoon_covariate": monsoon_cov,
+        "horizons": horizons,
+        "transect_length_m": round(transect_len, 1),
+        "coordinates_wgs84": coordinates,
+        "caveat": (
+            "Ensemble statistical + hydro-geomorphic screening forecast anchored to observed JRC & Sentinel edges. "
+            "Positive shift moves toward the land-side endpoint. Not an official BWDB survey or guarantee."
+        ),
+        "measured": measured,
+    }

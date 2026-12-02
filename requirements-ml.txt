@@ -1,0 +1,3 @@
+# Optional deep-learning training dependencies for scripts/train_unet.py.
+# Not required for the core local FastAPI screening workspace.
+torch>=2.3,<3

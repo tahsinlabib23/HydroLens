@@ -1,0 +1,2 @@
+# Optional data-import utility; the runtime serves the clipped GeoJSON files.
+osmium==4.3.2

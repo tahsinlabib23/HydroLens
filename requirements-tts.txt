@@ -1,0 +1,3 @@
+# Optional, local-only Bangla IVR audio preview generator.
+# Piper and its voice model are not part of the API runtime dependencies.
+piper-tts==1.8.0

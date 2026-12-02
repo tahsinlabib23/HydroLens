@@ -1,0 +1,171 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+@layer base {
+  body {
+    font-family: Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+  }
+}
+
+/* Custom Canvas Map Engine styles (matches bangladesh-map.js DOM classes) */
+.cw-map-root {
+  position: relative;
+  overflow: hidden;
+  user-select: none;
+  touch-action: none;
+  background: #cfe1e4;
+}
+.cw-map-root.cw-map-dragging {
+  cursor: grabbing !important;
+}
+.cw-map-canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+  cursor: grab;
+}
+.cw-map-root.cw-drawing-mode .cw-map-canvas {
+  cursor: crosshair;
+}
+.cw-map-tooltip {
+  position: absolute;
+  z-index: 12;
+  pointer-events: none;
+  max-width: 280px;
+  padding: 5px 10px;
+  border: 1px solid #c5d4cd;
+  border-radius: 6px;
+  background: rgba(255, 255, 255, 0.97);
+  color: #172620;
+  font-size: 12px;
+  font-weight: 600;
+  box-shadow: 0 4px 12px rgba(15, 35, 28, 0.12);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.cw-map-popup {
+  position: absolute;
+  z-index: 18;
+  transform: translate(-50%, -100%);
+  min-width: 220px;
+  max-width: 340px;
+  padding: 12px 30px 12px 14px;
+  border: 1px solid #c5d4cd;
+  border-radius: 10px;
+  background: #ffffff;
+  color: #172620;
+  font-size: 12.5px;
+  line-height: 1.5;
+  box-shadow: 0 12px 28px rgba(15, 35, 28, 0.16);
+}
+.cw-map-popup::after {
+  content: '';
+  position: absolute;
+  left: 50%;
+  bottom: -6px;
+  width: 11px;
+  height: 11px;
+  transform: translateX(-50%) rotate(45deg);
+  border-right: 1px solid #c5d4cd;
+  border-bottom: 1px solid #c5d4cd;
+  background: #ffffff;
+}
+.cw-map-popup-close {
+  position: absolute;
+  top: 6px;
+  right: 6px;
+  width: 24px;
+  height: 24px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: #5b6d64;
+  cursor: pointer;
+  font-size: 17px;
+  line-height: 1;
+}
+.cw-map-popup-close:hover {
+  background: #f0f4f1;
+  color: #172620;
+}
+.cw-map-popup-body .feature-history-trigger {
+  margin-top: 8px;
+  padding: 6px 10px;
+  border: 1px solid #0e5f4d;
+  border-radius: 6px;
+  background: #eff7f4;
+  color: #0e5f4d;
+  cursor: pointer;
+  font-size: 12px;
+  font-weight: 600;
+}
+.cw-map-hud {
+  position: absolute;
+  left: 12px;
+  bottom: 28px;
+  z-index: 6;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  pointer-events: none;
+}
+.cw-map-scale,
+.cw-map-coords {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 9px;
+  border: 1px solid rgba(190, 206, 198, 0.9);
+  border-radius: 6px;
+  background: rgba(255, 255, 255, 0.92);
+  color: #3a4f46;
+  font-size: 11px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+.cw-map-scale-bar {
+  display: inline-block;
+  height: 5px;
+  border: 1.5px solid #172620;
+  border-top: 0;
+}
+.cw-map-north {
+  position: absolute;
+  top: 12px;
+  right: 56px;
+  z-index: 6;
+  display: grid;
+  justify-items: center;
+  gap: 1px;
+  padding: 4px 7px;
+  border: 1px solid rgba(190, 206, 198, 0.9);
+  border-radius: 6px;
+  background: rgba(255, 255, 255, 0.92);
+  pointer-events: none;
+  color: #172620;
+  font-size: 10px;
+  font-weight: 700;
+}
+.cw-map-north svg {
+  width: 12px;
+  height: 14px;
+  fill: #172620;
+}
+.cw-map-attribution {
+  position: absolute;
+  left: 12px;
+  right: 12px;
+  bottom: 4px;
+  z-index: 6;
+  padding: 2px 8px;
+  border-radius: 5px;
+  background: rgba(255, 255, 255, 0.86);
+  color: #5b6d64;
+  font-size: 10.5px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  pointer-events: none;
+}

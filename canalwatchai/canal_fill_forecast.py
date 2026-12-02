@@ -1,0 +1,630 @@
+"""Predictive urban canal filling & vegetation choking forecaster.
+
+Fuses:
+  1. Chronological satellite analyses (water loss, bare/built fill, vegetation blockage)
+  2. Early-warning subpixel water-fraction decline & NDBI encroachment signal
+  3. Cached v4 ResSE-ASPP U-Net semantic probabilities (when cached for the latest scan)
+  4. Local 12M-feature OSM urban development pressure (building & road density)
+  5. 1984–2024 JRC historical water-loss transitions & Bangladesh seasonal pressure
+"""
+from __future__ import annotations
+
+import json
+import math
+import sqlite3
+from datetime import datetime, timezone
+from typing import Any
+
+import numpy as np
+import rasterio
+from pyproj import Transformer
+from rasterio.features import rasterize
+from shapely.geometry import shape
+from shapely.ops import transform as transform_geometry
+from sqlalchemy import select
+
+from . import exposure, ml_classifier, settings, surface_water
+from .database import analyses, engine, row_dict
+from .land_units import estimated_land_units
+
+_CANAL_MLP_CACHE: dict[str, Any] = {}
+WATERWAYS_DB = settings.DATA_DIR / "reference" / "bangladesh_osm_waterways.sqlite"
+CANAL_MLP_CKPT = ml_classifier.MODELS_DIR / "canal_fill_mlp_v1.pt"
+
+
+def _load_canal_mlp():
+    if not CANAL_MLP_CKPT.is_file():
+        return None
+    mtime = CANAL_MLP_CKPT.stat().st_mtime
+    if _CANAL_MLP_CACHE.get("mtime") == mtime:
+        return _CANAL_MLP_CACHE["entry"]
+    import torch
+    import torch.nn as nn
+
+    class CanalFillMLP(nn.Module):
+        def __init__(self, in_dim: int = 8, hidden: int = 48, num_classes: int = 3) -> None:
+            super().__init__()
+            self.net = nn.Sequential(
+                nn.Linear(in_dim, hidden),
+                nn.BatchNorm1d(hidden),
+                nn.ReLU(inplace=True),
+                nn.Dropout(0.15),
+                nn.Linear(hidden, hidden),
+                nn.BatchNorm1d(hidden),
+                nn.ReLU(inplace=True),
+                nn.Dropout(0.10),
+                nn.Linear(hidden, num_classes),
+            )
+
+        def forward(self, x: torch.Tensor) -> torch.Tensor:
+            return self.net(x)
+
+    ckpt = torch.load(CANAL_MLP_CKPT, map_location="cpu", weights_only=False)
+    model = CanalFillMLP(in_dim=len(ckpt["feature_names"]), hidden=48, num_classes=len(ckpt["classes"]))
+    model.load_state_dict(ckpt["model_state_dict"])
+    model.eval()
+    mjson = {}
+    if CANAL_MLP_CKPT.with_suffix(".metrics.json").is_file():
+        try:
+            mjson = json.loads(CANAL_MLP_CKPT.with_suffix(".metrics.json").read_text(encoding="utf-8"))
+        except (OSError, json.JSONDecodeError):
+            pass
+    entry = {
+        "model": model,
+        "mean": np.asarray(ckpt["mean"], dtype=np.float32),
+        "std": np.maximum(np.asarray(ckpt["std"], dtype=np.float32), 1e-4),
+        "metrics": mjson,
+    }
+    _CANAL_MLP_CACHE["mtime"] = mtime
+    _CANAL_MLP_CACHE["entry"] = entry
+    return entry
+
+
+def _compute_corridor_and_ml(
+    bbox: list[float],
+    latest_rec: dict[str, Any] | None,
+    building_density_km2: float,
+    dry_flag: float,
+) -> dict[str, Any]:
+    """Mask latest scan strictly to OSM 80 m canal corridor and run CanalFillMLP predictions."""
+    if not latest_rec or not latest_rec.get("after_raster"):
+        return {}
+    rpath = settings.RESULTS_DIR / str(latest_rec["after_raster"])
+    if not rpath.is_file():
+        return {}
+
+    try:
+        with rasterio.open(rpath) as src:
+            desc = list(src.descriptions or [])
+            bidx = {name: i + 1 for i, name in enumerate(desc) if name}
+            if "after_mndwi" not in bidx or "valid_pair_mask" not in bidx:
+                return {}
+            h, w = src.height, src.width
+            pixel_ha = abs(src.transform.a * src.transform.e) / 10_000.0
+            rd = lambda name, default=0.0: src.read(bidx[name], masked=False).astype(np.float32) if name in bidx else np.full((h, w), default, dtype=np.float32)
+
+            am = rd("after_mndwi", np.nan)
+            andbi = rd("after_ndbi", np.nan)
+            absi = rd("after_bsi", np.nan)
+            andvi = rd("after_ndvi", np.nan)
+            valid = (rd("valid_pair_mask", 1.0) > 0.5) & np.isfinite(am)
+            wloss = rd("water_loss", 0.0) > 0.5
+            asp = rd("after_subpixel_water_fraction", np.nan)
+            armse = rd("after_subpixel_unmixing_residual_rmse", 0.05)
+
+            # Build OSM 80 m canal corridor mask
+            corr = np.ones((h, w), dtype=bool)
+            core = np.zeros((h, w), dtype=bool)
+            has_osm_corridor = False
+            if WATERWAYS_DB.is_file():
+                west, south, east, north = bbox
+                pad = 0.004
+                con = sqlite3.connect(WATERWAYS_DB)
+                try:
+                    rows = con.execute(
+                        "SELECT w.geojson FROM waterways w JOIN waterways_rtree r ON w.id = r.id "
+                        "WHERE r.max_lon >= ? AND r.min_lon <= ? AND r.max_lat >= ? AND r.min_lat <= ?",
+                        (west - pad, east + pad, south - pad, north + pad),
+                    ).fetchall()
+                finally:
+                    con.close()
+                if rows:
+                    to_local = Transformer.from_crs("EPSG:4326", src.crs, always_xy=True).transform
+                    geoms_80, geoms_20 = [], []
+                    for (gj_raw,) in rows:
+                        try:
+                            g = transform_geometry(to_local, shape(json.loads(gj_raw)))
+                            if not g.is_empty:
+                                geoms_80.append((g.buffer(80.0), 1))
+                                geoms_20.append((g.buffer(20.0), 1))
+                        except Exception:
+                            continue
+                    if geoms_80:
+                        corr = rasterize(geoms_80, out_shape=(h, w), transform=src.transform, fill=0, dtype=np.uint8, all_touched=True) > 0
+                        core = rasterize(geoms_20, out_shape=(h, w), transform=src.transform, fill=0, dtype=np.uint8, all_touched=True) > 0
+                        has_osm_corridor = True
+
+            c_valid = valid & corr
+            c_water = c_valid & (am >= 0.05)
+            c_loss = c_valid & wloss
+            c_bare = c_loss & ((andbi >= 0.0) | (absi >= 0.05))
+            c_veg = c_loss & (~c_bare) & (andvi >= 0.25)
+
+            out: dict[str, Any] = {
+                "has_osm_corridor": has_osm_corridor,
+                "corridor_water_ha": round(int(np.count_nonzero(c_water)) * pixel_ha, 3),
+                "corridor_loss_ha": round(int(np.count_nonzero(c_loss)) * pixel_ha, 3),
+                "corridor_bare_fill_ha": round(int(np.count_nonzero(c_bare)) * pixel_ha, 3),
+                "corridor_veg_blockage_ha": round(int(np.count_nonzero(c_veg)) * pixel_ha, 3),
+            }
+
+            mlp_entry = _load_canal_mlp()
+            if mlp_entry is not None and np.any(c_valid):
+                asp_clean = np.where(np.isfinite(asp), asp, np.clip((am + 0.2) / 0.6, 0.0, 1.0))
+                water_px = c_valid & ((am >= 0.0) | (asp_clean >= 0.35)) & np.isfinite(andbi)
+                rr, cc = np.where(water_px)
+                if rr.size >= 10:
+                    jrc = ml_classifier._reproject_jrc_occurrence((h, w), src.transform, src.crs)
+                    bldg_norm = min(2.0, building_density_km2 / 1000.0)
+                    feats = np.stack([
+                        am[rr, cc],
+                        andbi[rr, cc],
+                        asp_clean[rr, cc],
+                        np.where(np.isfinite(armse[rr, cc]), armse[rr, cc], 0.05),
+                        jrc[rr, cc],
+                        core[rr, cc].astype(np.float32),
+                        np.full(rr.size, bldg_norm, dtype=np.float32),
+                        np.full(rr.size, dry_flag, dtype=np.float32),
+                    ], axis=1).astype(np.float32)
+                    xn = np.clip((feats - mlp_entry["mean"]) / mlp_entry["std"], -6.0, 6.0)
+                    import torch
+                    with torch.no_grad():
+                        probs = torch.softmax(mlp_entry["model"](torch.from_numpy(xn)), dim=1).numpy()
+                    out["ml_fill_prob_pct"] = round(float(np.mean(probs[:, 1])) * 100.0, 1)
+                    out["ml_choke_prob_pct"] = round(float(np.mean(probs[:, 2])) * 100.0, 1)
+                    out["ml_roc_auc"] = mlp_entry["metrics"].get("encroachment_roc_auc")
+                    out["ml_precision_at_10pct"] = mlp_entry["metrics"].get("precision_at_top10_pct")
+            return out
+    except Exception:
+        return {}
+
+
+def _load_multiyr_sentinel2(region_id: str) -> list[dict[str, Any]]:
+    path = settings.DATA_DIR / "reference" / "sentinel2_multiyr" / f"{region_id}.json"
+    if not path.is_file():
+        return []
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+        obs = data.get("observations") or []
+        return sorted(
+            [o for o in obs if isinstance(o, dict) and o.get("water_area_ha") is not None and o.get("year_float") is not None],
+            key=lambda o: float(o["year_float"]),
+        )
+    except (OSError, json.JSONDecodeError, TypeError, ValueError):
+        return []
+
+
+def _season_matched_multiyr_stats(obs: list[dict[str, Any]]) -> dict[str, Any]:
+    water_slopes: list[float] = []
+    bare_slopes: list[float] = []
+    ndbi_slopes: list[float] = []
+    bt_errors: list[float] = []
+    for season in ("dry", "post_monsoon"):
+        pts = [o for o in obs if o.get("season") == season]
+        if len(pts) < 3 or (float(pts[-1]["year_float"]) - float(pts[0]["year_float"])) < 1.5:
+            continue
+        t = np.asarray([float(p["year_float"]) for p in pts], dtype=np.float64)
+        w = np.asarray([float(p["water_area_ha"]) for p in pts], dtype=np.float64)
+        b = np.asarray([float(p.get("bare_built_area_ha") or 0.0) for p in pts], dtype=np.float64)
+        water_slopes.append(float(np.polyfit(t - t[0], w, 1)[0]))
+        bare_slopes.append(float(np.polyfit(t - t[0], b, 1)[0]))
+        ndbi_pts = [p for p in pts if p.get("ndbi_mean") is not None]
+        if len(ndbi_pts) >= 3:
+            tn = np.asarray([float(p["year_float"]) for p in ndbi_pts], dtype=np.float64)
+            yn = np.asarray([float(p["ndbi_mean"]) for p in ndbi_pts], dtype=np.float64)
+            ndbi_slopes.append(float(np.polyfit(tn - tn[0], yn, 1)[0]))
+        # Walk-forward 1-step backtest within same season
+        if len(pts) >= 4:
+            for i in range(3, len(pts)):
+                slope_i, inter_i = np.polyfit(t[:i] - t[0], w[:i], 1)
+                pred_i = float(inter_i + slope_i * (t[i] - t[0]))
+                bt_errors.append(abs(float(w[i]) - pred_i))
+
+    if not water_slopes:
+        return {"available": False}
+    return {
+        "available": True,
+        "narrowing_ha_yr": round(max(0.0, -float(np.mean(water_slopes))), 3),
+        "bare_fill_slope_ha_yr": round(float(np.mean(bare_slopes)), 3) if bare_slopes else None,
+        "ndbi_slope_yr": round(float(np.mean(ndbi_slopes)), 4) if ndbi_slopes else None,
+        "backtest_mae_ha": round(float(np.mean(bt_errors)), 3) if bt_errors else None,
+    }
+
+
+def _risk_tier(score: float) -> str:
+    if score >= 75.0:
+        return "critical"
+    if score >= 50.0:
+        return "high"
+    if score >= 28.0:
+        return "moderate"
+    return "low"
+
+
+def _parse_iso(raw: Any) -> datetime | None:
+    if not raw:
+        return None
+    try:
+        dt = datetime.fromisoformat(str(raw).replace("Z", "+00:00"))
+        if dt.tzinfo is None:
+            dt = dt.replace(tzinfo=timezone.utc)
+        return dt
+    except ValueError:
+        return None
+
+
+def _latest_cached_ml(analysis_id: str) -> dict[str, Any] | None:
+    cache_dir = ml_classifier.ML_CACHE_DIR
+    if not cache_dir.is_dir():
+        return None
+    matches = sorted(
+        cache_dir.glob(f"{analysis_id}_*.json"),
+        key=lambda p: p.stat().st_mtime,
+        reverse=True,
+    )
+    for path in matches:
+        try:
+            data = json.loads(path.read_text(encoding="utf-8"))
+            if isinstance(data, dict) and data.get("class_summary"):
+                return data
+        except (OSError, json.JSONDecodeError):
+            continue
+    return None
+
+
+def _metric_ha(metrics: dict[str, Any], key: str) -> float:
+    item = metrics.get(key)
+    if isinstance(item, dict) and item.get("area_hectares") is not None:
+        return max(0.0, float(item["area_hectares"]))
+    return 0.0
+
+
+def _rank_hotspots(geojson_obj: dict[str, Any] | None, *, max_items: int = 10) -> list[dict[str, Any]]:
+    if not isinstance(geojson_obj, dict):
+        return []
+    ranked: list[dict[str, Any]] = []
+    for idx, feat in enumerate(geojson_obj.get("features") or []):
+        props = feat.get("properties") or {}
+        geom_raw = feat.get("geometry")
+        if not geom_raw:
+            continue
+        raw_cls = str(props.get("predicted_class") or props.get("class") or "")
+        if "bare" in raw_cls or "built" in raw_cls or "ndbi" in raw_cls or "sar_structure" in raw_cls:
+            threat_type = "earth_or_built_fill"
+            weight = 1.35
+        elif "veg" in raw_cls or "sediment" in raw_cls:
+            threat_type = "vegetation_choking"
+            weight = 1.05
+        elif "water_to_land" in raw_cls:
+            threat_type = "water_loss_zone"
+            weight = 1.0
+        else:
+            continue
+
+        area_ha = float(props.get("area_hectares") or (float(props.get("area_m2") or 0.0) / 10_000.0))
+        if area_ha <= 0.0:
+            continue
+        prob = float(props.get("probability") or 0.65)
+        score = min(99.0, round((math.log1p(area_ha * 100.0) * 14.5 + prob * 28.0) * weight, 1))
+        try:
+            c = shape(geom_raw).representative_point()
+            lon, lat = round(float(c.x), 5), round(float(c.y), 5)
+        except Exception:
+            lon, lat = None, None
+
+        ranked.append({
+            "rank": idx + 1,
+            "threat_type": threat_type,
+            "source_class": raw_cls,
+            "risk_score": score,
+            "area_ha": round(area_ha, 3),
+            "area_katha": round(area_ha * 149.49, 1),
+            "probability": round(prob, 2),
+            "lat": lat,
+            "lon": lon,
+        })
+
+    ranked.sort(key=lambda x: (x["risk_score"], x["area_ha"]), reverse=True)
+    for i, item in enumerate(ranked[:max_items], start=1):
+        item["rank"] = i
+    return ranked[:max_items]
+
+
+def forecast_region(region: dict[str, Any]) -> dict[str, Any]:
+    """Predict future canal filling & vegetation choking risk for any Bangladesh region."""
+    region_id = str(region["id"])
+    bbox = [float(x) for x in region["bbox"]]
+
+    with engine.connect() as conn:
+        rows = [
+            row_dict(r)
+            for r in conn.execute(
+                select(analyses)
+                .where(analyses.c.region_id == region_id)
+                .order_by(analyses.c.created_at.asc())
+            ).all()
+        ]
+
+    # Deduplicate/summarize saved observations chronologically by after-scene date
+    series: list[dict[str, Any]] = []
+    latest_rec: dict[str, Any] | None = None
+    for rec in rows:
+        res = rec.get("result_json") or {}
+        metrics = res.get("metrics") or {}
+        after_dt = _parse_iso((res.get("after") or {}).get("datetime") or rec.get("created_at"))
+        before_dt = _parse_iso((res.get("before") or {}).get("datetime"))
+        if after_dt is None or not metrics:
+            continue
+        span_years = (
+            max(0.08, (after_dt - before_dt).total_seconds() / (365.25 * 86400.0))
+            if before_dt and after_dt > before_dt
+            else 0.5
+        )
+        w_after = _metric_ha(metrics, "water_area_after")
+        w_before = _metric_ha(metrics, "water_area_before")
+        w_loss = _metric_ha(metrics, "water_to_land_change")
+        bare_fill = _metric_ha(metrics, "possible_bare_or_built_fill")
+        veg_block = _metric_ha(metrics, "possible_vegetation_blockage")
+        sp_loss_ha = _metric_ha(metrics, "subpixel_water_equivalent_area_loss")
+
+        series.append({
+            "analysis_id": rec["id"],
+            "date": after_dt.date().isoformat(),
+            "year_float": after_dt.year + (after_dt.timetuple().tm_yday - 0.5) / 365.25,
+            "span_years": round(span_years, 2),
+            "water_area_before_ha": round(w_before, 3),
+            "water_area_after_ha": round(w_after, 3),
+            "water_to_land_ha": round(w_loss, 3),
+            "annualized_loss_ha_yr": round(w_loss / span_years, 3),
+            "bare_fill_ha": round(bare_fill, 3),
+            "veg_blockage_ha": round(veg_block, 3),
+            "subpixel_loss_ha": round(sp_loss_ha, 3),
+            "subpixel_ndbi_change": float(metrics.get("subpixel_ndbi_change_mean") or 0.0),
+            "ndbi_after_mean": float(metrics.get("ndbi_after_mean") or 0.0),
+            "ndvi_after_mean": float(metrics.get("ndvi_after_mean") or 0.0),
+        })
+        latest_rec = rec
+
+    # Deduplicate repeated runs on the exact same after-date (keep latest run)
+    by_date: dict[str, dict[str, Any]] = {}
+    for pt in series:
+        by_date[pt["date"]] = pt
+    clean_series = sorted(by_date.values(), key=lambda p: p["year_float"])
+
+    # Static + spatial drivers available even before many scans: OSM pressure & JRC transitions
+    bbox_area_km2 = max(
+        0.1,
+        abs(bbox[2] - bbox[0]) * 111.32 * math.cos(math.radians((bbox[1] + bbox[3]) / 2.0)) * abs(bbox[3] - bbox[1]) * 110.57,
+    )
+    exp: dict[str, Any] | None = None
+    building_density_km2 = 0.0
+    road_density_km_km2 = 0.0
+    try:
+        exp = exposure.query_exposure_bbox(*bbox)
+        building_density_km2 = float(exp.get("buildings") or 0) / bbox_area_km2
+        road_density_km_km2 = float(exp.get("road_km") or 0.0) / bbox_area_km2
+    except Exception:
+        pass
+
+    jrc_lost_pct = 0.0
+    jrc_seasonal_shift_pct = 0.0
+    try:
+        sw = surface_water.summarize_region(region)
+        tr_classes = (sw.get("transitions_1984_2024") or {}).get("classes") or []
+        for cls in tr_classes:
+            code = cls.get("code")
+            pct = float(cls.get("percent_of_categorized_pixels") or 0.0)
+            if code in (3, 6):  # Lost permanent / Lost seasonal
+                jrc_lost_pct += pct
+            elif code == 8:  # Permanent to seasonal
+                jrc_seasonal_shift_pct += pct
+    except Exception:
+        pass
+
+    if not clean_series:
+        return {
+            "status": "needs_analysis",
+            "region_id": region_id,
+            "region_label": region.get("label", region_id),
+            "notice": "Run at least 1 satellite scan in this area so the canal filling & choking predictor has live optical/SAR history.",
+            "urban_pressure": {
+                "buildings_per_km2": round(building_density_km2, 1),
+                "road_km_per_km2": round(road_density_km_km2, 2),
+                "jrc_historical_water_loss_pct": round(jrc_lost_pct, 1),
+            },
+        }
+
+    latest = clean_series[-1]
+    latest_ml = _latest_cached_ml(latest["analysis_id"])
+    ml_summary = (latest_ml or {}).get("class_summary") or {}
+    ml_bare_ha = float(((ml_summary.get("bare_fill_or_built") or {}).get("area_ha")) or 0.0)
+    ml_veg_ha = float(((ml_summary.get("vegetation_blockage") or {}).get("area_ha")) or 0.0)
+
+    # Estimate narrowing rate (ha/yr): blend multi-date water-area trend with recent annualized water loss
+    recent_rates = [p["annualized_loss_ha_yr"] for p in clean_series[-3:] if p["annualized_loss_ha_yr"] > 0]
+    recent_loss_rate = float(np.mean(recent_rates)) if recent_rates else latest["annualized_loss_ha_yr"]
+
+    slope_loss_rate = 0.0
+    if len(clean_series) >= 2:
+        span_all = clean_series[-1]["year_float"] - clean_series[0]["year_float"]
+        if span_all >= 0.25:
+            t_arr = np.asarray([p["year_float"] for p in clean_series], dtype=np.float64)
+            w_arr = np.asarray([p["water_area_after_ha"] for p in clean_series], dtype=np.float64)
+            slope_water = float(np.polyfit(t_arr - t_arr[0], w_arr, 1)[0])
+            slope_loss_rate = max(0.0, -slope_water)
+
+    blended_loss_rate_ha_yr = (
+        0.55 * recent_loss_rate + 0.45 * slope_loss_rate
+        if slope_loss_rate > 0.0
+        else recent_loss_rate
+    )
+
+    multiyr_obs = _load_multiyr_sentinel2(region_id)
+    multiyr_stats = _season_matched_multiyr_stats(multiyr_obs)
+    multiyr_span = (
+        f"{multiyr_obs[0]['year']}–{multiyr_obs[-1]['year']}"
+        if multiyr_obs
+        else None
+    )
+    if multiyr_stats.get("available"):
+        blended_loss_rate_ha_yr = 0.60 * float(multiyr_stats["narrowing_ha_yr"]) + 0.40 * recent_loss_rate
+
+    water_ref_ha = max(latest["water_area_after_ha"], latest["water_area_before_ha"], 0.5)
+    month = datetime.now(timezone.utc).month
+    fill_season_mult = 1.15 if month in (11, 12, 1, 2, 3, 4) else 0.94
+    veg_season_mult = 1.15 if month in (9, 10, 11, 12) else 0.96
+    dry_flag = 1.0 if month in (11, 12, 1, 2, 3, 4) else 0.0
+
+    corridor_ml = _compute_corridor_and_ml(bbox, latest_rec, building_density_km2, dry_flag)
+    if corridor_ml.get("has_osm_corridor") and (corridor_ml.get("corridor_water_ha") or 0.0) >= 0.25:
+        water_ref_ha = float(corridor_ml["corridor_water_ha"])
+        # Rescale outer-box multi-year narrowing into the mapped canal corridor
+        box_water = max(latest["water_area_after_ha"], latest["water_area_before_ha"], 0.5)
+        corridor_ratio = max(0.15, min(1.0, water_ref_ha / box_water))
+        blended_loss_rate_ha_yr = max(corridor_ml.get("corridor_loss_ha", 0.0) * 0.65, blended_loss_rate_ha_yr * corridor_ratio)
+
+    rel_loss_pct_yr = min(100.0, (blended_loss_rate_ha_yr / max(water_ref_ha, 0.25)) * 100.0)
+
+    # Driver components (0-100) for Earth/Built Filling Risk
+    fill_area_ha = (
+        float(corridor_ml["corridor_bare_fill_ha"])
+        if corridor_ml.get("has_osm_corridor") and corridor_ml.get("corridor_bare_fill_ha") is not None
+        else max(latest["bare_fill_ha"], ml_bare_ha * 0.25)
+    )
+    bare_slope_boost = max(0.0, float(multiyr_stats.get("bare_fill_slope_ha_yr") or 0.0)) * 2.5 if multiyr_stats.get("available") else 0.0
+    fill_intensity = min(100.0, (fill_area_ha / max(water_ref_ha * 0.15, 0.25)) * 65.0 + rel_loss_pct_yr * 1.4 + bare_slope_boost)
+    ndbi_slope_boost = max(0.0, float(multiyr_stats.get("ndbi_slope_yr") or 0.0) * 1200.0) if multiyr_stats.get("available") else 0.0
+    subpixel_ndbi_sig = min(
+        100.0,
+        max(0.0, latest["subpixel_ndbi_change"] * 380.0)
+        + min(40.0, (latest["subpixel_loss_ha"] / max(water_ref_ha * 0.10, 0.2)) * 35.0)
+        + ndbi_slope_boost,
+    )
+    urban_pressure_score = min(100.0, (building_density_km2 / 1400.0) * 60.0 + (road_density_km_km2 / 8.0) * 40.0)
+    jrc_loss_score = min(100.0, (jrc_lost_pct + 0.5 * jrc_seasonal_shift_pct) * 2.2)
+
+    earth_raw = (0.38 * fill_intensity + 0.24 * subpixel_ndbi_sig + 0.23 * urban_pressure_score + 0.15 * jrc_loss_score) * fill_season_mult
+    if corridor_ml.get("ml_fill_prob_pct") is not None:
+        ml_fill_risk = min(100.0, float(corridor_ml["ml_fill_prob_pct"]) * 2.2)
+        earth_raw = 0.68 * earth_raw + 0.32 * ml_fill_risk
+    earth_fill_score = round(max(0.0, min(100.0, earth_raw)), 1)
+
+    # Driver components (0-100) for Vegetation / Hyacinth Choking Risk
+    veg_area_ha = (
+        float(corridor_ml["corridor_veg_blockage_ha"])
+        if corridor_ml.get("has_osm_corridor") and corridor_ml.get("corridor_veg_blockage_ha") is not None
+        else max(latest["veg_blockage_ha"], ml_veg_ha * 0.20)
+    )
+    veg_intensity = min(100.0, (veg_area_ha / max(water_ref_ha * 0.20, 0.30)) * 75.0 + rel_loss_pct_yr * 0.8)
+    ndvi_sig = min(100.0, max(0.0, (latest["ndvi_after_mean"] - 0.12) * 220.0))
+    veg_raw = (0.55 * veg_intensity + 0.28 * ndvi_sig + 0.17 * jrc_loss_score) * veg_season_mult
+    if corridor_ml.get("ml_choke_prob_pct") is not None:
+        ml_choke_risk = min(100.0, float(corridor_ml["ml_choke_prob_pct"]) * 2.8)
+        veg_raw = 0.68 * veg_raw + 0.32 * ml_choke_risk
+    veg_choking_score = round(max(0.0, min(100.0, veg_raw)), 1)
+
+    overall_score = round(max(earth_fill_score, veg_choking_score, 0.55 * earth_fill_score + 0.45 * veg_choking_score), 1)
+    dominant_threat = "earth_or_built_fill" if earth_fill_score >= veg_choking_score else "vegetation_choking"
+
+    # Forward canal narrowing projections (6 months & 1 year, softly damped by overall risk)
+    risk_amp = 0.85 + 0.35 * (overall_score / 100.0)
+    proj_rate = min(water_ref_ha * 0.65, blended_loss_rate_ha_yr * risk_amp)
+    projections = []
+    for key, label, yrs in (("6_months", "Next 6 months", 0.5), ("1_year", "Next 1 year", 1.0)):
+        est_ha = min(water_ref_ha * 0.75, proj_rate * yrs)
+        uncertainty = max(0.08, est_ha * 0.35)
+        low_ha = max(0.0, est_ha - uncertainty)
+        high_ha = min(water_ref_ha * 0.85, est_ha + uncertainty)
+        units = estimated_land_units(est_ha * 10_000.0)
+        projections.append({
+            "horizon": key,
+            "label": label,
+            "projected_loss_ha": round(est_ha, 3),
+            "band_ha": [round(low_ha, 3), round(high_ha, 3)],
+            "projected_loss_decimal": units["area_decimal_estimate"],
+            "projected_loss_katha": units["area_katha_estimate"],
+        })
+
+    years_to_25pct_loss = (
+        round((0.25 * water_ref_ha) / proj_rate, 1)
+        if proj_rate >= 0.05
+        else None
+    )
+
+    hotspots_source = latest_ml.get("geojson") if (latest_ml and latest_ml.get("geojson")) else (latest_rec or {}).get("geojson")
+    top_hotspots = _rank_hotspots(hotspots_source, max_items=10)
+
+    multiyr_note = (
+        f" Calibrated against {len(multiyr_obs)} seasonal Sentinel-2 scenes ({multiyr_span})."
+        if multiyr_obs
+        else ""
+    )
+    plain_summary = (
+        f"Overall canal encroachment/choking risk is {_risk_tier(overall_score).upper()} ({overall_score:.0f}/100). "
+        f"Earth/built filling risk: {earth_fill_score:.0f}/100 ({_risk_tier(earth_fill_score)}); "
+        f"vegetation choking risk: {veg_choking_score:.0f}/100 ({_risk_tier(veg_choking_score)}). "
+        f"Current trend projects ~{projections[1]['projected_loss_ha']:.2f} ha "
+        f"({projections[1]['projected_loss_katha']:.1f} katha) further water loss over the next 12 months.{multiyr_note}"
+    )
+
+    return {
+        "status": "available",
+        "region_id": region_id,
+        "region_label": region.get("label", region_id),
+        "model_mode": "canal_fill_corridor_ml_v3" if corridor_ml.get("ml_roc_auc") else ("canal_fill_and_choking_predictor_v2" if multiyr_stats.get("available") else "canal_fill_and_choking_predictor_v1"),
+        "generated_at_utc": datetime.now(timezone.utc).isoformat(),
+        "analyses_used": len(clean_series),
+        "osm_corridor_masked": bool(corridor_ml.get("has_osm_corridor")),
+        "corridor_water_ha": corridor_ml.get("corridor_water_ha"),
+        "corridor_bare_fill_ha": corridor_ml.get("corridor_bare_fill_ha"),
+        "corridor_veg_blockage_ha": corridor_ml.get("corridor_veg_blockage_ha"),
+        "ml_fill_prob_pct": corridor_ml.get("ml_fill_prob_pct"),
+        "ml_choke_prob_pct": corridor_ml.get("ml_choke_prob_pct"),
+        "ml_roc_auc": corridor_ml.get("ml_roc_auc"),
+        "ml_precision_at_10pct": corridor_ml.get("ml_precision_at_10pct"),
+        "multiyr_sentinel2_dates": len(multiyr_obs),
+        "multiyr_sentinel2_span": multiyr_span,
+        "multiyr_narrowing_ha_yr": multiyr_stats.get("narrowing_ha_yr"),
+        "multiyr_backtest_mae_ha": multiyr_stats.get("backtest_mae_ha"),
+        "latest_scan_date": latest["date"],
+        "v4_ml_cached": bool(latest_ml),
+        "overall_risk_score": overall_score,
+        "overall_risk_tier": _risk_tier(overall_score),
+        "dominant_threat": dominant_threat,
+        "earth_fill_risk_score": earth_fill_score,
+        "earth_fill_risk_tier": _risk_tier(earth_fill_score),
+        "vegetation_choking_risk_score": veg_choking_score,
+        "vegetation_choking_risk_tier": _risk_tier(veg_choking_score),
+        "current_water_area_ha": round(water_ref_ha, 3),
+        "estimated_annual_narrowing_ha_yr": round(proj_rate, 3),
+        "estimated_years_to_25pct_loss": years_to_25pct_loss,
+        "projections": projections,
+        "drivers": {
+            "latest_bare_fill_ha": round(fill_area_ha, 3),
+            "latest_vegetation_blockage_ha": round(veg_area_ha, 3),
+            "subpixel_ndbi_change_mean": round(latest["subpixel_ndbi_change"], 4),
+            "buildings_per_km2": round(building_density_km2, 1),
+            "road_km_per_km2": round(road_density_km_km2, 2),
+            "jrc_historical_loss_pct": round(jrc_lost_pct, 1),
+            "seasonal_pressure": (
+                "Dry filling peak (Nov–Apr)" if fill_season_mult > 1.0 else "Post-monsoon weed peak (Sep–Dec)" if veg_season_mult > 1.0 else "Monsoon / shoulder"
+            ),
+        },
+        "top_hotspots": top_hotspots,
+        "history_points": clean_series[-10:],
+        "plain_summary": plain_summary,
+        "caveat": (
+            "Screening risk index & projection combining multi-date Sentinel/SAR scans, subpixel NDBI trends, "
+            "cached U-Net v4 segmentation, 12M-feature OSM urban density, and JRC water transitions. Verify flagged spots on the ground."
+        ),
+    }

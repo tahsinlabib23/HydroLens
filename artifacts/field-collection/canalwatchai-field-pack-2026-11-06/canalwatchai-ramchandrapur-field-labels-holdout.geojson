@@ -1,0 +1,23 @@
+{
+  "type": "FeatureCollection",
+  "name": "canalwatchai-ramchandrapur-field-labels-template",
+  "metadata": {
+    "template_version": 1,
+    "region_id": "ramchandrapur",
+    "region_label": "Ramchandrapur Khal · Dhaka",
+    "validation_role": "holdout",
+    "collection_note": "Empty collection template. Add only directly observed, time-stamped field features before import.",
+    "example_feature_not_for_import": {
+      "type": "Feature",
+      "geometry": null,
+      "properties": {
+        "class": "open_water",
+        "observed_at": "YYYY-MM-DDTHH:MM:SS+06:00",
+        "source": "replace-with-field-campaign",
+        "accuracy_m": 5,
+        "validation_role": "holdout"
+      }
+    }
+  },
+  "features": []
+}

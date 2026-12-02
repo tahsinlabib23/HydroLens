@@ -1,0 +1,26 @@
+"""MVC Controllers registry for CanalWatchAI."""
+from __future__ import annotations
+
+from fastapi import FastAPI
+
+from . import (
+    basemap_controller,
+    forecast_controller,
+    intelligence_controller,
+    media_controller,
+    ml_controller,
+    ops_controller,
+    pages_controller,
+    telephony_controller,
+)
+
+
+def register_controllers(app: FastAPI) -> None:
+    app.include_router(basemap_controller.router)
+    app.include_router(forecast_controller.router)
+    app.include_router(intelligence_controller.router)
+    app.include_router(media_controller.router)
+    app.include_router(ml_controller.router)
+    app.include_router(ops_controller.router)
+    app.include_router(telephony_controller.router)
+    app.include_router(pages_controller.router)

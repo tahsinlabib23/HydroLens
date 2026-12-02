@@ -1,0 +1,626 @@
+{
+  "type": "FeatureCollection",
+  "name": "CEMS GloFAS v4.0 Jamuna upstream-area context",
+  "metadata": {
+    "source": "Copernicus Emergency Management Service / ECMWF",
+    "source_page": "https://confluence.ecmwf.int/spaces/CEMS/pages/242067380/Auxiliary+Data",
+    "model_version": "GloFAS v4.0 auxiliary grid",
+    "grid_resolution_degrees": 0.05,
+    "display_threshold_upstream_area_km2": 10000,
+    "extent": {
+      "south": 24.55,
+      "north": 25.15,
+      "west": 89.35,
+      "east": 90.05
+    },
+    "attribution": "Generated using Copernicus Emergency Management Service information 2026",
+    "limitations": [
+      "This is static auxiliary grid context; no CEMS forecast has been downloaded.",
+      "Open-Meteo does not disclose exact grid-cell or sub-version identifiers.",
+      "Grid proximity and upstream area do not validate discharge or establish a warning.",
+      "The grid is too coarse for urban canals and small drainage areas."
+    ]
+  },
+  "features": [
+    {
+      "type": "Feature",
+      "geometry": {
+        "type": "Polygon",
+        "coordinates": [
+          [
+            [
+              89.64999999999998,
+              25.1
+            ],
+            [
+              89.69999999999999,
+              25.1
+            ],
+            [
+              89.69999999999999,
+              25.15
+            ],
+            [
+              89.64999999999998,
+              25.15
+            ],
+            [
+              89.64999999999998,
+              25.1
+            ]
+          ]
+        ]
+      },
+      "properties": {
+        "feature_role": "cems_glofas_v4_0_major_basin_cell",
+        "grid_center_latitude": 25.125,
+        "grid_center_longitude": 89.675,
+        "upstream_area_km2": 513041.3,
+        "ldd_code": 3,
+        "network_display_threshold_km2": 10000,
+        "model_version": "CEMS GloFAS v4.0 auxiliary grid",
+        "interpretation": "Large-basin river-grid context only; not a forecast, gauge observation, cell identity validation, or warning."
+      }
+    },
+    {
+      "type": "Feature",
+      "geometry": {
+        "type": "Polygon",
+        "coordinates": [
+          [
+            [
+              89.69999999999999,
+              25.050000000000004
+            ],
+            [
+              89.75,
+              25.050000000000004
+            ],
+            [
+              89.75,
+              25.1
+            ],
+            [
+              89.69999999999999,
+              25.1
+            ],
+            [
+              89.69999999999999,
+              25.050000000000004
+            ]
+          ]
+        ]
+      },
+      "properties": {
+        "feature_role": "cems_glofas_v4_0_major_basin_cell",
+        "grid_center_latitude": 25.075,
+        "grid_center_longitude": 89.725,
+        "upstream_area_km2": 513097.2,
+        "ldd_code": 2,
+        "network_display_threshold_km2": 10000,
+        "model_version": "CEMS GloFAS v4.0 auxiliary grid",
+        "interpretation": "Large-basin river-grid context only; not a forecast, gauge observation, cell identity validation, or warning."
+      }
+    },
+    {
+      "type": "Feature",
+      "geometry": {
+        "type": "Polygon",
+        "coordinates": [
+          [
+            [
+              89.59999999999997,
+              25.000000000000007
+            ],
+            [
+              89.64999999999998,
+              25.000000000000007
+            ],
+            [
+              89.64999999999998,
+              25.050000000000004
+            ],
+            [
+              89.59999999999997,
+              25.050000000000004
+            ],
+            [
+              89.59999999999997,
+              25.000000000000007
+            ]
+          ]
+        ]
+      },
+      "properties": {
+        "feature_role": "cems_glofas_v4_0_major_basin_cell",
+        "grid_center_latitude": 25.025,
+        "grid_center_longitude": 89.625,
+        "upstream_area_km2": 513237.0,
+        "ldd_code": 2,
+        "network_display_threshold_km2": 10000,
+        "model_version": "CEMS GloFAS v4.0 auxiliary grid",
+        "interpretation": "Large-basin river-grid context only; not a forecast, gauge observation, cell identity validation, or warning."
+      }
+    },
+    {
+      "type": "Feature",
+      "geometry": {
+        "type": "Polygon",
+        "coordinates": [
+          [
+            [
+              89.64999999999998,
+              25.000000000000007
+            ],
+            [
+              89.69999999999999,
+              25.000000000000007
+            ],
+            [
+              89.69999999999999,
+              25.050000000000004
+            ],
+            [
+              89.64999999999998,
+              25.050000000000004
+            ],
+            [
+              89.64999999999998,
+              25.000000000000007
+            ]
+          ]
+        ]
+      },
+      "properties": {
+        "feature_role": "cems_glofas_v4_0_major_basin_cell",
+        "grid_center_latitude": 25.025,
+        "grid_center_longitude": 89.675,
+        "upstream_area_km2": 513209.0,
+        "ldd_code": 4,
+        "network_display_threshold_km2": 10000,
+        "model_version": "CEMS GloFAS v4.0 auxiliary grid",
+        "interpretation": "Large-basin river-grid context only; not a forecast, gauge observation, cell identity validation, or warning."
+      }
+    },
+    {
+      "type": "Feature",
+      "geometry": {
+        "type": "Polygon",
+        "coordinates": [
+          [
+            [
+              89.69999999999999,
+              25.000000000000007
+            ],
+            [
+              89.75,
+              25.000000000000007
+            ],
+            [
+              89.75,
+              25.050000000000004
+            ],
+            [
+              89.69999999999999,
+              25.050000000000004
+            ],
+            [
+              89.69999999999999,
+              25.000000000000007
+            ]
+          ]
+        ]
+      },
+      "properties": {
+        "feature_role": "cems_glofas_v4_0_major_basin_cell",
+        "grid_center_latitude": 25.025,
+        "grid_center_longitude": 89.725,
+        "upstream_area_km2": 513153.1,
+        "ldd_code": 4,
+        "network_display_threshold_km2": 10000,
+        "model_version": "CEMS GloFAS v4.0 auxiliary grid",
+        "interpretation": "Large-basin river-grid context only; not a forecast, gauge observation, cell identity validation, or warning."
+      }
+    },
+    {
+      "type": "Feature",
+      "geometry": {
+        "type": "Polygon",
+        "coordinates": [
+          [
+            [
+              89.59999999999997,
+              24.949999999999996
+            ],
+            [
+              89.64999999999998,
+              24.949999999999996
+            ],
+            [
+              89.64999999999998,
+              24.999999999999993
+            ],
+            [
+              89.59999999999997,
+              24.999999999999993
+            ],
+            [
+              89.59999999999997,
+              24.949999999999996
+            ]
+          ]
+        ]
+      },
+      "properties": {
+        "feature_role": "cems_glofas_v4_0_major_basin_cell",
+        "grid_center_latitude": 24.975,
+        "grid_center_longitude": 89.625,
+        "upstream_area_km2": 513292.9,
+        "ldd_code": 1,
+        "network_display_threshold_km2": 10000,
+        "model_version": "CEMS GloFAS v4.0 auxiliary grid",
+        "interpretation": "Large-basin river-grid context only; not a forecast, gauge observation, cell identity validation, or warning."
+      }
+    },
+    {
+      "type": "Feature",
+      "geometry": {
+        "type": "Polygon",
+        "coordinates": [
+          [
+            [
+              89.54999999999995,
+              24.9
+            ],
+            [
+              89.59999999999997,
+              24.9
+            ],
+            [
+              89.59999999999997,
+              24.949999999999996
+            ],
+            [
+              89.54999999999995,
+              24.949999999999996
+            ],
+            [
+              89.54999999999995,
+              24.9
+            ]
+          ]
+        ]
+      },
+      "properties": {
+        "feature_role": "cems_glofas_v4_0_major_basin_cell",
+        "grid_center_latitude": 24.925,
+        "grid_center_longitude": 89.575,
+        "upstream_area_km2": 513432.6,
+        "ldd_code": 2,
+        "network_display_threshold_km2": 10000,
+        "model_version": "CEMS GloFAS v4.0 auxiliary grid",
+        "interpretation": "Large-basin river-grid context only; not a forecast, gauge observation, cell identity validation, or warning."
+      }
+    },
+    {
+      "type": "Feature",
+      "geometry": {
+        "type": "Polygon",
+        "coordinates": [
+          [
+            [
+              89.54999999999995,
+              24.85
+            ],
+            [
+              89.59999999999997,
+              24.85
+            ],
+            [
+              89.59999999999997,
+              24.9
+            ],
+            [
+              89.54999999999995,
+              24.9
+            ],
+            [
+              89.54999999999995,
+              24.85
+            ]
+          ]
+        ]
+      },
+      "properties": {
+        "feature_role": "cems_glofas_v4_0_major_basin_cell",
+        "grid_center_latitude": 24.875,
+        "grid_center_longitude": 89.575,
+        "upstream_area_km2": 517243.7,
+        "ldd_code": 3,
+        "network_display_threshold_km2": 10000,
+        "model_version": "CEMS GloFAS v4.0 auxiliary grid",
+        "interpretation": "Large-basin river-grid context only; not a forecast, gauge observation, cell identity validation, or warning."
+      }
+    },
+    {
+      "type": "Feature",
+      "geometry": {
+        "type": "Polygon",
+        "coordinates": [
+          [
+            [
+              89.59999999999997,
+              24.800000000000004
+            ],
+            [
+              89.64999999999998,
+              24.800000000000004
+            ],
+            [
+              89.64999999999998,
+              24.85
+            ],
+            [
+              89.59999999999997,
+              24.85
+            ],
+            [
+              89.59999999999997,
+              24.800000000000004
+            ]
+          ]
+        ]
+      },
+      "properties": {
+        "feature_role": "cems_glofas_v4_0_major_basin_cell",
+        "grid_center_latitude": 24.825,
+        "grid_center_longitude": 89.625,
+        "upstream_area_km2": 517327.7,
+        "ldd_code": 2,
+        "network_display_threshold_km2": 10000,
+        "model_version": "CEMS GloFAS v4.0 auxiliary grid",
+        "interpretation": "Large-basin river-grid context only; not a forecast, gauge observation, cell identity validation, or warning."
+      }
+    },
+    {
+      "type": "Feature",
+      "geometry": {
+        "type": "Polygon",
+        "coordinates": [
+          [
+            [
+              89.59999999999997,
+              24.750000000000007
+            ],
+            [
+              89.64999999999998,
+              24.750000000000007
+            ],
+            [
+              89.64999999999998,
+              24.800000000000004
+            ],
+            [
+              89.59999999999997,
+              24.800000000000004
+            ],
+            [
+              89.59999999999997,
+              24.750000000000007
+            ]
+          ]
+        ]
+      },
+      "properties": {
+        "feature_role": "cems_glofas_v4_0_major_basin_cell",
+        "grid_center_latitude": 24.775,
+        "grid_center_longitude": 89.625,
+        "upstream_area_km2": 517411.7,
+        "ldd_code": 3,
+        "network_display_threshold_km2": 10000,
+        "model_version": "CEMS GloFAS v4.0 auxiliary grid",
+        "interpretation": "Large-basin river-grid context only; not a forecast, gauge observation, cell identity validation, or warning."
+      }
+    },
+    {
+      "type": "Feature",
+      "geometry": {
+        "type": "Polygon",
+        "coordinates": [
+          [
+            [
+              89.64999999999998,
+              24.699999999999996
+            ],
+            [
+              89.69999999999999,
+              24.699999999999996
+            ],
+            [
+              89.69999999999999,
+              24.749999999999993
+            ],
+            [
+              89.64999999999998,
+              24.749999999999993
+            ],
+            [
+              89.64999999999998,
+              24.699999999999996
+            ]
+          ]
+        ]
+      },
+      "properties": {
+        "feature_role": "cems_glofas_v4_0_major_basin_cell",
+        "grid_center_latitude": 24.725,
+        "grid_center_longitude": 89.675,
+        "upstream_area_km2": 517775.8,
+        "ldd_code": 2,
+        "network_display_threshold_km2": 10000,
+        "model_version": "CEMS GloFAS v4.0 auxiliary grid",
+        "interpretation": "Large-basin river-grid context only; not a forecast, gauge observation, cell identity validation, or warning."
+      }
+    },
+    {
+      "type": "Feature",
+      "geometry": {
+        "type": "Polygon",
+        "coordinates": [
+          [
+            [
+              89.64999999999998,
+              24.65
+            ],
+            [
+              89.69999999999999,
+              24.65
+            ],
+            [
+              89.69999999999999,
+              24.699999999999996
+            ],
+            [
+              89.64999999999998,
+              24.699999999999996
+            ],
+            [
+              89.64999999999998,
+              24.65
+            ]
+          ]
+        ]
+      },
+      "properties": {
+        "feature_role": "cems_glofas_v4_0_major_basin_cell",
+        "grid_center_latitude": 24.675,
+        "grid_center_longitude": 89.675,
+        "upstream_area_km2": 517803.8,
+        "ldd_code": 2,
+        "network_display_threshold_km2": 10000,
+        "model_version": "CEMS GloFAS v4.0 auxiliary grid",
+        "interpretation": "Large-basin river-grid context only; not a forecast, gauge observation, cell identity validation, or warning."
+      }
+    },
+    {
+      "type": "Feature",
+      "geometry": {
+        "type": "Polygon",
+        "coordinates": [
+          [
+            [
+              89.64999999999998,
+              24.6
+            ],
+            [
+              89.69999999999999,
+              24.6
+            ],
+            [
+              89.69999999999999,
+              24.65
+            ],
+            [
+              89.64999999999998,
+              24.65
+            ],
+            [
+              89.64999999999998,
+              24.6
+            ]
+          ]
+        ]
+      },
+      "properties": {
+        "feature_role": "cems_glofas_v4_0_major_basin_cell",
+        "grid_center_latitude": 24.625,
+        "grid_center_longitude": 89.675,
+        "upstream_area_km2": 517859.9,
+        "ldd_code": 3,
+        "network_display_threshold_km2": 10000,
+        "model_version": "CEMS GloFAS v4.0 auxiliary grid",
+        "interpretation": "Large-basin river-grid context only; not a forecast, gauge observation, cell identity validation, or warning."
+      }
+    },
+    {
+      "type": "Feature",
+      "geometry": {
+        "type": "Polygon",
+        "coordinates": [
+          [
+            [
+              89.64999999999998,
+              24.550000000000004
+            ],
+            [
+              89.69999999999999,
+              24.550000000000004
+            ],
+            [
+              89.69999999999999,
+              24.6
+            ],
+            [
+              89.64999999999998,
+              24.6
+            ],
+            [
+              89.64999999999998,
+              24.550000000000004
+            ]
+          ]
+        ]
+      },
+      "properties": {
+        "feature_role": "cems_glofas_v4_0_major_basin_cell",
+        "grid_center_latitude": 24.575,
+        "grid_center_longitude": 89.675,
+        "upstream_area_km2": 517944.0,
+        "ldd_code": 3,
+        "network_display_threshold_km2": 10000,
+        "model_version": "CEMS GloFAS v4.0 auxiliary grid",
+        "interpretation": "Large-basin river-grid context only; not a forecast, gauge observation, cell identity validation, or warning."
+      }
+    },
+    {
+      "type": "Feature",
+      "geometry": {
+        "type": "Polygon",
+        "coordinates": [
+          [
+            [
+              89.69999999999999,
+              24.550000000000004
+            ],
+            [
+              89.75,
+              24.550000000000004
+            ],
+            [
+              89.75,
+              24.6
+            ],
+            [
+              89.69999999999999,
+              24.6
+            ],
+            [
+              89.69999999999999,
+              24.550000000000004
+            ]
+          ]
+        ]
+      },
+      "properties": {
+        "feature_role": "cems_glofas_v4_0_major_basin_cell",
+        "grid_center_latitude": 24.575,
+        "grid_center_longitude": 89.725,
+        "upstream_area_km2": 517887.9,
+        "ldd_code": 4,
+        "network_display_threshold_km2": 10000,
+        "model_version": "CEMS GloFAS v4.0 auxiliary grid",
+        "interpretation": "Large-basin river-grid context only; not a forecast, gauge observation, cell identity validation, or warning."
+      }
+    }
+  ]
+}
