@@ -13,6 +13,7 @@ from . import settings
 PROPERTIES = {
     "soc": {"label": "Soil organic carbon", "units": "g/kg", "raw_units": "dg/kg", "scale_factor": 10},
     "clay": {"label": "Clay fraction", "units": "%", "raw_units": "g/100g x 10", "scale_factor": 10},
+    "sand": {"label": "Sand fraction", "units": "%", "raw_units": "g/100g x 10", "scale_factor": 10},
 }
 DEPTH = "0-5cm"
 QUANTILE = "Q0.5"

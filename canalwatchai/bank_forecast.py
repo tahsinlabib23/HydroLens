@@ -196,28 +196,37 @@ def _monsoon_covariate(region: dict[str, Any]) -> dict[str, Any]:
     chirps_mean_mm_day: float | None = None
     chirps_total_mm: float | None = None
     chirps_days = 0
+    chirps_latest_date_utc: str | None = None
+    chirps_age_days: int | None = None
+    chirps_is_stale = True
     rain_7d_mm: float | None = None
     rain_7d_forecast_mm: float | None = None
     soil_api_mm: float | None = None
     rain_boost = 0.0
 
-    # Try cached/local CHIRPS v3 first
+    # Check CHIRPS v3 cache freshness (> 14 days old is treated as historical reference only)
     try:
         csum = chirps_rainfall.summarize_region(region["id"], region)
         if csum.get("status") == "available" and csum.get("center_mean_mm_day") is not None:
-            rainfall_source = "CHIRPS v3.0 (0.05° / ~5.6 km)"
+            chirps_latest_date_utc = csum.get("latest_date_utc")
+            if chirps_latest_date_utc:
+                latest_dt = datetime.fromisoformat(str(chirps_latest_date_utc)[:10]).date()
+                chirps_age_days = max(0, (datetime.now(timezone.utc).date() - latest_dt).days)
+                chirps_is_stale = chirps_age_days > 14
             chirps_mean_mm_day = round(float(csum["center_mean_mm_day"]), 2)
             chirps_days = int(csum.get("available_days") or 0)
             days_list = csum.get("days") or []
             vals = [float(d["center_cell_mm_day"]) for d in days_list if d.get("center_cell_mm_day") is not None]
             if vals:
                 chirps_total_mm = round(sum(vals), 1)
-                rain_7d_mm = round(sum(vals[-7:]), 1)
-                peak_day = max(vals)
-                rain_boost = min(
-                    0.18,
-                    max(0.0, (chirps_mean_mm_day - 3.5) / 65.0) + max(0.0, (peak_day - 35.0) / 400.0),
-                )
+                if not chirps_is_stale:
+                    rainfall_source = "CHIRPS v3.0 (0.05° / ~5.6 km)"
+                    rain_7d_mm = round(sum(vals[-7:]), 1)
+                    peak_day = max(vals)
+                    rain_boost = min(
+                        0.18,
+                        max(0.0, (chirps_mean_mm_day - 3.5) / 65.0) + max(0.0, (peak_day - 35.0) / 400.0),
+                    )
     except Exception:
         pass
 
@@ -287,11 +296,12 @@ def _monsoon_covariate(region: dict[str, Any]) -> dict[str, Any]:
         except Exception:
             pass
 
-    # SoilGrids 250 m clay cohesion erodibility
+    # SoilGrids 250 m clay/sand texture sensitivity (uncalibrated)
     soil_status = "unavailable"
     sand_median: float | None = None
     clay_median: float | None = None
     sand_clay_ratio: float | None = None
+    soil_ratio_basis = "unavailable"
     erodibility_class = "moderate"
     soil_erodibility_factor = 1.0
     try:
@@ -305,8 +315,10 @@ def _monsoon_covariate(region: dict[str, Any]) -> dict[str, Any]:
             if sand_l.get("spatial_median") is not None:
                 sand_median = round(float(sand_l["spatial_median"]), 1)
                 ratio_basis = sand_median
+                soil_ratio_basis = "sand_to_clay_uncalibrated"
             else:
                 ratio_basis = max(0.0, 100.0 - clay_median)
+                soil_ratio_basis = "non_clay_texture_proxy_uncalibrated"
             if clay_median > 1.0:
                 sand_clay_ratio = round(ratio_basis / clay_median, 2)
                 if clay_median < 25.0 or sand_clay_ratio >= 2.5:
@@ -328,6 +340,9 @@ def _monsoon_covariate(region: dict[str, Any]) -> dict[str, Any]:
         "season_factor": season_factor,
         "rainfall_source": rainfall_source,
         "chirps_days_used": chirps_days,
+        "chirps_latest_date_utc": chirps_latest_date_utc,
+        "chirps_age_days": chirps_age_days,
+        "chirps_is_stale": chirps_is_stale,
         "chirps_mean_mm_day": chirps_mean_mm_day,
         "chirps_total_mm": chirps_total_mm,
         "imerg_7d_rainfall_mm": rain_7d_mm,
@@ -343,12 +358,14 @@ def _monsoon_covariate(region: dict[str, Any]) -> dict[str, Any]:
         "soil_sand_median": sand_median,
         "soil_clay_median": clay_median,
         "soil_sand_clay_ratio": sand_clay_ratio,
+        "soil_ratio_basis": soil_ratio_basis,
         "soil_erodibility_class": erodibility_class,
         "soil_erodibility_factor": soil_erodibility_factor,
         "combined_90d_multiplier": combined_multiplier,
         "note": (
-            "Physics-informed multi-driver sensitivity combining monsoon phase, CHIRPS v3 + 7d forecast rain, "
-            "antecedent soil moisture (API), 14-day GloFAS post-peak drawdown (dQ/dt), and 250 m SoilGrids cohesion."
+            "Experimental uncalibrated heuristic sensitivity adjustment combining monsoon phase, "
+            "live 7d forecast rain + API soil moisture (or fresh CHIRPS <=14d old), 14-day GloFAS post-peak "
+            "drawdown (dQ/dt), and 250 m SoilGrids texture."
         ),
     }
 

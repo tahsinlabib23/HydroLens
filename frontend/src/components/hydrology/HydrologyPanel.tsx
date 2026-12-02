@@ -257,26 +257,30 @@ export function HydrologyPanel({
             <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 text-xs">
               <div className="p-3 rounded-xl bg-sky-50/70 border border-sky-200/80">
                 <div className="text-[10px] font-bold uppercase text-sky-800 inline-flex items-center gap-1">
-                  Recent Rainfall (5 km)
-                  <InfoTip text="CHIRPS v3.0 5.6 km gauge-calibrated rainfall over this monitoring area." />
+                  Live Rainfall &amp; Soil API
+                  <InfoTip text="Uses live 7-day forecast rain + soil moisture API. Cached CHIRPS >14 days old is shown as historical context only." />
                 </div>
                 <div className="font-extrabold text-slate-900 mt-0.5">
-                  {(forecast as any).monsoon_covariate.chirps_mean_mm_day != null
+                  {!(forecast as any).monsoon_covariate.chirps_is_stale && (forecast as any).monsoon_covariate.chirps_mean_mm_day != null
                     ? `${(forecast as any).monsoon_covariate.chirps_mean_mm_day} mm/d`
-                    : (forecast as any).monsoon_covariate.imerg_7d_rainfall_mm != null
-                      ? `${(forecast as any).monsoon_covariate.imerg_7d_rainfall_mm} mm (7d)`
-                      : 'Cached N/A'}
+                    : (forecast as any).monsoon_covariate.rain_7d_forecast_mm != null
+                      ? `${(forecast as any).monsoon_covariate.rain_7d_forecast_mm} mm (7d fcst)`
+                      : (forecast as any).monsoon_covariate.imerg_7d_rainfall_mm != null
+                        ? `${(forecast as any).monsoon_covariate.imerg_7d_rainfall_mm} mm (7d)`
+                        : 'Cached N/A'}
                 </div>
                 <div className="text-[10px] text-slate-500">
-                  {(forecast as any).monsoon_covariate.chirps_total_mm != null
-                    ? `${(forecast as any).monsoon_covariate.chirps_total_mm} mm (${(forecast as any).monsoon_covariate.chirps_days_used}d)`
-                    : (forecast as any).monsoon_covariate.rainfall_source || 'Rainfall driver'}
+                  {(forecast as any).monsoon_covariate.chirps_is_stale && (forecast as any).monsoon_covariate.chirps_latest_date_utc
+                    ? `API ${(forecast as any).monsoon_covariate.soil_saturation_api_mm ?? 0} mm · CHIRPS: ${(forecast as any).monsoon_covariate.chirps_latest_date_utc} (historical)`
+                    : (forecast as any).monsoon_covariate.chirps_total_mm != null
+                      ? `${(forecast as any).monsoon_covariate.chirps_total_mm} mm (${(forecast as any).monsoon_covariate.chirps_days_used}d)`
+                      : (forecast as any).monsoon_covariate.rainfall_source || 'Rainfall driver'}
                 </div>
               </div>
               <div className="p-3 rounded-xl bg-amber-50/70 border border-amber-200/80">
                 <div className="text-[10px] font-bold uppercase text-amber-800 inline-flex items-center gap-1">
                   Bank Soil Weakness
-                  <InfoTip text="ISRIC SoilGrids (250 m): lower clay fraction means looser, sandier soil that erodes faster." />
+                  <InfoTip text="ISRIC SoilGrids (250 m): sand/clay texture factor (uncalibrated heuristic)." />
                 </div>
                 <div className="font-extrabold text-slate-900 mt-0.5">
                   {(forecast as any).monsoon_covariate.soil_erodibility_factor != null
@@ -284,9 +288,11 @@ export function HydrologyPanel({
                     : '1.0×'}
                 </div>
                 <div className="text-[10px] text-slate-500">
-                  {(forecast as any).monsoon_covariate.soil_sand_clay_ratio != null
-                    ? `Ratio ${(forecast as any).monsoon_covariate.soil_sand_clay_ratio} (${String((forecast as any).monsoon_covariate.soil_erodibility_class || '').replaceAll('_', ' ')})`
-                    : '250 m bank texture'}
+                  {(forecast as any).monsoon_covariate.soil_sand_median != null
+                    ? `Sand ${(forecast as any).monsoon_covariate.soil_sand_median}% / Clay ${(forecast as any).monsoon_covariate.soil_clay_median}% (ratio ${(forecast as any).monsoon_covariate.soil_sand_clay_ratio}, uncalibrated)`
+                    : (forecast as any).monsoon_covariate.soil_sand_clay_ratio != null
+                      ? `Non-Clay Texture Proxy (Uncalibrated) · ${(forecast as any).monsoon_covariate.soil_sand_clay_ratio}`
+                      : '250 m bank texture'}
                 </div>
               </div>
               <div className="p-3 rounded-xl bg-cyan-50/70 border border-cyan-200/80">
