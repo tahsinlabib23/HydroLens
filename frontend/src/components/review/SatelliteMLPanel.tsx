@@ -144,16 +144,15 @@ export function SatelliteMLPanel({
     try {
       const queued = await api.runAnalysisJob({
         region_id: region.id,
-        collection,
-        before_scene_id: beforeId,
-        after_scene_id: afterId,
+        before: { collection, id: beforeId },
+        after: { collection, id: afterId },
       });
       for (let i = 0; i < 180; i++) {
         await new Promise((r) => setTimeout(r, 2000));
         const st = await api.getJobStatus(queued.job_id);
         setJobMessage(`${st.state} · ${st.progress ?? 0}% · ${st.message || 'Processing'}`);
         if (st.state === 'complete') {
-          const newId = st.result_json?.analysis_id || st.result_json?.id;
+          const newId = st.result_json?.analysis_id || st.result_json?.id || queued.analysis_id;
           if (newId) onAnalysisCreated(newId);
           setJobMessage('Paired-scene screening complete!');
           return;

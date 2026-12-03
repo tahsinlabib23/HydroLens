@@ -307,7 +307,7 @@ export function CommunityPanel({
       const res = await api.previewSms({
         region_id: region.id,
         language: smsLang,
-        template: smsTemplate,
+        template_id: smsTemplate,
         zone_code: smsZone.trim() || undefined,
       });
       setSmsPreview(res);

@@ -1,0 +1,209 @@
+{
+  "as_of": "2026-12-03",
+  "flood_skill": {
+    "sariakandi": {
+      "24": {
+        "status": "unavailable",
+        "paired": 0,
+        "misses": null,
+        "false_alarms": null
+      },
+      "48": {
+        "status": "unavailable",
+        "paired": 0,
+        "misses": null,
+        "false_alarms": null
+      },
+      "72": {
+        "status": "unavailable",
+        "paired": 0,
+        "misses": null,
+        "false_alarms": null
+      }
+    },
+    "kazipur": {
+      "24": {
+        "status": "unavailable",
+        "paired": 0,
+        "misses": null,
+        "false_alarms": null
+      },
+      "48": {
+        "status": "unavailable",
+        "paired": 0,
+        "misses": null,
+        "false_alarms": null
+      },
+      "72": {
+        "status": "unavailable",
+        "paired": 0,
+        "misses": null,
+        "false_alarms": null
+      }
+    }
+  },
+  "flood_replay": {
+    "sariakandi": {
+      "published_ffwc_peak_date": "2020-07-17",
+      "peak_m_pwd": 17.98,
+      "danger_level_m_pwd": 16.7,
+      "days_above_in_monsoon": 55,
+      "shared_valid_km2": 163.04,
+      "shared_coverage_fraction": 1.0,
+      "mask_bounds_wgs84": [
+        89.53,
+        24.81,
+        89.67,
+        24.91
+      ],
+      "sar": {
+        "2020-05-26": {
+          "scene": "S1A_IW_GRDH_1SDV_20200526T120448_20200526T120513_032736_03CAC0_rtc",
+          "total_detected_water_km2": 39.78,
+          "new_water_relative_to_may_km2": 0.0
+        },
+        "2020-07-13": {
+          "scene": "S1A_IW_GRDH_1SDV_20200713T120451_20200713T120516_033436_03DFD8_rtc",
+          "total_detected_water_km2": 81.52,
+          "new_water_relative_to_may_km2": 42.71
+        },
+        "2020-07-25": {
+          "scene": "S1A_IW_GRDH_1SDV_20200725T120452_20200725T120517_033611_03E538_rtc",
+          "total_detected_water_km2": 95.32,
+          "new_water_relative_to_may_km2": 55.68
+        }
+      }
+    },
+    "kazipur": {
+      "published_ffwc_peak_date": "2020-07-17",
+      "peak_m_pwd": 16.47,
+      "danger_level_m_pwd": 15.24,
+      "days_above_in_monsoon": 41,
+      "shared_valid_km2": 163.52,
+      "shared_coverage_fraction": 1.0,
+      "mask_bounds_wgs84": [
+        89.63,
+        24.6,
+        89.77,
+        24.7
+      ],
+      "sar": {
+        "2020-05-26": {
+          "scene": "S1A_IW_GRDH_1SDV_20200526T120448_20200526T120513_032736_03CAC0_rtc",
+          "total_detected_water_km2": 53.4,
+          "new_water_relative_to_may_km2": 0.0
+        },
+        "2020-07-13": {
+          "scene": "S1A_IW_GRDH_1SDV_20200713T120451_20200713T120516_033436_03DFD8_rtc",
+          "total_detected_water_km2": 87.03,
+          "new_water_relative_to_may_km2": 37.96
+        },
+        "2020-07-25": {
+          "scene": "S1A_IW_GRDH_1SDV_20200725T120452_20200725T120517_033611_03E538_rtc",
+          "total_detected_water_km2": 105.45,
+          "new_water_relative_to_may_km2": 52.2
+        }
+      }
+    }
+  },
+  "erosion": {
+    "sariakandi": {
+      "eligible": 25,
+      "scores": {
+        "cases": 7,
+        "scored": 7,
+        "scored_reach_blocks": 4,
+        "scored_target_years": 3,
+        "no_change_mae_m": 108.79,
+        "recent_trend_mae_m": 89.44,
+        "half_trend_mae_m": 97.72
+      },
+      "source_sha256": "e4a139f8e48e034723e2175af651b39c40822867920ba1ff6e72ae25daa8bed9"
+    },
+    "kazipur": {
+      "eligible": 36,
+      "scores": {
+        "cases": 13,
+        "scored": 13,
+        "scored_reach_blocks": 3,
+        "scored_target_years": 2,
+        "no_change_mae_m": 32.92,
+        "recent_trend_mae_m": 52.98,
+        "half_trend_mae_m": 42.15
+      },
+      "source_sha256": "c5e45ca2cadec86cb4e9064a5951cfa0e35537a85c7437d14b9108fc8187361d"
+    }
+  },
+  "coverage": "Sariakandi and Kazipur research pilots; no forecast expansion supported by this release.",
+  "sources": {
+    "ffwc_2020": "https://api.ffwc.gov.bd/assets/annual-reports/annual20.pdf#page=40",
+    "icimod_reference": "https://rds.icimod.org/metadata/957ad7d2-22a5-4ca2-ae18-c2d949ab1c5f"
+  },
+  "icimod_comparison": {
+    "source": "https://rds.icimod.org/metadata/957ad7d2-22a5-4ca2-ae18-c2d949ab1c5f",
+    "attribution": "ICIMOD (2020), Flood Extent in Nepal, India and Bangladesh for July 2020, CC BY 4.0.",
+    "source_sha256": {
+      "icimod_july_2020_bangladesh.tif": "954fb52fa1e3fcbf85fa0374266595c6f4192559148a58074366da2e4c95ddc9"
+    },
+    "flood_code": 2,
+    "class_note": "Provisional: the archive provides only numeric values. Code 2 was mostly newly wet in July at both pilots, while code 3 was mostly wet in May and code 1 was mostly dry in both periods. The HydroLens masks helped infer this interpretation.",
+    "radar_baseline_date": "2020-05-26",
+    "radar_flood_dates": [
+      "2020-07-13",
+      "2020-07-25"
+    ],
+    "limits": "Footprint overlap only. ICIMOD's July map and individual radar passes can cover different dates. Both use Sentinel-1. Unmapped ground is not confirmed dry, and differences are not forecast errors.",
+    "pilots": {
+      "sariakandi": {
+        "comparison_grid_km2": 156.872,
+        "icimod_mapped_flood_km2": 34.55,
+        "icimod_has_raster_validity_mask": true,
+        "comparisons": {
+          "2020-07-13": {
+            "both_maps_km2": 24.707,
+            "icimod_only_km2": 9.843,
+            "hydrolens_only_km2": 16.442,
+            "mapped_footprint_iou": 0.4845
+          },
+          "2020-07-25": {
+            "both_maps_km2": 29.095,
+            "icimod_only_km2": 5.455,
+            "hydrolens_only_km2": 24.296,
+            "mapped_footprint_iou": 0.4944
+          },
+          "two_pass_union": {
+            "both_maps_km2": 29.445,
+            "icimod_only_km2": 5.105,
+            "hydrolens_only_km2": 25.395,
+            "mapped_footprint_iou": 0.4912
+          }
+        }
+      },
+      "kazipur": {
+        "comparison_grid_km2": 157.154,
+        "icimod_mapped_flood_km2": 35.317,
+        "icimod_has_raster_validity_mask": true,
+        "comparisons": {
+          "2020-07-13": {
+            "both_maps_km2": 22.688,
+            "icimod_only_km2": 12.629,
+            "hydrolens_only_km2": 13.475,
+            "mapped_footprint_iou": 0.465
+          },
+          "2020-07-25": {
+            "both_maps_km2": 29.466,
+            "icimod_only_km2": 5.851,
+            "hydrolens_only_km2": 20.281,
+            "mapped_footprint_iou": 0.53
+          },
+          "two_pass_union": {
+            "both_maps_km2": 29.827,
+            "icimod_only_km2": 5.489,
+            "hydrolens_only_km2": 21.33,
+            "mapped_footprint_iou": 0.5265
+          }
+        }
+      }
+    }
+  }
+}

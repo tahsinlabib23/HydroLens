@@ -14,6 +14,7 @@ httpx>=0.27,<1
 python-dotenv>=1.0,<2
 python-multipart>=0.0.20,<1
 reportlab>=4.2,<6
+pillow>=10,<13
 twilio>=9.0,<10
 celery[redis]>=5.4,<6
 earthaccess>=0.16,<1

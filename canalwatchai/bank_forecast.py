@@ -265,7 +265,7 @@ def _monsoon_covariate(region: dict[str, Any]) -> dict[str, Any]:
 
     if rainfall_source == "none":
         try:
-            summary = imerg_rainfall.region_rainfall_summary(region)
+            summary = imerg_rainfall.summarize_region(region["id"], region)
             recent = summary.get("recent_seven_day") or {}
             val = recent.get("center_cell_total_mm")
             if val is not None and math.isfinite(float(val)):
@@ -277,7 +277,9 @@ def _monsoon_covariate(region: dict[str, Any]) -> dict[str, Any]:
 
     if glofas_status == "unavailable":
         try:
-            gdata = flood_discharge.discharge_for_region(region["id"], allow_unverified=True)
+            # Only use GloFAS discharge when the licence and cell-validation gates pass;
+            # review-only previews must never enter forecast covariates.
+            gdata = flood_discharge.discharge_for_region(region["id"])
             series = gdata.get("series") or []
             q_vals = [float(r["river_discharge"]) for r in series if r.get("river_discharge") is not None]
             if len(q_vals) >= 6:

@@ -1,0 +1,36 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>HydroLens · Jamuna forecast evidence</title>
+<style>
+body{font:16px/1.55 system-ui,sans-serif;color:#15322c;background:#f5faf8;margin:0}
+main{max-width:76rem;margin:auto;padding:1.2rem} h1,h2,h3{line-height:1.2} a{color:#075842}
+section{background:white;border:1px solid #bfd4cd;padding:1rem;margin:1rem 0;border-radius:.7rem}
+.maps{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,15rem),1fr));gap:1rem}
+figure{margin:0} img{display:block;width:100%;height:auto} figcaption{font-size:.9rem}
+table{border-collapse:collapse;width:100%} td,th{text-align:left;padding:.45rem;border-bottom:1px solid #bfd4cd}
+.scroll{overflow:auto}
+</style></head><body><main>
+<a href="/">HydroLens dashboard</a> · <a href="/forecast-skill/data.json">Download results data</a>
+<h1>Jamuna forecast evidence</h1><p>Sariakandi and Kazipur · Evidence release 2026-12-03</p>
+<section><h2>Flood forecast accuracy</h2>
+<p><strong>Missed floods and false alarms are unavailable for both pilots.</strong> No archived HydroLens forecasts matched to timed gauge observations were available for scoring at 24, 48 or 72 hours.</p>
+<p>Coverage decision: keep HydroLens flood forecasts experimental and limit evaluation to the two Jamuna pilots.
+For official warnings, see <a href="https://ffwc.gov.bd/">Bangladesh FFWC</a>.</p></section>
+<section><h2>July 2020 flood replay</h2>
+<p>Same-orbit Sentinel-1 water masks before the monsoon peak and on two dates during the event.
+Each map covers the same valid pixels within its pilot. North is up.</p>
+<p>Dark blue: water also detected in May. Cyan: newly wet relative to May. Brown: wet in May only.
+Beige: no water detected on either date. Gray: unobserved.</p>
+<h3>Sariakandi</h3><p>FFWC reported a July 17 peak of 17.98 m PWD against a danger level of 16.70 m PWD. Radar comparison area is 163.04 km².</p><div class="maps"><figure><img src="/forecast-skill/maps/sariakandi-0.png" loading="lazy" alt="2020-05-26 · 39.78 km² detected water"><figcaption>2020-05-26 · 39.78 km² detected water</figcaption></figure><figure><img src="/forecast-skill/maps/sariakandi-1.png" loading="lazy" alt="2020-07-13 · 81.52 km² detected water · 42.71 km² newly wet relative to May"><figcaption>2020-07-13 · 81.52 km² detected water · 42.71 km² newly wet relative to May</figcaption></figure><figure><img src="/forecast-skill/maps/sariakandi-2.png" loading="lazy" alt="2020-07-25 · 95.32 km² detected water · 55.68 km² newly wet relative to May"><figcaption>2020-07-25 · 95.32 km² detected water · 55.68 km² newly wet relative to May</figcaption></figure></div><h3>Kazipur</h3><p>FFWC reported a July 17 peak of 16.47 m PWD against a danger level of 15.24 m PWD. Radar comparison area is 163.52 km².</p><div class="maps"><figure><img src="/forecast-skill/maps/kazipur-0.png" loading="lazy" alt="2020-05-26 · 53.40 km² detected water"><figcaption>2020-05-26 · 53.40 km² detected water</figcaption></figure><figure><img src="/forecast-skill/maps/kazipur-1.png" loading="lazy" alt="2020-07-13 · 87.03 km² detected water · 37.96 km² newly wet relative to May"><figcaption>2020-07-13 · 87.03 km² detected water · 37.96 km² newly wet relative to May</figcaption></figure><figure><img src="/forecast-skill/maps/kazipur-2.png" loading="lazy" alt="2020-07-25 · 105.45 km² detected water · 52.20 km² newly wet relative to May"><figcaption>2020-07-25 · 105.45 km² detected water · 52.20 km² newly wet relative to May</figcaption></figure></div>
+<p>Detected changes can include seasonal water or radar classification errors. The maps reconstruct observed conditions and cannot establish forecast accuracy.
+Sources: <a href="https://api.ffwc.gov.bd/assets/annual-reports/annual20.pdf#page=40">BWDB/FFWC Annual Flood Report 2020</a>,
+<a href="https://rds.icimod.org/metadata/957ad7d2-22a5-4ca2-ae18-c2d949ab1c5f">ICIMOD regional flood extent reference</a>,
+<a href="https://planetarycomputer.microsoft.com/dataset/group/sentinel-1">Copernicus Sentinel-1 via Microsoft Planetary Computer</a>.
+Radar masks and maps processed by HydroLens.</p></section>
+<section><h2>ICIMOD flood footprint comparison</h2><p>The combined July 13 and 25 HydroLens footprints are compared with the July ICIMOD map within the Bangladesh clip. Teal marks shared areas, blue marks ICIMOD only, orange marks HydroLens only, and gray marks areas outside the comparison.</p><div class="maps"><figure><img src="/forecast-skill/maps/sariakandi-icimod.png" loading="lazy" alt="Sariakandi · 29.4 km² in both maps, 5.1 km² in ICIMOD only, 25.4 km² in HydroLens only"><figcaption>Sariakandi · 29.4 km² in both maps, 5.1 km² in ICIMOD only, 25.4 km² in HydroLens only</figcaption></figure><figure><img src="/forecast-skill/maps/kazipur-icimod.png" loading="lazy" alt="Kazipur · 29.8 km² in both maps, 5.5 km² in ICIMOD only, 21.3 km² in HydroLens only"><figcaption>Kazipur · 29.8 km² in both maps, 5.5 km² in ICIMOD only, 21.3 km² in HydroLens only</figcaption></figure></div><p>Provisional: the archive provides only numeric values. Code 2 was mostly newly wet in July at both pilots, while code 3 was mostly wet in May and code 1 was mostly dry in both periods. The HydroLens masks helped infer this interpretation.</p><p>The two maps may cover different days and both use Sentinel-1. This comparison measures map overlap. It does not measure forecast misses or false alarms.</p><p>Source: <a href="https://rds.icimod.org/metadata/957ad7d2-22a5-4ca2-ae18-c2d949ab1c5f">ICIMOD July 2020 flood extent</a> (CC BY 4.0). Clipped using geoBoundaries gbOpen (BBS/OCHA ROAP, CC BY 3.0 IGO) and combined with HydroLens masks.</p></section>
+<section><h2>Erosion forecast error</h2><p>Average distance from the visually checked outer water edge.
+Lower is better. Sample sizes are small and represent observed water edges.</p>
+<div class="scroll"><table><thead><tr><th>Pilot</th><th>Scored / eligible</th><th>Bank stays put</th><th>Half trend</th><th>Full trend</th></tr></thead>
+<tbody><tr><th>Sariakandi</th><td>7 / 25</td><td>108.8 m</td><td>97.7 m</td><td>89.4 m</td></tr><tr><th>Kazipur</th><td>13 / 36</td><td>32.9 m</td><td>42.1 m</td><td>53.0 m</td></tr></tbody></table></div>
+<p>The forecast trial targeting December 15, 2026 remains pending in this evidence release.</p></section>
+</main></body></html>

@@ -76,8 +76,15 @@ export const api = {
     });
     return fetchJson<{ scenes: Array<Record<string, any>>; notice?: string }>(`/api/v1/scenes?${q}`);
   },
-  runAnalysisJob: (payload: Record<string, any>) =>
-    fetchJson<{ job_id: string; status_url: string }>('/api/v1/analyses/jobs', {
+  runAnalysisJob: (payload: {
+    region_id: string;
+    before: { collection: string; id: string };
+    after: { collection: string; id: string };
+    sar_before?: { collection: string; id: string };
+    sar_after?: { collection: string; id: string };
+    mndwi_water_threshold?: number;
+  }) =>
+    fetchJson<{ job_id: string; analysis_id: string; state: string; status_url: string }>('/api/v1/analyses', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(payload),
@@ -175,7 +182,7 @@ export const api = {
       headers: { 'Content-Type': 'application/json', 'X-API-Admin-Token': adminToken },
       body: JSON.stringify({ status }),
     }),
-  previewSms: (payload: { region_id: string; language: 'bn' | 'en'; template: string; zone_code?: string }) =>
+  previewSms: (payload: { region_id: string; language: 'bn' | 'en'; template_id: string; zone_code?: string }) =>
     fetchJson<SMSPreviewResponse>('/api/v1/telephony/sms/preview', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
