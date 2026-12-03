@@ -20,9 +20,10 @@ interface ForecastSuiteCardsProps {
 
 function tierBadge(tier?: string) {
   const t = String(tier || 'normal').toLowerCase();
-  if (t === 'severe' || t === 'critical') return 'bg-red-600 text-white';
-  if (t === 'warning' || t === 'high') return 'bg-amber-500 text-white';
-  if (t === 'watch' || t === 'moderate') return 'bg-sky-600 text-white';
+  if (t === 'severe' || t === 'critical' || t === 'extreme') return 'bg-red-600 text-white';
+  if (t === 'warning' || t === 'high' || t === 'major') return 'bg-amber-500 text-white';
+  if (t === 'watch' || t === 'moderate' || t === 'bankfull') return 'bg-sky-600 text-white';
+  if (t === 'unknown') return 'bg-slate-200 text-slate-700';
   return 'bg-emerald-100 text-emerald-800';
 }
 
@@ -32,6 +33,13 @@ function barColor(score: number) {
   if (score >= 28) return 'bg-sky-500';
   return 'bg-emerald-500';
 }
+
+const floodScoreLabels: Record<string, string> = {
+  normal: 'Low',
+  watch: 'Moderate',
+  warning: 'High',
+  severe: 'Very high',
+};
 
 export function ForecastSuiteCards({ region, activeModule }: ForecastSuiteCardsProps) {
   const [flood, setFlood] = useState<any>(null);
@@ -92,6 +100,11 @@ export function ForecastSuiteCards({ region, activeModule }: ForecastSuiteCardsP
               <p className="text-xs text-slate-500 mt-0.5">
                 Main-channel river flow + upstream catchment rain + soil saturation for <strong>{region?.label || 'this area'}</strong>.
               </p>
+              <p className="text-xs text-slate-700 mt-1">
+                Experimental flood estimate. See{' '}
+                <a href="/forecast-skill" className="font-bold underline">Jamuna forecast evidence</a>
+                {' '}or the <a href="https://ffwc.gov.bd/" className="font-bold underline">official FFWC warnings</a>.
+              </p>
             </div>
           </div>
 
@@ -103,7 +116,7 @@ export function ForecastSuiteCards({ region, activeModule }: ForecastSuiteCardsP
                 </span>
               )}
               <span className={`px-2.5 py-1 rounded-full text-[11px] font-extrabold uppercase ${tierBadge(flood.peak_risk_tier)}`}>
-                {flood.peak_risk_tier} · {Math.round(flood.peak_risk_score)}/100
+                {floodScoreLabels[flood.peak_risk_tier] || 'Model score'} · {Math.round(flood.peak_risk_score)}/100
               </span>
             </div>
           )}
@@ -139,14 +152,22 @@ export function ForecastSuiteCards({ region, activeModule }: ForecastSuiteCardsP
                 </div>
               </div>
               <div className="p-3 rounded-xl bg-slate-50 border border-slate-200/70">
-                <div className="text-[10px] font-bold uppercase text-slate-500">Flood Threshold (95th)</div>
+                <div className="text-[10px] font-bold uppercase text-slate-500">
+                  {flood.historical_thresholds?.rp2_m3s != null
+                    ? `${flood.historical_thresholds?.years_count || 28}-Yr Bankfull (2-Yr)`
+                    : 'Model Flow (95th Percentile)'}
+                </div>
                 <div className="font-extrabold text-slate-900 mt-0.5">
-                  {flood.historical_thresholds?.q95_m3s != null
-                    ? `${Number(flood.historical_thresholds.q95_m3s).toLocaleString()} m³/s`
-                    : '—'}
+                  {flood.historical_thresholds?.rp2_m3s != null
+                    ? `${Number(flood.historical_thresholds.rp2_m3s).toLocaleString()} m³/s`
+                    : flood.historical_thresholds?.q95_m3s != null
+                      ? `${Number(flood.historical_thresholds.q95_m3s).toLocaleString()} m³/s`
+                      : '—'}
                 </div>
                 <div className="text-[10px] text-slate-500">
-                  JRC water freq: {flood.jrc_water_occurrence_pct ?? 0}%
+                  {flood.historical_thresholds?.q95_m3s != null
+                    ? `Q95: ${Number(flood.historical_thresholds.q95_m3s).toLocaleString()} m³/s · JRC ${flood.jrc_water_occurrence_pct ?? 0}%`
+                    : `JRC water freq: ${flood.jrc_water_occurrence_pct ?? 0}%`}
                 </div>
               </div>
               <div className="p-3 rounded-xl bg-slate-50 border border-slate-200/70">
@@ -159,6 +180,106 @@ export function ForecastSuiteCards({ region, activeModule }: ForecastSuiteCardsP
                 </div>
               </div>
             </div>
+
+            {(flood.historical_thresholds?.rp2_m3s != null || flood.nearest_bwdb_station) && (
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5 text-xs">
+                {flood.historical_thresholds?.rp2_m3s != null && (
+                  <div className="p-3 rounded-xl bg-slate-50 border border-slate-200/70 space-y-2">
+                    <div className="flex flex-wrap items-center justify-between gap-1.5">
+                      <span className="text-[10px] font-bold uppercase text-slate-500">
+                        {flood.historical_thresholds.source || '28-Yr Flood Return Periods'}
+                      </span>
+                      {flood.return_period_assessment?.label && (
+                        <span className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${tierBadge(flood.return_period_assessment.category)}`}>
+                          {flood.return_period_assessment.label}
+                        </span>
+                      )}
+                    </div>
+                    <div className="grid grid-cols-4 gap-1.5 text-[11px]">
+                      <div className="rounded-lg bg-white border border-slate-200/70 px-2 py-1">
+                        <div className="text-[10px] text-slate-500">2-yr</div>
+                        <div className="font-bold text-slate-900">
+                          {Number(flood.historical_thresholds.rp2_m3s).toLocaleString()}
+                        </div>
+                      </div>
+                      <div className="rounded-lg bg-white border border-slate-200/70 px-2 py-1">
+                        <div className="text-[10px] text-slate-500">5-yr</div>
+                        <div className="font-bold text-slate-900">
+                          {flood.historical_thresholds.rp5_m3s != null
+                            ? Number(flood.historical_thresholds.rp5_m3s).toLocaleString()
+                            : '—'}
+                        </div>
+                      </div>
+                      <div className="rounded-lg bg-white border border-slate-200/70 px-2 py-1">
+                        <div className="text-[10px] text-slate-500">10-yr</div>
+                        <div className="font-bold text-slate-900">
+                          {flood.historical_thresholds.rp10_m3s != null
+                            ? Number(flood.historical_thresholds.rp10_m3s).toLocaleString()
+                            : '—'}
+                        </div>
+                      </div>
+                      <div className="rounded-lg bg-white border border-slate-200/70 px-2 py-1">
+                        <div className="text-[10px] text-slate-500">20-yr</div>
+                        <div className="font-bold text-slate-900">
+                          {flood.historical_thresholds.rp20_m3s != null
+                            ? Number(flood.historical_thresholds.rp20_m3s).toLocaleString()
+                            : '—'}
+                        </div>
+                      </div>
+                    </div>
+                    {flood.historical_thresholds.historical_peak_m3s != null && (
+                      <div className="text-[10px] text-slate-500">
+                        Record peak ({flood.historical_thresholds.historical_peak_year}):{' '}
+                        <strong className="text-slate-700">
+                          {Number(flood.historical_thresholds.historical_peak_m3s).toLocaleString()} m³/s
+                        </strong>
+                        {flood.return_period_assessment?.peak_vs_rp2_pct != null
+                          ? ` · 14d forecast peak is ${flood.return_period_assessment.peak_vs_rp2_pct}% of 2-yr flood`
+                          : ''}
+                      </div>
+                    )}
+                  </div>
+                )}
+
+                {flood.nearest_bwdb_station && (
+                  <div className="p-3 rounded-xl bg-slate-50 border border-slate-200/70 space-y-1.5">
+                    <div className="flex flex-wrap items-center justify-between gap-1.5">
+                      <span className="text-[10px] font-bold uppercase text-slate-500">
+                        Nearest BWDB Benchmark Gauge
+                      </span>
+                      <span className="px-2 py-0.5 rounded-full bg-white border border-slate-200 text-[10px] font-bold text-slate-700">
+                        {flood.nearest_bwdb_station.station_id} · {flood.nearest_bwdb_station.distance_km} km
+                      </span>
+                    </div>
+                    <div className="font-bold text-slate-900 text-xs">
+                      {flood.nearest_bwdb_station.station_name}
+                      <span className="font-normal text-slate-500"> · {flood.nearest_bwdb_station.basin}</span>
+                    </div>
+                    <div className="text-[11px] text-slate-700">
+                      Danger Level: <strong>{flood.nearest_bwdb_station.danger_level_m_pwd} mPWD</strong>
+                      {' · '}
+                      Record High: <strong>{flood.nearest_bwdb_station.recorded_highest_level_m_pwd} mPWD</strong>
+                    </div>
+                    <div className="flex flex-wrap items-center justify-between gap-1 text-[10px] text-slate-500 pt-0.5">
+                      <span>
+                        Static BWDB benchmark ·{' '}
+                        <a
+                          href={flood.emergency_hotlines?.ffwc_portal || 'https://ffwc.gov.bd/'}
+                          target="_blank"
+                          rel="noreferrer"
+                          className="font-bold underline text-sky-700"
+                        >
+                          Live water level on FFWC
+                        </a>
+                      </span>
+                      <span className="font-semibold text-slate-700">
+                        Emergency {flood.emergency_hotlines?.national_emergency || '999'} · Disaster IVR {flood.emergency_hotlines?.disaster_early_warning_ivr || '1090'}
+                      </span>
+                    </div>
+                  </div>
+                )}
+              </div>
+            )}
 
             {floodSeries.length > 0 && (
               <div className="h-48 w-full">

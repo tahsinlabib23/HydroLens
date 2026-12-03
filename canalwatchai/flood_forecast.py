@@ -52,6 +52,137 @@ UPSTREAM_STATIONS = [
     ("Kaptai / Karnaphuli Hills", 22.65, 92.20),
 ]
 
+# Verified static reference gauges from official BWDB / FFWC station metadata
+BWDB_REFERENCE_STATIONS: list[dict[str, Any]] = [
+    {
+        "station_name": "Bahadurabad (Jamuna)",
+        "station_id": "BWDB-SW46.9",
+        "river_name": "Jamuna",
+        "district": "Jamalpur",
+        "basin": "Brahmaputra Basin",
+        "danger_level_m_pwd": 19.5,
+        "recorded_highest_level_m_pwd": 21.16,
+        "lat": 25.18,
+        "lon": 89.70,
+    },
+    {
+        "station_name": "Hardinge Bridge (Ganges/Padma)",
+        "station_id": "BWDB-SW90",
+        "river_name": "Ganges",
+        "district": "Pabna / Kushtia",
+        "basin": "Ganges Basin",
+        "danger_level_m_pwd": 14.25,
+        "recorded_highest_level_m_pwd": 15.19,
+        "lat": 24.07,
+        "lon": 89.03,
+    },
+    {
+        "station_name": "Goalundo Transit (Padma)",
+        "station_id": "BWDB-SW91.5",
+        "river_name": "Padma",
+        "district": "Rajbari",
+        "basin": "Ganges/Padma Basin",
+        "danger_level_m_pwd": 8.65,
+        "recorded_highest_level_m_pwd": 10.21,
+        "lat": 23.77,
+        "lon": 89.78,
+    },
+    {
+        "station_name": "Bhairab Bazar (Meghna)",
+        "station_id": "BWDB-SW273",
+        "river_name": "Meghna",
+        "district": "Kishoreganj",
+        "basin": "Meghna Basin",
+        "danger_level_m_pwd": 5.8,
+        "recorded_highest_level_m_pwd": 7.78,
+        "lat": 24.05,
+        "lon": 90.99,
+    },
+    {
+        "station_name": "Sunamganj (Surma)",
+        "station_id": "BWDB-SW267",
+        "river_name": "Surma",
+        "district": "Sunamganj",
+        "basin": "Meghna Basin",
+        "danger_level_m_pwd": 8.25,
+        "recorded_highest_level_m_pwd": 9.33,
+        "lat": 25.07,
+        "lon": 91.40,
+    },
+    {
+        "station_name": "Dalia (Teesta)",
+        "station_id": "BWDB-SW290",
+        "river_name": "Teesta",
+        "district": "Nilphamari",
+        "basin": "Brahmaputra/Teesta Basin",
+        "danger_level_m_pwd": 52.4,
+        "recorded_highest_level_m_pwd": 53.15,
+        "lat": 26.18,
+        "lon": 89.05,
+    },
+    {
+        "station_name": "Sirajganj (Jamuna)",
+        "station_id": "BWDB-SW49",
+        "river_name": "Jamuna",
+        "district": "Sirajganj",
+        "basin": "Brahmaputra Basin",
+        "danger_level_m_pwd": 12.9,
+        "recorded_highest_level_m_pwd": 15.12,
+        "lat": 24.46,
+        "lon": 89.72,
+    },
+    {
+        "station_name": "Chandpur (Lower Meghna)",
+        "station_id": "BWDB-SW276",
+        "river_name": "Lower Meghna",
+        "district": "Chandpur",
+        "basin": "Meghna/Padma Confluence",
+        "danger_level_m_pwd": 3.7,
+        "recorded_highest_level_m_pwd": 4.9,
+        "lat": 23.23,
+        "lon": 90.65,
+    },
+]
+
+EMERGENCY_HOTLINES = {
+    "national_emergency": "999",
+    "disaster_early_warning_ivr": "1090",
+    "ffwc_portal": "https://ffwc.gov.bd/",
+}
+
+
+def _haversine_km(lat1: float, lon1: float, lat2: float, lon2: float) -> float:
+    r_km = 6371.0
+    p1, p2 = math.radians(lat1), math.radians(lat2)
+    dp = math.radians(lat2 - lat1)
+    dl = math.radians(lon2 - lon1)
+    a = math.sin(dp / 2.0) ** 2 + math.cos(p1) * math.cos(p2) * math.sin(dl / 2.0) ** 2
+    return 2.0 * r_km * math.asin(min(1.0, math.sqrt(max(0.0, a))))
+
+
+def _nearest_bwdb_station(lat: float, lon: float) -> dict[str, Any]:
+    """Find the nearest static BWDB/FFWC benchmark station by geodesic distance."""
+    best = BWDB_REFERENCE_STATIONS[0]
+    best_dist = float("inf")
+    for st in BWDB_REFERENCE_STATIONS:
+        d_km = _haversine_km(lat, lon, float(st["lat"]), float(st["lon"]))
+        if d_km < best_dist:
+            best_dist = d_km
+            best = st
+    return {
+        "station_name": best["station_name"],
+        "station_id": best["station_id"],
+        "river_name": best["river_name"],
+        "district": best["district"],
+        "basin": best["basin"],
+        "danger_level_m_pwd": best["danger_level_m_pwd"],
+        "recorded_highest_level_m_pwd": best["recorded_highest_level_m_pwd"],
+        "station_lat": best["lat"],
+        "station_lon": best["lon"],
+        "distance_km": round(best_dist, 1),
+        "is_live_reading": False,
+    }
+
 
 def _select_upstream_station(lat: float, lon: float) -> tuple[str, float, float]:
     best = UPSTREAM_STATIONS[0]
@@ -159,31 +290,158 @@ def _fetch_glofas_forecast(region_id: str, lat: float, lon: float) -> dict[str, 
     return _read_cache(cache_file, None)
 
 
-def _fetch_glofas_climatology(region_id: str, lat: float, lon: float) -> list[float]:
-    cache_file = CACHE_DIR / f"{region_id}_clim_v2.json"
+def _summarize_climatology_series(
+    pairs: list[tuple[str, float]],
+    period_override: str | None = None,
+) -> dict[str, Any]:
+    """Compute compact daily flow quantiles, 101-pt CDF, and empirical annual return periods."""
+    vals = [v for _, v in pairs]
+    arr = np.asarray(vals, dtype=np.float64)
+    cdf_quantiles = [round(float(np.percentile(arr, p)), 2) for p in range(101)]
+
+    by_year: dict[str, list[float]] = {}
+    for day_str, v in pairs:
+        yr = day_str[:4]
+        if yr.isdigit():
+            by_year.setdefault(yr, []).append(v)
+
+    annual_max = {int(yr): max(vs) for yr, vs in by_year.items() if len(vs) >= 300}
+    if len(annual_max) < 5 and by_year:
+        fallback_am = {int(yr): max(vs) for yr, vs in by_year.items() if vs}
+        if len(fallback_am) >= 5:
+            annual_max = fallback_am
+
+    has_rp = len(annual_max) >= 5 and period_override is None
+    if has_rp:
+        am_arr = np.asarray(list(annual_max.values()), dtype=np.float64)
+        rp2_m3s = round(float(np.percentile(am_arr, 50)), 1)
+        rp5_m3s = round(float(np.percentile(am_arr, 80)), 1)
+        rp10_m3s = round(float(np.percentile(am_arr, 90)), 1)
+        rp20_m3s = round(float(np.percentile(am_arr, 95)), 1)
+        peak_year, peak_val = max(annual_max.items(), key=lambda kv: kv[1])
+        historical_peak_m3s = round(float(peak_val), 1)
+        historical_peak_year = int(peak_year)
+        years_count: int | None = len(annual_max)
+    else:
+        rp2_m3s = rp5_m3s = rp10_m3s = rp20_m3s = historical_peak_m3s = None
+        historical_peak_year = years_count = None
+
+    first_yr = pairs[0][0][:4] if pairs and len(pairs[0][0]) >= 4 else "1997"
+    last_yr = pairs[-1][0][:4] if pairs and len(pairs[-1][0]) >= 4 else "2024"
+    period = period_override or f"{first_yr}–{last_yr}"
+
+    return {
+        "period": period,
+        "years_count": years_count,
+        "sample_days": len(pairs),
+        "q50_m3s": round(float(np.percentile(arr, 50)), 1),
+        "q80_m3s": round(float(np.percentile(arr, 80)), 1),
+        "q90_m3s": round(float(np.percentile(arr, 90)), 1),
+        "q95_m3s": round(float(np.percentile(arr, 95)), 1),
+        "q99_m3s": round(float(np.percentile(arr, 99)), 1),
+        "rp2_m3s": rp2_m3s,
+        "rp5_m3s": rp5_m3s,
+        "rp10_m3s": rp10_m3s,
+        "rp20_m3s": rp20_m3s,
+        "historical_peak_m3s": historical_peak_m3s,
+        "historical_peak_year": historical_peak_year,
+        "cdf_quantiles": cdf_quantiles,
+    }
+
+
+def _fetch_glofas_climatology(region_id: str, lat: float, lon: float) -> dict[str, Any] | None:
+    cache_file = CACHE_DIR / f"{region_id}_clim_v3.json"
     cached = _read_cache(cache_file, None)
-    if cached is not None and isinstance(cached.get("values"), list) and len(cached["values"]) >= 100:
-        return [float(v) for v in cached["values"] if v is not None]
+    if (
+        cached is not None
+        and isinstance(cached.get("cdf_quantiles"), list)
+        and len(cached["cdf_quantiles"]) == 101
+    ):
+        return cached
+
     params = {
         "latitude": round(lat, 4),
         "longitude": round(lon, 4),
         "daily": "river_discharge",
-        "start_date": "2020-01-01",
+        "start_date": "1997-01-01",
         "end_date": "2024-12-31",
     }
     try:
-        with httpx.Client(timeout=25.0) as client:
+        with httpx.Client(timeout=30.0) as client:
             resp = client.get(FLOOD_API_URL, params=params)
             resp.raise_for_status()
             data = resp.json()
-        raw_vals = ((data.get("daily") or {}).get("river_discharge") or []) if isinstance(data, dict) else []
-        vals = [round(float(v), 2) for v in raw_vals if v is not None and math.isfinite(float(v))]
-        if len(vals) >= 100:
-            _write_cache(cache_file, {"values": vals, "period": "2020-01-01/2024-12-31"})
-            return vals
+        daily = data.get("daily") or {} if isinstance(data, dict) else {}
+        times = daily.get("time") or []
+        raw_vals = daily.get("river_discharge") or []
+        pairs: list[tuple[str, float]] = []
+        for day_str, raw_v in zip(times, raw_vals):
+            if raw_v is None:
+                continue
+            v = float(raw_v)
+            if math.isfinite(v):
+                pairs.append((str(day_str), v))
+        if len(pairs) >= 365:
+            summary = _summarize_climatology_series(pairs)
+            _write_cache(cache_file, summary)
+            return summary
     except Exception:
         pass
-    return []
+
+    # Fallback to legacy v2 5-year cache if present on disk
+    legacy_file = CACHE_DIR / f"{region_id}_clim_v2.json"
+    legacy_cached = _read_cache(legacy_file, None)
+    if legacy_cached is not None and isinstance(legacy_cached.get("values"), list):
+        legacy_vals = [
+            float(v) for v in legacy_cached["values"]
+            if v is not None and math.isfinite(float(v))
+        ]
+        if len(legacy_vals) >= 100:
+            legacy_pairs = [(f"2020-01-01", v) for v in legacy_vals]
+            return _summarize_climatology_series(legacy_pairs, period_override="2020–2024")
+    return None
+
+
+def _percentile_rank_from_clim(
+    q_val: float,
+    clim: dict[str, Any] | None,
+    fallback_arr: np.ndarray,
+) -> float | None:
+    if clim is not None and isinstance(clim.get("cdf_quantiles"), list) and len(clim["cdf_quantiles"]) == 101:
+        cdf_arr = np.asarray(clim["cdf_quantiles"], dtype=np.float64)
+        idx = int(np.searchsorted(cdf_arr, q_val, side="right"))
+        return max(0.0, min(100.0, (idx / len(cdf_arr)) * 100.0))
+    if fallback_arr.size:
+        return float(np.mean(fallback_arr <= q_val) * 100.0)
+    return None
+
+
+def _assess_return_period(peak_q: float | None, thresholds: dict[str, Any]) -> dict[str, Any]:
+    rp2 = thresholds.get("rp2_m3s")
+    rp5 = thresholds.get("rp5_m3s")
+    rp10 = thresholds.get("rp10_m3s")
+    rp20 = thresholds.get("rp20_m3s")
+    if peak_q is None or rp2 is None or rp2 <= 0:
+        return {
+            "category": "unknown",
+            "label": "Multi-decade baseline unavailable",
+            "peak_vs_rp2_pct": None,
+        }
+    if rp20 is not None and peak_q >= rp20:
+        cat, label = "extreme", "> 20-yr extreme flood level"
+    elif rp10 is not None and peak_q >= rp10:
+        cat, label = "severe", "10–20 yr severe flood level"
+    elif rp5 is not None and peak_q >= rp5:
+        cat, label = "major", "5–10 yr major flood level"
+    elif peak_q >= rp2:
+        cat, label = "bankfull", "2–5 yr bankfull flood level"
+    else:
+        cat, label = "normal", "Below 2-yr flood level"
+    return {
+        "category": cat,
+        "label": label,
+        "peak_vs_rp2_pct": round((peak_q / rp2) * 100.0, 1),
+    }
 
 
 def _fetch_rain_window(region_id: str, lat: float, lon: float, suffix: str = "rain") -> dict[str, Any] | None:
@@ -314,22 +572,51 @@ def forecast_region(region: dict[str, Any]) -> dict[str, Any]:
             if drop_pct > max_5d_drawdown_pct:
                 max_5d_drawdown_pct = drop_pct
 
-    # Historical discharge baseline (5-year climatology preferred, else 60d observed fallback)
-    clim_vals = _fetch_glofas_climatology(region_id, snap_lat, snap_lon)
-    baseline_src = "2020–2024 GloFAS historical baseline"
-    if len(clim_vals) < 100:
-        clim_vals = past_q if len(past_q) >= 14 else all_q
+    # Historical discharge baseline (28-year 1997-2024 reanalysis preferred, else 60d observed fallback)
+    clim_stats = _fetch_glofas_climatology(region_id, snap_lat, snap_lon)
+    if clim_stats is not None:
+        years_count = clim_stats.get("years_count")
+        period = clim_stats.get("period", "1997–2024")
+        baseline_src = (
+            f"{period} GloFAS v4 reanalysis ({years_count} yrs)"
+            if years_count
+            else f"{period} GloFAS historical baseline"
+        )
+        fallback_arr = np.array([], dtype=np.float64)
+        thresholds: dict[str, Any] = {
+            "q50_m3s": clim_stats.get("q50_m3s"),
+            "q80_m3s": clim_stats.get("q80_m3s"),
+            "q90_m3s": clim_stats.get("q90_m3s"),
+            "q95_m3s": clim_stats.get("q95_m3s"),
+            "q99_m3s": clim_stats.get("q99_m3s"),
+            "rp2_m3s": clim_stats.get("rp2_m3s"),
+            "rp5_m3s": clim_stats.get("rp5_m3s"),
+            "rp10_m3s": clim_stats.get("rp10_m3s"),
+            "rp20_m3s": clim_stats.get("rp20_m3s"),
+            "historical_peak_m3s": clim_stats.get("historical_peak_m3s"),
+            "historical_peak_year": clim_stats.get("historical_peak_year"),
+            "years_count": years_count,
+            "source": baseline_src,
+        }
+    else:
+        fallback_vals = past_q if len(past_q) >= 14 else all_q
+        fallback_arr = np.asarray(fallback_vals, dtype=np.float64) if fallback_vals else np.array([], dtype=np.float64)
         baseline_src = "Recent 60-day GloFAS baseline"
-    clim_arr = np.asarray(clim_vals, dtype=np.float64) if clim_vals else np.array([], dtype=np.float64)
-
-    thresholds: dict[str, float | None] = {
-        "q50_m3s": round(float(np.percentile(clim_arr, 50)), 1) if clim_arr.size else None,
-        "q80_m3s": round(float(np.percentile(clim_arr, 80)), 1) if clim_arr.size else None,
-        "q90_m3s": round(float(np.percentile(clim_arr, 90)), 1) if clim_arr.size else None,
-        "q95_m3s": round(float(np.percentile(clim_arr, 95)), 1) if clim_arr.size else None,
-        "q99_m3s": round(float(np.percentile(clim_arr, 99)), 1) if clim_arr.size else None,
-        "source": baseline_src,
-    }
+        thresholds = {
+            "q50_m3s": round(float(np.percentile(fallback_arr, 50)), 1) if fallback_arr.size else None,
+            "q80_m3s": round(float(np.percentile(fallback_arr, 80)), 1) if fallback_arr.size else None,
+            "q90_m3s": round(float(np.percentile(fallback_arr, 90)), 1) if fallback_arr.size else None,
+            "q95_m3s": round(float(np.percentile(fallback_arr, 95)), 1) if fallback_arr.size else None,
+            "q99_m3s": round(float(np.percentile(fallback_arr, 99)), 1) if fallback_arr.size else None,
+            "rp2_m3s": None,
+            "rp5_m3s": None,
+            "rp10_m3s": None,
+            "rp20_m3s": None,
+            "historical_peak_m3s": None,
+            "historical_peak_year": None,
+            "years_count": None,
+            "source": baseline_src,
+        }
 
     # Antecedent Precipitation Index (API) + 7-day forecast rain + optional CHIRPS
     r_daily = (rain_payload or {}).get("daily") or {}
@@ -399,14 +686,13 @@ def forecast_region(region: dict[str, Any]) -> dict[str, Any]:
         rain_mm = forecast_rain_by_day.get(day_str, 0.0)
         running_api = 0.85 * running_api + rain_mm
 
-        if q_med is not None and clim_arr.size:
-            pct_rank = float(np.mean(clim_arr <= q_med) * 100.0)
+        pct_rank = _percentile_rank_from_clim(q_med, clim_stats, fallback_arr) if q_med is not None else None
+        if pct_rank is not None and q_med is not None:
             q95 = thresholds["q95_m3s"] or max(q_med, 1.0)
             # Blend percentile rank with surge ratio above q95
             surge = max(0.0, (q_med - q95) / max(q95, 1.0)) * 40.0
             discharge_score = min(100.0, pct_rank * 0.90 + surge)
         else:
-            pct_rank = None
             discharge_score = 0.0
 
         local_rain_api_score = min(100.0, (running_api / 95.0) * 55.0 + (rain_7d_forecast / 120.0) * 45.0)
@@ -447,11 +733,14 @@ def forecast_region(region: dict[str, Any]) -> dict[str, Any]:
     peak_q_row = max(peak_q_rows, key=lambda r: float(r["discharge_median_m3s"])) if peak_q_rows else daily_series[0]
 
     tier_text = {
-        "normal": "Low / normal flood risk",
-        "watch": "Moderate flood watch (monitor water levels)",
-        "warning": "High flood warning",
-        "severe": "Severe flood alert",
+        "normal": "Low experimental flood risk score",
+        "watch": "Moderate experimental flood risk score",
+        "warning": "High experimental flood risk score",
+        "severe": "Very high experimental flood risk score",
     }[peak_day["risk_tier"]]
+
+    rp_assessment = _assess_return_period(peak_q_row["discharge_median_m3s"], thresholds)
+    nearest_bwdb = _nearest_bwdb_station(lat, lon)
 
     buildings_n = (exp_summary or {}).get("buildings", 0)
     residents_n = (exp_summary or {}).get("estimated_residents", 0)
@@ -461,10 +750,15 @@ def forecast_region(region: dict[str, Any]) -> dict[str, Any]:
         if upstream_rain_7d is not None
         else ""
     )
+    rp_note = (
+        f" Return-period check: {rp_assessment['label']} ({rp_assessment['peak_vs_rp2_pct']:.0f}% of 2-yr flood)."
+        if rp_assessment.get("peak_vs_rp2_pct") is not None
+        else ""
+    )
     plain_summary = (
         f"{tier_text} over the next 14 days (peak score {peak_day['risk_score']:.0f}/100 on {peak_day['date']}). "
         f"Forecast river flow peaks around {peak_q_row['discharge_median_m3s'] or '—'} m³/s ({trend}), "
-        f"with {rain_7d_forecast:.1f} mm rain forecast over 7 days and {api_current:.1f} mm current soil moisture (API).{upstream_note} "
+        f"with {rain_7d_forecast:.1f} mm rain forecast over 7 days and {api_current:.1f} mm current soil moisture (API).{upstream_note}{rp_note} "
         f"Zone exposure: {buildings_n:,} buildings, {schools_n} schools, ~{residents_n:,} residents."
     )
 
@@ -472,7 +766,7 @@ def forecast_region(region: dict[str, Any]) -> dict[str, Any]:
         "status": "available",
         "region_id": region_id,
         "region_label": region.get("label", region_id),
-        "model_mode": "glofas_snapped_upstream_api_v2",
+        "model_mode": "glofas_28yr_return_period_v3",
         "generated_at_utc": datetime.now(timezone.utc).isoformat(),
         "peak_risk_score": peak_day["risk_score"],
         "peak_risk_tier": peak_day["risk_tier"],
@@ -490,6 +784,9 @@ def forecast_region(region: dict[str, Any]) -> dict[str, Any]:
         "jrc_water_occurrence_pct": round(jrc_occ_mean, 1),
         "terrain_relief_m": round(dem_relief_m, 1) if dem_relief_m is not None else None,
         "historical_thresholds": thresholds,
+        "return_period_assessment": rp_assessment,
+        "nearest_bwdb_station": nearest_bwdb,
+        "emergency_hotlines": EMERGENCY_HOTLINES,
         "daily_series": daily_series,
         "exposure": exp_summary,
         "plain_summary": plain_summary,
@@ -499,8 +796,9 @@ def forecast_region(region: dict[str, Any]) -> dict[str, Any]:
             "longitude": glofas_payload.get("longitude") if glofas_payload else snap_lon,
         },
         "caveat": (
-            "Multi-driver 14-day screening forecast combining Copernicus GloFAS v4 ensemble discharge (~5 km), "
-            "Open-Meteo precipitation & antecedent soil moisture, 1984–2024 JRC water occurrence, and OSM exposure. "
-            "Not an official BWDB/FFWC river gauge warning."
+            "Multi-driver 14-day screening forecast combining Copernicus GloFAS v4 ensemble discharge (~5 km) "
+            "with a 28-year (1997–2024) return-period baseline, Open-Meteo precipitation & antecedent soil moisture, "
+            "1984–2024 JRC water occurrence, and OSM exposure. Nearest BWDB danger levels are static benchmarks, "
+            "not live river gauge telemetry — check FFWC for official warnings."
         ),
     }

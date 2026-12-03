@@ -1,6 +1,8 @@
 """MVC Controller: Frontend pages, static assets, and guide downloads."""
 from __future__ import annotations
 
+from typing import Literal
+
 from fastapi import APIRouter
 from fastapi.responses import FileResponse, HTMLResponse, Response
 
@@ -20,6 +22,23 @@ def home() -> FileResponse:
 @router.get("/legacy", response_class=HTMLResponse)
 def legacy_home() -> FileResponse:
     return views.render_file_view("index.html")
+
+
+@router.get("/forecast-skill", response_class=HTMLResponse)
+def jamuna_forecast_skill() -> FileResponse:
+    return views.render_file_view("canalwatchai/views/jamuna_skill/index.html", media_type="text/html")
+
+
+@router.get("/forecast-skill/data.json")
+def jamuna_forecast_skill_data() -> FileResponse:
+    return views.render_file_view("canalwatchai/views/jamuna_skill/data.json", media_type="application/json")
+
+
+@router.get("/forecast-skill/maps/{pilot}-{frame}.png")
+def jamuna_flood_replay_map(
+    pilot: Literal["sariakandi", "kazipur"], frame: Literal["0", "1", "2", "icimod"],
+) -> FileResponse:
+    return views.render_file_view(f"canalwatchai/views/jamuna_skill/{pilot}-{frame}.png", media_type="image/png")
 
 
 @router.get("/assets/{asset_path:path}")
@@ -89,6 +108,17 @@ def bangladesh_map_js() -> FileResponse:
 @router.get("/app.js")
 def javascript() -> FileResponse:
     return views.render_file_view("app.js", media_type="text/javascript")
+
+
+@router.get("/favicon.svg")
+def favicon_svg() -> Response:
+    dist_icon = views.ROOT / "frontend" / "dist" / "favicon.svg"
+    if dist_icon.is_file():
+        return FileResponse(dist_icon, media_type="image/svg+xml")
+    public_icon = views.ROOT / "frontend" / "public" / "favicon.svg"
+    if public_icon.is_file():
+        return FileResponse(public_icon, media_type="image/svg+xml")
+    return views.empty_icon_response()
 
 
 @router.get("/favicon.ico")

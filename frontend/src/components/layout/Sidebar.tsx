@@ -8,6 +8,7 @@ import {
 } from 'lucide-react';
 import type { ModuleId, NavTab } from '../../types/canalwatch';
 import { UI_TEXT, type UiLang } from '../../utils/i18n';
+import { HydroLensLogo } from './HydroLensLogo';
 
 interface SidebarProps {
   activeTab: NavTab;
@@ -42,9 +43,7 @@ export function Sidebar({
       <div className="p-4 space-y-6">
         {/* Brand */}
         <div className="flex items-center gap-2.5">
-          <div className="w-9 h-9 rounded-xl bg-brand-600 text-white grid place-items-center shadow-sm">
-            <Waves className="w-5 h-5" />
-          </div>
+          <HydroLensLogo className="w-10 h-10 shrink-0 drop-shadow-sm" />
           <div>
             <div className="text-base font-extrabold tracking-tight text-slate-900">
               Hydro<span className="text-brand-600">Lens</span>

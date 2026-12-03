@@ -1,0 +1,28 @@
+<svg viewBox="0 0 64 64" fill="none" xmlns="http://www.w3.org/2000/svg">
+  <defs>
+    <radialGradient id="hlLensBg" cx="35%" cy="30%" r="75%">
+      <stop offset="0%" stop-color="#177D65"/>
+      <stop offset="65%" stop-color="#0B473B"/>
+      <stop offset="100%" stop-color="#062822"/>
+    </radialGradient>
+    <clipPath id="hlLensClip">
+      <circle cx="32" cy="32" r="22.2"/>
+    </clipPath>
+  </defs>
+
+  <!-- Outer Camera/Satellite Lens Focus Ring -->
+  <circle cx="32" cy="32" r="28" stroke="#0B3B34" stroke-width="5.2" opacity="0.22"/>
+  <circle cx="32" cy="32" r="28" stroke="#14B8A6" stroke-width="3.2" stroke-dasharray="28 7 11 7" stroke-linecap="round"/>
+
+  <!-- Optical Aperture Disc -->
+  <circle cx="32" cy="32" r="22.5" fill="url(#hlLensBg)" stroke="#5EEAD4" stroke-width="1.8"/>
+
+  <!-- River Corridor & Alert Beacon inside Optical Glass -->
+  <g clip-path="url(#hlLensClip)">
+    <path d="M25.5 7 C32.5 18.5, 17 27.5, 27 38 C34 45.5, 28.5 53, 31.5 59" stroke="#5EEAD4" stroke-width="7.2" stroke-linecap="round"/>
+    <path d="M25.5 7 C32.5 18.5, 17 27.5, 27 38 C34 45.5, 28.5 53, 31.5 59" stroke="#CCFBF1" stroke-width="1.5" stroke-linecap="round" opacity="0.55"/>
+    <path d="M36 8 C42 18.5, 29.5 27.5, 37.5 37.5 C42.5 43.5, 39 51, 41 58" stroke="#FFFFFF" stroke-width="2.1" stroke-linecap="round" stroke-dasharray="4.2 3.4" opacity="0.88"/>
+    <path d="M15.5 23.5 A 18 18 0 0 1 28.5 13.5" stroke="#FFFFFF" stroke-width="2" stroke-linecap="round" opacity="0.28"/>
+    <circle cx="43.5" cy="21" r="4.3" fill="#FBBF24" stroke="#072D26" stroke-width="1.4"/>
+  </g>
+</svg>
