@@ -301,11 +301,18 @@ def get_providers() -> dict[str, Any]:
     return providers()
 
 
+# Regions created only to train/test the canal model (scripts/generate_canal_year_pairs.py --training-sites).
+TRAINING_AOI_SOURCE = "canal_model_training_site"
+
+
 @app.get("/api/v1/regions")
-def list_regions() -> list[dict[str, Any]]:
+def list_regions(include_training: bool = False) -> list[dict[str, Any]]:
     with engine.connect() as connection:
         rows = connection.execute(select(regions).order_by(regions.c.label)).all()
-    return [public_region(row_dict(row)) for row in rows]
+    out = [row_dict(row) for row in rows]
+    if not include_training:
+        out = [r for r in out if r.get("aoi_source") != TRAINING_AOI_SOURCE]
+    return [public_region(r) for r in out]
 
 
 @app.get("/api/v1/regions/{region_id}")

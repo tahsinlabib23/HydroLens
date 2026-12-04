@@ -29,8 +29,9 @@ import torch.nn as nn
 import torch.nn.functional as F
 
 ROOT = Path(__file__).resolve().parents[1]
-if str(ROOT) not in sys.path:
-    sys.path.insert(0, str(ROOT))
+for _p in (ROOT, ROOT / "scripts"):
+    if str(_p) not in sys.path:
+        sys.path.insert(0, str(_p))
 
 from canalwatchai import exposure, ml_classifier, settings  # noqa: E402
 from canalwatchai.database import analyses, engine, row_dict  # noqa: E402
@@ -149,7 +150,9 @@ def main() -> None:
     torch.manual_seed(42)
     np.random.seed(42)
 
-    target_regions = [rid for rid, reg in settings.REGIONS.items() if reg.get("module") == "canalwatch"]
+    from evaluate_canal_fill import canal_regions  # pilots + extra canal training sites
+    region_bbox = canal_regions()
+    target_regions = list(region_bbox)
     with engine.connect() as conn:
         rows = [
             row_dict(r)
@@ -163,7 +166,7 @@ def main() -> None:
     # Precompute building density once per pilot
     bldg_density: dict[str, float] = {}
     for rid in target_regions:
-        bbox = settings.REGIONS[rid]["bbox"]
+        bbox = region_bbox[rid]
         area_km2 = max(0.1, abs(bbox[2] - bbox[0]) * 102.0 * abs(bbox[3] - bbox[1]) * 110.6)
         try:
             exp = exposure.query_exposure_bbox(*bbox)
@@ -227,7 +230,7 @@ def main() -> None:
 
             bndbi = np.where(np.isfinite(andbi) & np.isfinite(d_ndbi), andbi - d_ndbi, np.nan)
             jrc = ml_classifier._reproject_jrc_occurrence((h, w), src.transform, src.crs)
-            corr, core = _corridor_mask_for_raster(settings.REGIONS[rid]["bbox"], (h, w), src.crs, src.transform)
+            corr, core = _corridor_mask_for_raster(region_bbox[rid], (h, w), src.crs, src.transform)
 
         valid = (
             v_mask
@@ -330,6 +333,19 @@ def main() -> None:
         probs = torch.softmax(model(torch.from_numpy(Xte_n)), dim=1).numpy()
     preds = np.argmax(probs, axis=1)
 
+    def _platt(prob: np.ndarray, target: np.ndarray) -> dict:
+        """Fit p_cal = sigmoid(a*logit(p) + b) on held-out pixels (class weighting inflates raw probabilities)."""
+        z = np.log(np.clip(prob, 1e-6, 1 - 1e-6) / np.clip(1 - prob, 1e-6, 1))
+        a, b = 1.0, 0.0
+        for _ in range(800):
+            pc = 1 / (1 + np.exp(-np.clip(a * z + b, -30, 30)))
+            a -= 0.5 * float(np.mean((pc - target) * z))
+            b -= 0.5 * float(np.mean(pc - target))
+        return {"a": round(a, 5), "b": round(b, 5)}
+
+    platt = {"fill": _platt(probs[:, 1], (yte == 1).astype(float)),
+             "choke": _platt(probs[:, 2], (yte == 2).astype(float))}
+
     # Metrics
     f1s = []
     for c in range(3):
@@ -370,6 +386,12 @@ def main() -> None:
         "encroachment_roc_auc": roc_auc,
         "precision_at_top10_pct": prec_at_10,
         "baseline_encroachment_rate_pct": round(float(np.mean(y_bin)) * 100.0, 1),
+        "train_base_rate_fill_pct": round(float(np.mean(ytr == 1)) * 100.0, 2),
+        "train_base_rate_choke_pct": round(float(np.mean(ytr == 2)) * 100.0, 2),
+        "platt": platt,
+        "training_regions": target_regions,
+        "random_block_split_note": "accuracy/AUC above use a random 16-px block split and are optimistic; "
+                                   "see honest_evaluation once added from scripts/evaluate_canal_fill.py",
     }
     tmp_m = METRICS_PATH.with_suffix(".json.tmp")
     tmp_m.write_text(json.dumps(metrics, indent=2), encoding="utf-8")

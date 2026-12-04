@@ -182,8 +182,19 @@ def _compute_corridor_and_ml(
                     import torch
                     with torch.no_grad():
                         probs = torch.softmax(mlp_entry["model"](torch.from_numpy(xn)), dim=1).numpy()
-                    out["ml_fill_prob_pct"] = round(float(np.mean(probs[:, 1])) * 100.0, 1)
-                    out["ml_choke_prob_pct"] = round(float(np.mean(probs[:, 2])) * 100.0, 1)
+                    platt = (mlp_entry.get("metrics") or {}).get("platt") or {}
+
+                    def _cal(pr: np.ndarray, key: str) -> np.ndarray:
+                        # Raw softmax is inflated by class weighting; apply the held-out Platt fit when available.
+                        c = platt.get(key)
+                        if not c:
+                            return pr
+                        z = np.log(np.clip(pr, 1e-6, 1 - 1e-6) / np.clip(1 - pr, 1e-6, 1))
+                        return 1.0 / (1.0 + np.exp(-np.clip(float(c["a"]) * z + float(c["b"]), -30, 30)))
+
+                    out["ml_fill_prob_pct"] = round(float(np.mean(_cal(probs[:, 1], "fill"))) * 100.0, 1)
+                    out["ml_choke_prob_pct"] = round(float(np.mean(_cal(probs[:, 2], "choke"))) * 100.0, 1)
+                    out["ml_probabilities_calibrated"] = bool(platt)
                     out["ml_roc_auc"] = mlp_entry["metrics"].get("encroachment_roc_auc")
                     out["ml_precision_at_10pct"] = mlp_entry["metrics"].get("precision_at_top10_pct")
             return out
@@ -646,6 +657,7 @@ def forecast_region(region: dict[str, Any]) -> dict[str, Any]:
         "corridor_bare_fill_ha": corridor_ml.get("corridor_bare_fill_ha"),
         "corridor_veg_blockage_ha": corridor_ml.get("corridor_veg_blockage_ha"),
         "ml_fill_prob_pct": corridor_ml.get("ml_fill_prob_pct"),
+        "ml_probabilities_calibrated": bool(corridor_ml.get("ml_probabilities_calibrated")),
         "ml_choke_prob_pct": corridor_ml.get("ml_choke_prob_pct"),
         "ml_roc_auc": corridor_ml.get("ml_roc_auc"),
         "ml_precision_at_10pct": corridor_ml.get("ml_precision_at_10pct"),

@@ -41,3 +41,30 @@ Attribution for redistributed CEMS material: “Generated using Copernicus Emerg
 - [EWDS API examples, including GloFAS forecast requests](https://confluence.ecmwf.int/spaces/CEMS/pages/242067432/EWDS+API)
 - [CEMS GloFAS forecast dataset and download form](https://ewds.climate.copernicus.eu/datasets/cems-glofas-forecast?tab=download)
 - [CEMS GloFAS v4.0 auxiliary grid data](https://confluence.ecmwf.int/spaces/CEMS/pages/242067380/Auxiliary+Data)
+
+## 14-day forecast skill from GloFAS reforecasts
+
+GloFAS reforecasts (`cems-glofas-reforecast`) re-run the forecast system on past dates, so they give hundreds of 14-day forecasts that include past Jamuna floods. After the token, client and licence steps above (open the reforecast dataset's download form once and accept its licence if asked):
+
+1. Check the requests without sending them:
+
+   ```powershell
+   .\.venv\Scripts\python.exe scripts\download_glofas_reforecast.py --dry-run --start-year 2020 --end-year 2020 --months 7
+   ```
+
+2. Try one month, then the full monsoon set (defaults: 2004–2022, June–October, control + ensemble, leads 1–14 days, Jamuna box only). EWDS queues requests, so the full set can take hours; re-running skips files already downloaded.
+
+   ```powershell
+   .\.venv\Scripts\python.exe scripts\download_glofas_reforecast.py --start-year 2020 --end-year 2020 --months 7
+   .\.venv\Scripts\python.exe scripts\download_glofas_reforecast.py
+   ```
+
+   Check the year range on the dataset's form and adjust `--start-year/--end-year`. If requests fail with field or value errors, retry with `--month-style name`, or click **Show API request** on the form, save that request as JSON and pass it with `--request-template <file>`; the script then only replaces the date, lead-time and area fields. Use `--kind forecast` for the archived operational forecasts instead.
+
+3. Score the forecasts:
+
+   ```powershell
+   .\.venv\Scripts\python.exe scripts\evaluate_glofas_forecast_skill.py
+   ```
+
+   This writes `docs/guides/glofas-forecast-skill.md`: for each lead from 1 to 14 days, AUC, Brier skill, hit rate, false-alarm ratio and CSI for the chance of reaching the 2-year flood, plus a comparison with the statistical outlook for the 1-, 3- and 7-day windows. Truth is GloFAS reanalysis at the same cell, so this measures GloFAS against itself; gauge verification still needs FFWC/BWDB data.

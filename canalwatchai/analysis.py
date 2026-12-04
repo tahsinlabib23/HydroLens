@@ -28,7 +28,9 @@ from .processing import (SpectralStack, area_summary, finite_mean, optical_indic
 
 OPTICAL_ASSETS = {
     "sentinel-2-l2a": {"blue": "B02", "green": "B03", "red": "B04", "nir": "B08", "swir1": "B11", "qa": "SCL"},
-    "landsat-c2-l2": {"blue": "SR_B2", "green": "SR_B3", "red": "SR_B4", "nir": "SR_B5", "swir1": "SR_B6", "qa": "QA_PIXEL"},
+    # Planetary Computer keys Landsat C2 L2 assets by common name for Landsat 5/7/8/9 alike
+    # (the USGS SR_B* names do not exist there, so the old mapping made every Landsat read fail).
+    "landsat-c2-l2": {"blue": "blue", "green": "green", "red": "red", "nir": "nir08", "swir1": "swir16", "qa": "qa_pixel"},
 }
 SAR_ASSETS = {"sentinel-1-rtc": {"vv": "vv", "vh": "vh"}}
 
@@ -52,12 +54,13 @@ def make_grid(region: dict[str, Any], pixel_size_m: float = 10.0) -> dict[str, A
             "bounds": [left, bottom, right, top], "pixel_area_m2": abs(transform.a * transform.e)}
 
 
-def _read_asset(item, asset_key: str, grid: dict[str, Any], *, categorical: bool = False) -> np.ndarray:
+def _read_asset(item, asset_key: str, grid: dict[str, Any], *, categorical: bool = False,
+                dtype: Any = None) -> np.ndarray:
     asset = item.assets.get(asset_key)
     if asset is None:
         raise ValueError(f"Scene {item.id} does not include required asset {asset_key}.")
     fill_value = 0 if categorical else np.nan
-    dtype = np.uint8 if categorical else np.float32
+    dtype = dtype or (np.uint8 if categorical else np.float32)
     destination = np.full((grid["height"], grid["width"]), fill_value, dtype=dtype)
     with rasterio.Env(GDAL_DISABLE_READDIR_ON_OPEN="EMPTY_DIR", CPL_VSIL_CURL_ALLOWED_EXTENSIONS=".tif,.tiff"):
         with rasterio.open(asset.href) as src:
@@ -80,7 +83,9 @@ def _read_optical(item, grid: dict[str, Any]) -> tuple[SpectralStack, str]:
         raise ValueError(f"Unsupported optical collection {collection_id}.")
     signed = planetary_computer.sign(item)
     bands = {name: _read_asset(signed, asset, grid) for name, asset in keys.items() if name != "qa"}
-    qa = _read_asset(signed, keys["qa"], grid, categorical=True)
+    # Landsat QA_PIXEL is a 16-bit bit field; reading it as uint8 would corrupt the cloud bits.
+    qa = _read_asset(signed, keys["qa"], grid, categorical=True,
+                     dtype=np.uint16 if collection_id == "landsat-c2-l2" else None)
     if collection_id == "sentinel-2-l2a":
         cloud_classes = np.isin(qa, [0, 1, 3, 7, 8, 9, 10, 11])
         valid = ~cloud_classes

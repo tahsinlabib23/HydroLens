@@ -484,6 +484,11 @@ def _ensemble_predict(
 
 
 HALF_TREND_FACTOR = 0.5
+# Band multipliers calibrated on the 1988-2026 Landsat + Sentinel-2 Jamuna backtest (168 outcomes,
+# docs/guides/jamuna-long-backtest.md): errors are heavy-tailed, so the normal 1.645 / 0.674 gave
+# 87.5% coverage for "90%" and were too wide for "50%".
+BAND_Z90 = 1.79
+BAND_Z50 = 0.36
 RATE_WINDOW_YEARS = 5.0
 RATE_MIN_POINTS = 3
 RATE_MIN_SPAN_YEARS = 650.0 / 365.25
@@ -520,7 +525,7 @@ def _half_trend_backtest(t: np.ndarray, y: np.ndarray) -> dict[str, Any]:
         e = float(yh[-1] + HALF_TREND_FACTOR * rate * dt - y[j])
         if len(err_half) >= 2:  # interval from errors seen *before* this step only
             sigma_prior = max(15.0, float(np.sqrt(np.mean(np.asarray(err_half) ** 2))))
-            covered.append(abs(e) <= 1.645 * sigma_prior * math.sqrt(max(dt, 0.25)))
+            covered.append(abs(e) <= BAND_Z90 * sigma_prior * math.sqrt(max(dt, 0.25)))
         err_half.append(e)
         err_none.append(float(yh[-1] - y[j]))
     if len(err_half) < 2:
@@ -753,8 +758,8 @@ def forecast_transect(
 
         scale = math.sqrt(max(dt_years, 0.25))
         sigma_h = sigma_eff * scale
-        half_50 = 0.674 * sigma_h
-        half_90 = 1.645 * sigma_h
+        half_50 = BAND_Z50 * sigma_h
+        half_90 = BAND_Z90 * sigma_h
         low_90 = max(0.0, pred_clamped - half_90)
         high_90 = min(transect_len, pred_clamped + half_90)
         low_50 = max(0.0, pred_clamped - half_50)

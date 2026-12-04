@@ -309,7 +309,7 @@ export function ForecastSuiteCards({ region, activeModule }: ForecastSuiteCardsP
                     <YAxis tick={{ fontSize: 10 }} />
                     <Tooltip
                       formatter={(val: any, name: any) => [
-                        `${Number(val).toLocaleString()} ${name === 'risk' ? '/100' : 'm³/s'}`,
+                        `${Number(val).toLocaleString()} ${name === 'risk' ? (flood?.model_mode === 'glofas_rp2_exceedance_v4' ? '% chance of 2-yr flood' : '/100') : 'm³/s'}`,
                         name === 'median' ? 'Median Flow' : name === 'p75' ? '75th % High Flow' : 'Flood Risk',
                       ]}
                     />
@@ -417,9 +417,12 @@ export function ForecastSuiteCards({ region, activeModule }: ForecastSuiteCardsP
                   OSM 80m Corridor Masked
                 </span>
               )}
-              {canal.ml_roc_auc != null && (
-                <span className="px-2 py-0.5 rounded-full bg-violet-50 text-violet-800 border border-violet-200 text-[10px] font-bold">
-                  ML ROC-AUC {(Number(canal.ml_roc_auc) * 100).toFixed(1)}%
+              {canal.ml_honest_evaluation?.leave_one_pilot_out?.mlp?.auc != null && (
+                <span
+                  className="px-2 py-0.5 rounded-full bg-violet-50 text-violet-800 border border-violet-200 text-[10px] font-bold"
+                  title="Held-out test on canal sites the model never trained on. Labels are threshold rules, not field-checked encroachment."
+                >
+                  ML AUC {Number(canal.ml_honest_evaluation.leave_one_pilot_out.mlp.auc).toFixed(2)} on unseen sites
                 </span>
               )}
               <span className={`px-2.5 py-1 rounded-full text-[11px] font-extrabold uppercase ${tierBadge(canal.overall_risk_tier)}`}>
@@ -439,6 +442,25 @@ export function ForecastSuiteCards({ region, activeModule }: ForecastSuiteCardsP
               {canal.plain_summary}
             </div>
 
+            {(canal.narrowing_rate_basis || canal.change_signal_source) && (
+              <div className="text-[11px] text-slate-600 space-y-0.5">
+                {canal.narrowing_rate_basis && (
+                  <div>
+                    <strong>Narrowing rate:</strong> {canal.narrowing_rate_ha_yr != null ? `${canal.narrowing_rate_ha_yr} ha/yr · ` : ''}
+                    {canal.narrowing_rate_basis}
+                  </div>
+                )}
+                {canal.change_signal_source && (
+                  <div>
+                    <strong>Fill and choke evidence:</strong> {canal.change_signal_source}
+                    {canal.short_interval_pairs_excluded_from_rate
+                      ? ` · ${canal.short_interval_pairs_excluded_from_rate} short-interval screen(s) not used for rates`
+                      : ''}
+                  </div>
+                )}
+              </div>
+            )}
+
             <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
               <div className="p-3.5 rounded-xl bg-slate-50 border border-slate-200/80 space-y-2">
                 <div className="flex items-center justify-between text-xs">
@@ -455,7 +477,9 @@ export function ForecastSuiteCards({ region, activeModule }: ForecastSuiteCardsP
                 </div>
                 <div className="text-[11px] text-slate-500">
                   Corridor fill: <strong>{canal.drivers?.latest_bare_fill_ha ?? 0} ha</strong>
-                  {canal.ml_fill_prob_pct != null ? ` · ML next-season fill prob: ${canal.ml_fill_prob_pct}%` : ''}
+                  {canal.ml_fill_prob_pct != null
+                    ? ` · ML chance of fill within a year: ${canal.ml_fill_prob_pct}%${canal.ml_probabilities_calibrated ? ' (calibrated)' : ''}`
+                    : ''}
                 </div>
               </div>
 
@@ -474,7 +498,9 @@ export function ForecastSuiteCards({ region, activeModule }: ForecastSuiteCardsP
                 </div>
                 <div className="text-[11px] text-slate-500">
                   Corridor veg: <strong>{canal.drivers?.latest_vegetation_blockage_ha ?? 0} ha</strong>
-                  {canal.ml_choke_prob_pct != null ? ` · ML choke prob: ${canal.ml_choke_prob_pct}%` : ''}
+                  {canal.ml_choke_prob_pct != null
+                    ? ` · ML chance of choking within a year: ${canal.ml_choke_prob_pct}%${canal.ml_probabilities_calibrated ? ' (calibrated)' : ''}`
+                    : ''}
                 </div>
               </div>
             </div>

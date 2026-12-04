@@ -253,6 +253,13 @@ export function HydrologyPanel({
             <div className="text-xs px-3 py-2 rounded-xl bg-red-50 border border-red-200 text-red-800">{forecastError}</div>
           )}
 
+          {(forecast as any)?.monsoon_covariate?.applied_to_forecast === false && (
+            <div className="text-[11px] text-slate-600">
+              <strong>Context only:</strong> these rain, soil and river-drop factors are shown for reference. They are not applied
+              to the forecast, because their weights were never fitted or backtested. The forecast uses the half-trend method
+              chosen by the 1988–2026 Jamuna backtest.
+            </div>
+          )}
           {(forecast as any)?.monsoon_covariate && (
             <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 text-xs">
               <div className="p-3 rounded-xl bg-sky-50/70 border border-sky-200/80">
@@ -313,8 +320,10 @@ export function HydrologyPanel({
               </div>
               <div className="p-3 rounded-xl bg-emerald-50/70 border border-emerald-200/80">
                 <div className="text-[10px] font-bold uppercase text-emerald-800 inline-flex items-center gap-1">
-                  Combined Erosion Factor
-                  <InfoTip text="Multi-driver scaling factor applied to the 90-day riverbank displacement forecast." />
+                  {(forecast as any).monsoon_covariate.applied_to_forecast === false ? 'Combined Factor (not applied)' : 'Combined Erosion Factor'}
+                  <InfoTip text={(forecast as any).monsoon_covariate.applied_to_forecast === false
+                    ? 'Heuristic multi-driver factor, shown for context only. It does not change the forecast.'
+                    : 'Multi-driver scaling factor applied to the 90-day riverbank displacement forecast.'} />
                 </div>
                 <div className="font-extrabold text-slate-900 mt-0.5">
                   {(forecast as any).monsoon_covariate.combined_90d_multiplier}×

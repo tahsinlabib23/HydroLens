@@ -524,16 +524,36 @@ def _compute_api_series(past_rain: list[float], decay: float = 0.85) -> float:
 # trained (LOYO-validated) on GloFAS reanalysis + ERA5.
 # --------------------------------------------------------------------------
 EXCEEDANCE_MODEL_PATH = settings.DATA_DIR / "models" / "flood_exceedance_v1.json"
+# v2: trained on 7 rivers (Jamuna x2, Surma, Ganges, Teesta, Padma, Meghna) with far-upstream inputs and
+# Platt recalibration; works on held-out rivers (docs/guides/flood-outlook-v2.md). Preferred when present.
+EXCEEDANCE_MODEL_V2_PATH = settings.DATA_DIR / "models" / "flood_exceedance_v2.json"
 STATE_MODEL_MAX_DISTANCE_DEG = 0.5
 _TIER_RANK = {"normal": 0, "watch": 1, "warning": 2, "severe": 3}
 
 
 def _load_exceedance_model() -> dict[str, Any] | None:
-    try:
-        model = json.loads(EXCEEDANCE_MODEL_PATH.read_text(encoding="utf-8"))
-        return model if isinstance(model.get("leads"), dict) and model.get("features") else None
-    except Exception:
+    for path in (EXCEEDANCE_MODEL_V2_PATH, EXCEEDANCE_MODEL_PATH):
+        try:
+            model = json.loads(path.read_text(encoding="utf-8"))
+            if isinstance(model.get("leads"), dict) and model.get("features"):
+                return model
+        except Exception:
+            continue
+    return None
+
+
+def _upstream_state(site_id: str, prefix: str, site: dict[str, Any], today_iso: str) -> tuple[dict[str, float], float, list[str]] | None:
+    key = site.get(f"{prefix}_id")
+    if not key:
         return None
+    s_lat, s_lon, _ = _snap_glofas_main_channel(str(key), float(site[f"{prefix}_lat"]), float(site[f"{prefix}_lon"]))
+    q = _series_by_day(_fetch_glofas_forecast(str(key), s_lat, s_lon))
+    clim = _fetch_glofas_climatology(str(key), s_lat, s_lon)
+    rp2 = (clim or {}).get("rp2_m3s")
+    past = sorted(d for d in q if d < today_iso)
+    if not rp2 or len(past) < 8:
+        return None
+    return q, float(rp2), past
 
 
 def _ensemble_exceedance_probability(row: dict[str, Any], threshold: float | None) -> float | None:
@@ -600,7 +620,8 @@ def _state_outlook(
             best = (d, sid, s)
     if best is None or best[0] > STATE_MODEL_MAX_DISTANCE_DEG:
         return {"status": "not_applicable",
-                "notice": "Statistical outlook is trained only for the Jamuna and Surma sites; not extrapolated here."}
+                "notice": ("Statistical outlook is trained only near its river sites ("
+                           + ", ".join(str(v.get("label", k)) for k, v in sites.items()) + "); not extrapolated here.")}
     _, site_id, site = best
 
     past_days = sorted(d for d in local_q if d < today_iso)
@@ -636,12 +657,27 @@ def _state_outlook(
         "rain7_up_100mm": sum(up_past_rain[-7:]) / 100.0,
         "monsoon": 1.0 if int(today_iso[5:7]) in {6, 7, 8, 9, 10} else 0.0,
     }
+    if any(f.startswith(("log_up2", "dlog_up2")) for f in model["features"]):
+        far = _upstream_state(site_id, "upstream2", site, today_iso)
+        if far is None:
+            return {"status": "far_upstream_discharge_unavailable"}
+        q2, rp2_2, p2 = far
+        feats.update({
+            "log_up2_q_over_rp2": math.log(max(q2[p2[-1]], 1e-3) / rp2_2),
+            "dlog_up2_q_3d": math.log(max(q2[p2[-1]], 1e-3) / max(q2[p2[-4]], 1e-3)),
+            "dlog_up2_q_7d": math.log(max(q2[p2[-1]], 1e-3) / max(q2[p2[-8]], 1e-3)),
+        })
     mean, std = model["feature_mean"], model["feature_std"]
+    platt = model.get("platt") or {}
     probs: dict[str, float] = {}
     for lead, coef in model["leads"].items():
         z = float(coef["intercept"])
         for f in model["features"]:
             z += float(coef["weights"][f]) * (feats[f] - float(mean[f])) / (float(std[f]) or 1.0)
+        if lead in platt:  # out-of-fold Platt recalibration (v2)
+            p_raw = 1.0 / (1.0 + math.exp(-max(-30.0, min(30.0, z))))
+            p_raw = min(max(p_raw, 1e-6), 1 - 1e-6)
+            z = float(platt[lead]["a"]) * math.log(p_raw / (1 - p_raw)) + float(platt[lead]["b"])
         probs[lead] = round(1.0 / (1.0 + math.exp(-max(-30.0, min(30.0, z)))), 3)
     thresholds = model.get("decision_threshold") or {}
     return {

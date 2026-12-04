@@ -50,15 +50,60 @@ def _scene_date(item_id: str) -> date | None:
     return datetime.strptime(m.group(1), "%Y%m%d").date() if m else None
 
 
-def extract(min_interval_days: int = 0) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
-    regions = [rid for rid, reg in settings.REGIONS.items() if reg.get("module") == "canalwatch"]
+TRAINING_FILE = settings.DATA_DIR / "research" / "canal_fill_eval" / "training_sites.json"
+SAR_CACHE = settings.DATA_DIR / "research" / "canal_fill_eval" / "sar_cache"
+
+
+def canal_regions() -> dict[str, list[float]]:
+    """Dashboard canal pilots plus the extra training sites (region id -> bbox)."""
+    from canalwatchai.database import regions as regions_table
+    out = {rid: reg["bbox"] for rid, reg in settings.REGIONS.items() if reg.get("module") == "canalwatch"}
+    if TRAINING_FILE.is_file():
+        ids = list(json.loads(TRAINING_FILE.read_text(encoding="utf-8")).values())
+        with engine.connect() as conn:
+            for r in conn.execute(select(regions_table).where(regions_table.c.id.in_(ids))).all():
+                out[r.id] = list(row_dict(r)["bbox"])
+    return out
+
+
+def sar_before(analysis_id: str, bbox: list[float], before: date, grid: dict[str, Any]):
+    """Sentinel-1 RTC VV/VH (dB) within 6 days of the earlier optical scene, on the raster grid; cached."""
+    SAR_CACHE.mkdir(parents=True, exist_ok=True)
+    cache = SAR_CACHE / f"{analysis_id}.npz"
+    if cache.is_file():
+        z = np.load(cache)
+        return (z["vv"], z["vh"]) if z["vv"].size else None
+    from datetime import timedelta
+    from canalwatchai import analysis, catalog
+    vv = vh = np.zeros(0, dtype=np.float32)
+    try:
+        items = list(catalog.catalog().search(
+            collections=["sentinel-1-rtc"], bbox=bbox,
+            datetime=f"{(before - timedelta(days=6)).isoformat()}/{(before + timedelta(days=6)).isoformat()}",
+            max_items=10).items())
+        items.sort(key=lambda it: abs((it.datetime.date() - before).days))
+        for it in items[:2]:
+            a, b, valid = analysis._read_sar(it, grid)
+            if float(np.mean(valid)) > 0.5:
+                vv = np.where(valid, a, np.nan).astype(np.float32)
+                vh = np.where(valid, b, np.nan).astype(np.float32)
+                break
+    except Exception as exc:
+        print(f"  SAR read failed for {analysis_id}: {type(exc).__name__}", flush=True)
+    np.savez_compressed(cache, vv=vv, vh=vh)
+    return (vv, vh) if vv.size else None
+
+
+def extract(min_interval_days: int = 0, with_sar: bool = False) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
+    region_bbox = canal_regions()
+    regions = list(region_bbox)
     with engine.connect() as conn:
         rows = [row_dict(r) for r in conn.execute(
             select(analyses).where(analyses.c.region_id.in_(regions)).order_by(analyses.c.created_at.asc())).all()]
 
     density: dict[str, float] = {}
     for rid in regions:
-        bbox = settings.REGIONS[rid]["bbox"]
+        bbox = region_bbox[rid]
         area_km2 = max(0.1, abs(bbox[2] - bbox[0]) * 102.0 * abs(bbox[3] - bbox[1]) * 110.6)
         try:
             density[rid] = min(2.0, (float(exposure.query_exposure_bbox(*bbox).get("buildings") or 0) / area_km2) / 1000.0)
@@ -98,7 +143,8 @@ def extract(min_interval_days: int = 0) -> tuple[list[dict[str, Any]], list[dict
             vmask, wloss = rd("valid_pair_mask") > 0.5, rd("water_loss") > 0.5
             h, w = src.height, src.width
             jrc = ml_classifier._reproject_jrc_occurrence((h, w), src.transform, src.crs)
-            corr, core = _corridor_mask_for_raster(settings.REGIONS[key[0]]["bbox"], (h, w), src.crs, src.transform)
+            corr, core = _corridor_mask_for_raster(region_bbox[key[0]], (h, w), src.crs, src.transform)
+            grid = {"crs": src.crs.to_string(), "transform": src.transform, "width": w, "height": h}
         bndbi = np.where(np.isfinite(andbi) & np.isfinite(dndbi), andbi - dndbi, np.nan)
         valid = (vmask & corr & np.isfinite(bm) & np.isfinite(am) & np.isfinite(bndbi) & np.isfinite(bsp)
                  & np.isfinite(brmse) & ((bm >= 0.0) | (bsp >= 0.35)))
@@ -115,6 +161,8 @@ def extract(min_interval_days: int = 0) -> tuple[list[dict[str, Any]], list[dict
             pick = rng.choice(rr.size, size=MAX_PER_RASTER, replace=False)
             rr, cc = rr[pick], cc[pick]
         dry = 1.0 if a_date and a_date.month in (11, 12, 1, 2, 3, 4) else 0.0
+        sar = sar_before(rec["id"], region_bbox[key[0]], b_date, grid) if (with_sar and b_date) else None
+        info["sar_available"] = sar is not None
         info["used"] = True
         seen.add(key)
         info["samples"] = int(rr.size)
@@ -126,6 +174,7 @@ def extract(min_interval_days: int = 0) -> tuple[list[dict[str, Any]], list[dict
                 "x": [float(bm[r, c]), float(bndbi[r, c]), float(bsp[r, c]), float(brmse[r, c]), float(jrc[r, c]),
                       float(core[r, c]), density[key[0]], dry],
                 "y": int(label[r, c]),
+                "sar": [float(sar[0][r, c]), float(sar[1][r, c])] if sar is not None else None,
             })
     return samples, rasters
 
@@ -187,7 +236,35 @@ def _train_logistic(X: np.ndarray, yb: np.ndarray, l2: float = 1.0) -> tuple[np.
     return w, b, mean, std
 
 
-def evaluate(samples: list[dict[str, Any]]) -> dict[str, Any]:
+def _platt_oof(score: np.ndarray, yb: np.ndarray, groups: np.ndarray) -> np.ndarray:
+    """Platt-calibrate out-of-fold scores, fitting the calibration on other groups only."""
+    out = np.full(len(score), np.nan)
+    z = np.log(np.clip(score, 1e-6, 1 - 1e-6) / np.clip(1 - score, 1e-6, 1))
+    for g in np.unique(groups):
+        tr, te = (groups != g) & np.isfinite(z), groups == g
+        a, b = 1.0, 0.0
+        for _ in range(500):
+            p = 1 / (1 + np.exp(-np.clip(a * z[tr] + b, -30, 30)))
+            a -= 0.5 * float(np.mean((p - yb[tr]) * z[tr]))
+            b -= 0.5 * float(np.mean(p - yb[tr]))
+        out[te] = 1 / (1 + np.exp(-np.clip(a * z[te] + b, -30, 30)))
+    return out
+
+
+def _calibration_report(p: np.ndarray, yb: np.ndarray) -> dict[str, Any]:
+    ok = np.isfinite(p)
+    p, y = p[ok], yb[ok].astype(float)
+    bins = []
+    for lo, hi in [(0, .05), (.05, .1), (.1, .2), (.2, .4), (.4, .6), (.6, 1.01)]:
+        m = (p >= lo) & (p < hi)
+        if m.any():
+            bins.append({"bin": f"{lo:.2f}-{min(hi, 1):.2f}", "n": int(m.sum()),
+                         "mean_forecast": round(float(p[m].mean()), 3), "observed": round(float(y[m].mean()), 3)})
+    return {"brier": round(float(np.mean((p - y) ** 2)), 4), "mean_forecast": round(float(p.mean()), 4),
+            "observed_rate": round(float(y.mean()), 4), "reliability": bins}
+
+
+def evaluate(samples: list[dict[str, Any]], splits: tuple = ("pilot", "year", "pair")) -> dict[str, Any]:
     X = np.asarray([s["x"] for s in samples], dtype=np.float32)
     y = np.asarray([s["y"] for s in samples], dtype=np.int64)
     yb = (y > 0).astype(np.int64)
@@ -221,6 +298,8 @@ def evaluate(samples: list[dict[str, Any]]) -> dict[str, Any]:
         for name, score in {"mlp": mlp, "logistic": logit, **baselines}.items():
             out["pooled"][name] = {"auc": _auc(score[ok], yb[ok]), "precision_at_top10_pct": _p_at_10(score[ok], yb[ok])}
         out["pooled_base_rate_pct"] = round(float(yb[ok].mean()) * 100, 1) if ok.any() else None
+        out["mlp_raw_calibration"] = _calibration_report(np.clip(mlp, 0, 1), yb)
+        out["mlp_platt_calibration"] = _calibration_report(_platt_oof(np.clip(mlp, 0, 1), yb, groups), yb)
         return out
 
     res = {
@@ -231,10 +310,13 @@ def evaluate(samples: list[dict[str, Any]]) -> dict[str, Any]:
             "long_ge_180d": round(float(yb[interval >= LONG_INTERVAL_DAYS].mean()), 4) if (interval >= LONG_INTERVAL_DAYS).any() else None,
             "short_samples": int((interval <= 30).sum()), "long_samples": int((interval >= LONG_INTERVAL_DAYS).sum()),
         },
-        "leave_one_pilot_out": run_split(regions),
-        "leave_one_year_out": run_split(years),
     }
-    res["leave_one_scene_pair_out"] = run_split(pairs)
+    if "pilot" in splits:
+        res["leave_one_pilot_out"] = run_split(regions)
+    if "year" in splits:
+        res["leave_one_year_out"] = run_split(years)
+    if "pair" in splits:
+        res["leave_one_scene_pair_out"] = run_split(pairs)
     return res
 
 
@@ -276,18 +358,39 @@ def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument("--min-interval-days", type=int, default=0,
                     help="Only use scene pairs at least this far apart (e.g. 270 for year-scale pairs).")
+    ap.add_argument("--splits", default="pilot,year,pair", help="Comma list of pilot, year, pair.")
+    ap.add_argument("--with-sar", action="store_true",
+                    help="Add Sentinel-1 VV/VH at the earlier date and compare with/without on the same samples.")
+    ap.add_argument("--tag", default="", help="Suffix for output names.")
     args = ap.parse_args()
-    if args.min_interval_days:
-        REPORT_MD = REPORT_MD.with_name(f"canal-fill-evaluation-min{args.min_interval_days}d.md")
-        OUT_DIR = OUT_DIR / f"min{args.min_interval_days}d"
-    samples, rasters = extract(args.min_interval_days)
+    suffix = (f"-min{args.min_interval_days}d" if args.min_interval_days else "") + (f"-{args.tag}" if args.tag else "")
+    if suffix:
+        REPORT_MD = REPORT_MD.with_name(f"canal-fill-evaluation{suffix}.md")
+        OUT_DIR = OUT_DIR / suffix.strip("-")
+    samples, rasters = extract(args.min_interval_days, with_sar=args.with_sar)
     if not samples:
         raise SystemExit("No usable canal rasters found.")
-    res = evaluate(samples)
+    splits = tuple(x.strip() for x in args.splits.split(",") if x.strip())
+    if args.with_sar:
+        samples = [s for s in samples if s["sar"] is not None and all(np.isfinite(s["sar"]))]
+        print(f"samples with Sentinel-1 at the earlier date: {len(samples):,}", flush=True)
+        base = evaluate(samples, splits)
+        for s_ in samples:
+            s_["x"] = s_["x"] + s_["sar"]
+        sar_res = evaluate(samples, splits)
+        res = {**base, "with_sar": {k: sar_res[k] for k in sar_res if k.startswith("leave_")}}
+    else:
+        res = evaluate(samples, splits)
     write(res, rasters)
     print(json.dumps({k: res[k] for k in ("samples", "class_counts", "loss_rate_by_interval")}, indent=1))
     for split in [k for k in ("leave_one_pilot_out", "leave_one_year_out", "leave_one_scene_pair_out") if k in res]:
         print(split, json.dumps(res[split]["pooled"]), res[split]["pooled_base_rate_pct"])
+        cr, cp = res[split]["mlp_raw_calibration"], res[split]["mlp_platt_calibration"]
+        print("   calibration raw", {k: cr[k] for k in ("brier", "mean_forecast", "observed_rate")},
+              "platt", {k: cp[k] for k in ("brier", "mean_forecast", "observed_rate")})
+        if "with_sar" in res and split in res["with_sar"]:
+            print("   + SAR mlp", json.dumps(res["with_sar"][split]["pooled"]["mlp"]),
+                  "logistic", json.dumps(res["with_sar"][split]["pooled"]["logistic"]))
 
 
 if __name__ == "__main__":

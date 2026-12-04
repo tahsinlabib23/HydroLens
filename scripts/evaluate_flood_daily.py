@@ -51,12 +51,31 @@ REPORT_MD = ROOT / "docs" / "guides" / "flood-daily-evaluation.md"
 # local rain point and upstream rain point.  Upstream discharge points sit on
 # the same river upstream of the site.
 SITES: dict[str, dict[str, Any]] = {
+    # up = near upstream (~1 day travel); up2 = far upstream in India (several days travel).
     "sariakandi": {"label": "Sariakandi · Jamuna", "lat": 24.86, "lon": 89.60,
-                   "up_id": "bahadurabad_jamuna", "up_lat": 25.18, "up_lon": 89.70},
+                   "up_id": "bahadurabad_jamuna", "up_lat": 25.18, "up_lon": 89.70,
+                   "up2_id": "pandu_brahmaputra", "up2_lat": 26.17, "up2_lon": 91.67},
     "kazipur": {"label": "Kazipur · Jamuna", "lat": 24.65, "lon": 89.70,
-                "up_id": "bahadurabad_jamuna", "up_lat": 25.18, "up_lon": 89.70},
+                "up_id": "bahadurabad_jamuna", "up_lat": 25.18, "up_lon": 89.70,
+                "up2_id": "pandu_brahmaputra", "up2_lat": 26.17, "up2_lon": 91.67},
     "sunamganj_surma": {"label": "Sunamganj · Surma", "lat": 25.07, "lon": 91.40,
-                        "up_id": "sylhet_surma", "up_lat": 24.90, "up_lon": 91.87},
+                        "up_id": "sylhet_surma", "up_lat": 24.90, "up_lon": 91.87,
+                        "up2_id": "silchar_barak", "up2_lat": 24.82, "up2_lon": 92.80},
+}
+# Extra rivers for the "unseen river" test (--extra-sites).
+EXTRA_SITES: dict[str, dict[str, Any]] = {
+    "hardinge_ganges": {"label": "Hardinge Bridge · Ganges", "lat": 24.07, "lon": 89.03,
+                        "up_id": "farakka_ganges", "up_lat": 24.80, "up_lon": 87.93,
+                        "up2_id": "patna_ganges", "up2_lat": 25.62, "up2_lon": 85.15},
+    "dalia_teesta": {"label": "Dalia · Teesta", "lat": 26.18, "lon": 89.00,
+                     "up_id": "domohani_teesta", "up_lat": 26.56, "up_lon": 88.77,
+                     "up2_id": "sevoke_teesta", "up2_lat": 26.89, "up2_lon": 88.47},
+    "goalundo_padma": {"label": "Goalundo · Padma", "lat": 23.78, "lon": 89.78,
+                       "up_id": "hardinge_ganges_up", "up_lat": 24.07, "up_lon": 89.03,
+                       "up2_id": "bahadurabad_jamuna", "up2_lat": 25.18, "up2_lon": 89.70},
+    "bhairab_meghna": {"label": "Bhairab · Meghna", "lat": 24.05, "lon": 90.98,
+                       "up_id": "sherpur_kushiyara", "up_lat": 24.63, "up_lon": 91.68,
+                       "up2_id": "silchar_barak", "up2_lat": 24.82, "up2_lon": 92.80},
 }
 
 LEADS = (1, 3, 7)
@@ -71,6 +90,13 @@ FEATURES = [
     "rain7_up_100mm",       # past 7-day upstream rain
     "monsoon",              # Jun-Oct indicator
 ]
+# v2 adds the far-upstream (India) river state, which arrives several days later.
+FEATURES_V2 = FEATURES + [
+    "log_up2_q_over_rp2",   # far-upstream river state
+    "dlog_up2_q_3d",        # far-upstream 3-day rise
+    "dlog_up2_q_7d",        # far-upstream 7-day rise
+]
+MODEL_V2_PATH = settings.DATA_DIR / "models" / "flood_exceedance_v2.json"
 
 
 # --------------------------------------------------------------------------- data
@@ -193,12 +219,14 @@ def _days(start: str, end: str) -> list[str]:
     return [(d0 + timedelta(days=i)).isoformat() for i in range((d1 - d0).days + 1)]
 
 
-def build_rows() -> tuple[list[dict[str, Any]], dict[str, Any]]:
+def build_rows(sites: dict[str, dict[str, Any]] | None = None) -> tuple[list[dict[str, Any]], dict[str, Any]]:
     rows: list[dict[str, Any]] = []
     meta: dict[str, Any] = {}
-    for site_id, s in SITES.items():
+    for site_id, s in (sites or SITES).items():
         q, q_meta = _glofas_series(site_id, s["lat"], s["lon"])
         up_q, up_meta = _glofas_series(s["up_id"], s["up_lat"], s["up_lon"])
+        up2_q, up2_meta = _glofas_series(s["up2_id"], s["up2_lat"], s["up2_lon"])
+        up2_thr = _loyo_thresholds(up2_q)
         u_name, u_lat, u_lon = ff._select_upstream_station(s["lat"], s["lon"])
         rain = _era5_series(site_id, s["lat"], s["lon"])
         up_rain = _era5_series(f"up_{u_name.split('/')[0].strip().lower()}", u_lat, u_lon)
@@ -206,6 +234,7 @@ def build_rows() -> tuple[list[dict[str, Any]], dict[str, Any]]:
         up_thr = _loyo_thresholds(up_q)
         terrain_jrc = _terrain_jrc_score(site_id, s["lat"], s["lon"])
         meta[site_id] = {"label": s["label"], "glofas_cell": q_meta, "upstream_cell": up_meta,
+                         "far_upstream_cell": up2_meta, "days_up2_q": len(up2_q),
                          "upstream_rain_station": u_name, "terrain_jrc_score": round(terrain_jrc, 1),
                          "days_q": len(q), "days_up_q": len(up_q)}
 
@@ -230,6 +259,10 @@ def build_rows() -> tuple[list[dict[str, Any]], dict[str, Any]]:
             up_t = up_q.get(d)
             if up_t is None or up_q.get(days[i - 3]) is None:
                 continue
+            up2_t = up2_q.get(d)
+            if up2_t is None or up2_q.get(days[i - 3]) is None or up2_q.get(days[i - 7]) is None:
+                continue
+            u2t = up2_thr[year]
             fut = [q.get(days[i + k]) for k in range(1, max(LEADS) + 1)]
             if any(v is None for v in fut):
                 continue
@@ -244,6 +277,9 @@ def build_rows() -> tuple[list[dict[str, Any]], dict[str, Any]]:
                 "api_local_100mm": api / 100.0,
                 "rain7_up_100mm": sum(up_rain_hist[-7:]) / 100.0,
                 "monsoon": 1.0 if int(d[5:7]) in MONSOON_MONTHS else 0.0,
+                "log_up2_q_over_rp2": math.log(max(up2_t, 1e-3) / u2t["rp2"]),
+                "dlog_up2_q_3d": math.log(max(up2_t, 1e-3) / max(up2_q[days[i - 3]], 1e-3)),
+                "dlog_up2_q_7d": math.log(max(up2_t, 1e-3) / max(up2_q[days[i - 7]], 1e-3)),
                 "exceed_now": qt >= t["rp2"],
                 # Same-day composite with discharge known (tier calibration test)
                 "score_same_day": _composite(qt, t, api, sum(rain_hist[-7:]), up_api, sum(up_rain_hist[-7:]),

@@ -33,10 +33,67 @@ from canalwatchai.main import _run_analysis_job, get_region  # noqa: E402
 
 CANAL_PILOTS = [rid for rid, reg in settings.REGIONS.items() if reg.get("module") == "canalwatch"]
 COLLECTION = "sentinel-2-l2a"
+# Extra canal sites used only to train/test the canal model (not dashboard pilots).
+# Centres are on named OSM khals that do not overlap the five pilots.
+TRAINING_SITES = {
+    "purbachal_canal": (23.831, 90.450, "Purbachal Expressway Canal · Dhaka (training site)"),
+    "dnd_canal": (23.700, 90.480, "DND Canal · Demra (training site)"),
+    "dholai_shuvadda": (23.700, 90.413, "Dholai / Shuvadda khals · Old Dhaka (training site)"),
+    "madari_khal": (22.463, 91.847, "Madari Khal · Chattogram (training site)"),
+}
+TRAINING_FILE = settings.DATA_DIR / "research" / "canal_fill_eval" / "training_sites.json"
+SCENE_DIR = settings.DATA_DIR / "research" / "canal_fill_eval" / "training_site_scenes"
 
 
-def planned_pairs(region_id: str, seasons: list[str]) -> list[tuple[str, dict, dict]]:
-    path = settings.DATA_DIR / "reference" / "sentinel2_multiyr" / f"{region_id}.json"
+def register_training_sites() -> dict[str, str]:
+    """Create (or reuse) a canalwatch region row per training site; returns name -> region id."""
+    from canalwatchai.anywhere_scan import register_dynamic_region
+    ids = json.loads(TRAINING_FILE.read_text(encoding="utf-8")) if TRAINING_FILE.is_file() else {}
+    for name, (lat, lon, label) in TRAINING_SITES.items():
+        if name not in ids:
+            region, _ = register_dynamic_region(lat, lon, radius_km=2.5, custom_name=label, module_override="canalwatch")
+            ids[name] = region["id"]
+    mark_training_sites(list(ids.values()))
+    TRAINING_FILE.parent.mkdir(parents=True, exist_ok=True)
+    TRAINING_FILE.write_text(json.dumps(ids, indent=1), encoding="utf-8")
+    return ids
+
+
+def mark_training_sites(region_ids: list[str]) -> None:
+    """Tag the rows so the dashboard's region list hides them (they are not monitoring pilots)."""
+    from canalwatchai.database import regions
+    with engine.begin() as conn:
+        conn.execute(regions.update().where(regions.c.id.in_(region_ids)).values(aoi_source="canal_model_training_site"))
+
+
+def build_scene_list(region_id: str, bbox: list[float]) -> Path:
+    """Least-cloudy Sentinel-2 scene per (year, season) for a training site, same slots as the pilots."""
+    from canalwatchai import catalog
+    path = SCENE_DIR / f"{region_id}.json"
+    if path.is_file():
+        return path
+    stac = catalog.catalog()
+    obs = []
+    for year in range(2018, 2027):
+        for season, start, end in (("dry", "01-01", "04-30"), ("post_monsoon", "10-01", "12-31")):
+            try:
+                items = list(stac.search(collections=[COLLECTION], bbox=bbox, datetime=f"{year}-{start}/{year}-{end}",
+                                         query={"eo:cloud_cover": {"lt": 25}}, max_items=10).items())
+            except Exception:
+                continue
+            items = [i for i in items if i.bbox and i.bbox[0] <= bbox[0] and i.bbox[2] >= bbox[2]
+                     and i.bbox[1] <= bbox[1] and i.bbox[3] >= bbox[3]] or items
+            if not items:
+                continue
+            best = min(items, key=lambda i: float(i.properties.get("eo:cloud_cover", 100)))
+            obs.append({"season": season, "year": year, "date": best.datetime.date().isoformat(), "scene_id": best.id})
+    SCENE_DIR.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps({"region_id": region_id, "observations": obs}, indent=1), encoding="utf-8")
+    return path
+
+
+def planned_pairs(region_id: str, seasons: list[str], path: Path | None = None) -> list[tuple[str, dict, dict]]:
+    path = path or settings.DATA_DIR / "reference" / "sentinel2_multiyr" / f"{region_id}.json"
     obs = json.loads(path.read_text(encoding="utf-8")).get("observations") or []
     pairs = []
     for season in seasons:
@@ -59,8 +116,18 @@ def main() -> None:
     ap.add_argument("--season", action="append", choices=["dry", "post_monsoon"])
     ap.add_argument("--backup", action="store_true", help="Copy the SQLite database before writing.")
     ap.add_argument("--dry-run", action="store_true")
+    ap.add_argument("--training-sites", action="store_true",
+                    help="Run the extra canal training sites instead of the dashboard pilots.")
     args = ap.parse_args()
-    regions = args.region_id or CANAL_PILOTS
+    scene_files: dict[str, Path] = {}
+    if args.training_sites:
+        ids = register_training_sites()
+        regions = list(ids.values())
+        for rid in regions:
+            scene_files[rid] = build_scene_list(rid, get_region(rid)["bbox"])
+            print(f"scenes for {rid}: {scene_files[rid]}", flush=True)
+    else:
+        regions = args.region_id or CANAL_PILOTS
     seasons = args.season or ["post_monsoon", "dry"]
 
     if args.backup and settings.DATABASE_URL.startswith("sqlite") and not args.dry_run:
@@ -74,7 +141,7 @@ def main() -> None:
     for region_id in regions:
         region = get_region(region_id)
         done = existing_pairs(region_id)
-        for season, before, after in planned_pairs(region_id, seasons):
+        for season, before, after in planned_pairs(region_id, seasons, scene_files.get(region_id)):
             label = f"{region_id} {season} {before['date']} -> {after['date']}"
             if (before["scene_id"], after["scene_id"]) in done:
                 print(f"skip (exists): {label}", flush=True)
@@ -100,7 +167,7 @@ def main() -> None:
             print(f"{state:8s} {time.time() - t0:6.1f}s  {label}" + (f"  ({error[:160]})" if error else ""), flush=True)
             summary.append({"region": region_id, "season": season, "before": before["date"], "after": after["date"],
                             "analysis_id": analysis_id, "state": state, "error": error})
-    out = settings.DATA_DIR / "research" / "canal_fill_eval" / "year_pairs_batch.json"
+    out = settings.DATA_DIR / "research" / "canal_fill_eval" / ("year_pairs_batch_training.json" if args.training_sites else "year_pairs_batch.json")
     out.parent.mkdir(parents=True, exist_ok=True)
     out.write_text(json.dumps({"finished_at_utc": datetime.now(timezone.utc).isoformat(), "runs": summary}, indent=1),
                    encoding="utf-8")
