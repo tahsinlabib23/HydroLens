@@ -2,8 +2,17 @@
 
 The canal model is trained on threshold rules, not on checked encroachment. A few hundred hand labels give the first real accuracy number. The kit is in `artifacts/canal-label-kit/`:
 
+**Easiest way:** double-click `canal_labeler.html`. Each point has links to Sentinel-2 views at the before and after dates (Copernicus Browser, ±10 days; choose "Use anonymously" or log in), plus Google Maps satellite. Pick a label from the dropdown; labels save in your browser as you go. When you're done (or want to score), click **Export CSV**, then run the score command on the downloaded file:
+
+```powershell
+.\.venv\Scripts\python.exe scripts\build_canal_label_kit.py score "$env:USERPROFILE\Downloads\canal_label_sheet_filled.csv"
+```
+
+Saved labels live in that browser only. Export now and then as a backup. To regenerate the page after a new `build`, run `scripts\canal_label_page.py`.
+
 | File | Use |
 |---|---|
+| `canal_labeler.html` | The labeling page described above. |
 | `canal_label_sheet.csv` | One row per point (210 points, 30 per canal site). Fill in `label`, `confidence`, `imagery_used` and `notes`. |
 | `canal_label_points.kml` | The same points for Google Earth Pro. |
 | `canal_label_points.geojson` | The same points for QGIS or other GIS tools. |

@@ -1,0 +1,63 @@
+"""Half-trend bank-line forecast (v3) helpers."""
+from __future__ import annotations
+
+import numpy as np
+import pytest
+
+from canalwatchai import bank_forecast as bf
+
+
+def test_constants_match_backtest_calibration():
+    assert bf.HALF_TREND_FACTOR == 0.5
+    assert bf.BAND_Z90 > bf.BAND_Z50 > 0
+
+
+def test_recent_median_rate_recovers_linear_rate():
+    t = np.arange(2015.0, 2026.0)          # yearly edges
+    y = 100.0 + 40.0 * (t - t[0])           # 40 m/yr
+    rate, note = bf._recent_median_rate(t, y)
+    assert rate == pytest.approx(40.0)
+    assert "edges" in note
+
+
+def test_recent_median_rate_uses_only_recent_window():
+    t = np.arange(2000.0, 2026.0)
+    y = np.where(t < 2020, 10.0 * (t - 2000), 200.0 - 30.0 * (t - 2020))  # direction flips in 2020
+    rate, _ = bf._recent_median_rate(t, y)  # last 5 years: only the retreat
+    assert rate < 0
+
+
+def test_recent_median_rate_robust_to_one_outlier():
+    t = np.arange(2019.0, 2026.0)
+    y = 20.0 * (t - t[0])
+    y[3] += 500.0
+    rate, _ = bf._recent_median_rate(t, y)
+    assert rate == pytest.approx(20.0, abs=5.0)
+
+
+@pytest.mark.parametrize("t", [np.array([2024.0, 2025.0]), np.array([2025.0, 2025.3, 2025.6, 2025.9])])
+def test_recent_median_rate_falls_back_to_no_change(t):
+    rate, note = bf._recent_median_rate(t, np.arange(len(t), dtype=float))
+    assert rate == 0.0
+    assert "no-change" in note
+
+
+def test_half_trend_backtest_beats_no_change_on_steady_migration():
+    t = np.arange(2010.0, 2026.0)
+    y = 30.0 * (t - t[0])
+    out = bf._half_trend_backtest(t, y)
+    assert out["status"] == "available"
+    assert out["mae_m"] < out["baseline_mae_m"]
+    assert out["skill_vs_baseline_pct"] > 0
+    assert 0 <= out["coverage_90_pct"] <= 100
+
+
+def test_half_trend_backtest_flags_short_history():
+    out = bf._half_trend_backtest(np.array([2024.0, 2025.0, 2026.0]), np.array([0.0, 1.0, 2.0]))
+    assert out["status"] == "insufficient_history"
+    assert out["mae_m"] is None
+
+
+def test_norm_cdf():
+    assert bf._norm_cdf(0.0) == pytest.approx(0.5)
+    assert bf._norm_cdf(1.645) == pytest.approx(0.95, abs=1e-3)

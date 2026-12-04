@@ -174,7 +174,10 @@ def build(per_site: int, seed: int) -> None:
 
 def score(sheet: Path) -> None:
     rows = list(csv.DictReader(sheet.open(encoding="utf-8")))
-    key = {r["point_id"]: r for r in csv.DictReader((sheet.parent / "canal_label_key.csv").open(encoding="utf-8"))}
+    key_path = sheet.parent / "canal_label_key.csv"
+    if not key_path.exists():
+        key_path = KIT_DIR / "canal_label_key.csv"
+    key = {r["point_id"]: r for r in csv.DictReader(key_path.open(encoding="utf-8"))}
     rows = [{**r, **key.get(r["point_id"], {})} for r in rows]
     lab = [r for r in rows if r.get("label", "").strip().lower() in ("filled", "choked", "clear")]
     if len(lab) < 20:
