@@ -30,6 +30,8 @@ from .land_units import estimated_land_units
 _CANAL_MLP_CACHE: dict[str, Any] = {}
 WATERWAYS_DB = settings.DATA_DIR / "reference" / "bangladesh_osm_waterways.sqlite"
 CANAL_MLP_CKPT = ml_classifier.MODELS_DIR / "canal_fill_mlp_v1.pt"
+# Pairs closer than this are seasonal snapshots, not evidence of a yearly narrowing rate.
+MIN_RATE_SPAN_YEARS = 0.75
 
 
 def _load_canal_mlp():
@@ -380,6 +382,7 @@ def forecast_region(region: dict[str, Any]) -> dict[str, Any]:
         series.append({
             "analysis_id": rec["id"],
             "date": after_dt.date().isoformat(),
+            "before_date": before_dt.date().isoformat() if before_dt else None,
             "year_float": after_dt.year + (after_dt.timetuple().tm_yday - 0.5) / 365.25,
             "span_years": round(span_years, 2),
             "water_area_before_ha": round(w_before, 3),
@@ -398,7 +401,8 @@ def forecast_region(region: dict[str, Any]) -> dict[str, Any]:
     # Deduplicate repeated runs on the exact same after-date (keep latest run)
     by_date: dict[str, dict[str, Any]] = {}
     for pt in series:
-        by_date[pt["date"]] = pt
+        # key on the full pair so a few-day pair cannot overwrite a year-scale pair sharing its after-date
+        by_date[f"{pt['before_date']}|{pt['date']}"] = pt
     clean_series = sorted(by_date.values(), key=lambda p: p["year_float"])
 
     # Static + spatial drivers available even before many scans: OSM pressure & JRC transitions
@@ -450,24 +454,41 @@ def forecast_region(region: dict[str, Any]) -> dict[str, Any]:
     ml_bare_ha = float(((ml_summary.get("bare_fill_or_built") or {}).get("area_ha")) or 0.0)
     ml_veg_ha = float(((ml_summary.get("vegetation_blockage") or {}).get("area_ha")) or 0.0)
 
-    # Estimate narrowing rate (ha/yr): blend multi-date water-area trend with recent annualized water loss
-    recent_rates = [p["annualized_loss_ha_yr"] for p in clean_series[-3:] if p["annualized_loss_ha_yr"] > 0]
-    recent_loss_rate = float(np.mean(recent_rates)) if recent_rates else latest["annualized_loss_ha_yr"]
+    # Estimate narrowing rate (ha/yr).
+    # v2: only year-scale pairs (>= MIN_RATE_SPAN_YEARS apart) count toward a yearly rate. Pairs a
+    # few days apart mostly capture post-monsoon recession, tide or cloud, and annualizing them
+    # (the old 29-day floor) turned e.g. a 10 ha / 5-day change into ~125 ha/yr.
+    year_scale = [p for p in clean_series if p["span_years"] >= MIN_RATE_SPAN_YEARS]
+    # Net (loss minus gain) per year: wetlands and canals swing up and down between years, and
+    # counting only gross water-to-land loss overstated narrowing.
+    net_rates = [(p["water_area_before_ha"] - p["water_area_after_ha"]) / p["span_years"] for p in year_scale[-3:]]
+    recent_loss_rate = max(0.0, float(np.mean(net_rates))) if net_rates else 0.0
 
+    # Water-area trend only across season-matched scenes (within 45 days of year) spanning >= 1 year.
     slope_loss_rate = 0.0
-    if len(clean_series) >= 2:
-        span_all = clean_series[-1]["year_float"] - clean_series[0]["year_float"]
-        if span_all >= 0.25:
-            t_arr = np.asarray([p["year_float"] for p in clean_series], dtype=np.float64)
-            w_arr = np.asarray([p["water_area_after_ha"] for p in clean_series], dtype=np.float64)
-            slope_water = float(np.polyfit(t_arr - t_arr[0], w_arr, 1)[0])
-            slope_loss_rate = max(0.0, -slope_water)
+    latest_doy = int(latest["date"][5:7]) * 30 + int(latest["date"][8:10])
+    season_pts = [
+        p for p in clean_series
+        if min(abs(int(p["date"][5:7]) * 30 + int(p["date"][8:10]) - latest_doy),
+               365 - abs(int(p["date"][5:7]) * 30 + int(p["date"][8:10]) - latest_doy)) <= 45
+    ]
+    if len(season_pts) >= 2 and season_pts[-1]["year_float"] - season_pts[0]["year_float"] >= 1.0:
+        t_arr = np.asarray([p["year_float"] for p in season_pts], dtype=np.float64)
+        w_arr = np.asarray([p["water_area_after_ha"] for p in season_pts], dtype=np.float64)
+        slope_water = float(np.polyfit(t_arr - t_arr[0], w_arr, 1)[0])
+        slope_loss_rate = max(0.0, -slope_water)
 
-    blended_loss_rate_ha_yr = (
-        0.55 * recent_loss_rate + 0.45 * slope_loss_rate
-        if slope_loss_rate > 0.0
-        else recent_loss_rate
-    )
+    long_trend = len(season_pts) >= 4 and season_pts[-1]["year_float"] - season_pts[0]["year_float"] >= 3.0
+    if long_trend:
+        # Enough same-season history: the multi-year net trend is the rate (no recent-pair blending).
+        blended_loss_rate_ha_yr = slope_loss_rate
+        rate_basis = f"net same-season water-area trend over {len(season_pts)} scenes"
+    elif slope_loss_rate > 0.0:
+        blended_loss_rate_ha_yr = 0.55 * recent_loss_rate + 0.45 * slope_loss_rate
+        rate_basis = "blend of recent net year-scale change and short trend"
+    else:
+        blended_loss_rate_ha_yr = recent_loss_rate
+        rate_basis = "recent net year-scale change" if year_scale else "no year-scale evidence"
 
     multiyr_obs = _load_multiyr_sentinel2(region_id)
     multiyr_stats = _season_matched_multiyr_stats(multiyr_obs)
@@ -476,8 +497,9 @@ def forecast_region(region: dict[str, Any]) -> dict[str, Any]:
         if multiyr_obs
         else None
     )
-    if multiyr_stats.get("available"):
+    if multiyr_stats.get("available") and not long_trend:
         blended_loss_rate_ha_yr = 0.60 * float(multiyr_stats["narrowing_ha_yr"]) + 0.40 * recent_loss_rate
+        rate_basis = "Sentinel-2 multi-year narrowing + recent net change"
 
     water_ref_ha = max(latest["water_area_after_ha"], latest["water_area_before_ha"], 0.5)
     month = datetime.now(timezone.utc).month
@@ -491,45 +513,64 @@ def forecast_region(region: dict[str, Any]) -> dict[str, Any]:
         # Rescale outer-box multi-year narrowing into the mapped canal corridor
         box_water = max(latest["water_area_after_ha"], latest["water_area_before_ha"], 0.5)
         corridor_ratio = max(0.15, min(1.0, water_ref_ha / box_water))
-        blended_loss_rate_ha_yr = max(corridor_ml.get("corridor_loss_ha", 0.0) * 0.65, blended_loss_rate_ha_yr * corridor_ratio)
+        # Scale the net box trend into the canal corridor (the corridor's own loss is gross, not net).
+        blended_loss_rate_ha_yr = blended_loss_rate_ha_yr * corridor_ratio
 
     rel_loss_pct_yr = min(100.0, (blended_loss_rate_ha_yr / max(water_ref_ha, 0.25)) * 100.0)
 
+    # Change signals (fill/choke areas, subpixel NDBI change) come only from a year-scale pair:
+    # in a few-day pair, mud exposed by falling water passes the "bare fill" rule.
+    latest_is_year_scale = latest["span_years"] >= MIN_RATE_SPAN_YEARS
+    ref = latest if latest_is_year_scale else (year_scale[-1] if year_scale else None)
+    use_corridor = bool(corridor_ml.get("has_osm_corridor")) and latest_is_year_scale
+
     # Driver components (0-100) for Earth/Built Filling Risk
-    fill_area_ha = (
-        float(corridor_ml["corridor_bare_fill_ha"])
-        if corridor_ml.get("has_osm_corridor") and corridor_ml.get("corridor_bare_fill_ha") is not None
-        else max(latest["bare_fill_ha"], ml_bare_ha * 0.25)
-    )
+    if use_corridor and corridor_ml.get("corridor_bare_fill_ha") is not None:
+        fill_area_ha = float(corridor_ml["corridor_bare_fill_ha"])
+    elif ref is not None:
+        fill_area_ha = max(ref["bare_fill_ha"], ml_bare_ha * 0.25)
+    else:
+        fill_area_ha = 0.0
     bare_slope_boost = max(0.0, float(multiyr_stats.get("bare_fill_slope_ha_yr") or 0.0)) * 2.5 if multiyr_stats.get("available") else 0.0
     fill_intensity = min(100.0, (fill_area_ha / max(water_ref_ha * 0.15, 0.25)) * 65.0 + rel_loss_pct_yr * 1.4 + bare_slope_boost)
     ndbi_slope_boost = max(0.0, float(multiyr_stats.get("ndbi_slope_yr") or 0.0) * 1200.0) if multiyr_stats.get("available") else 0.0
     subpixel_ndbi_sig = min(
         100.0,
-        max(0.0, latest["subpixel_ndbi_change"] * 380.0)
-        + min(40.0, (latest["subpixel_loss_ha"] / max(water_ref_ha * 0.10, 0.2)) * 35.0)
+        (max(0.0, ref["subpixel_ndbi_change"] * 380.0)
+         + min(40.0, (ref["subpixel_loss_ha"] / max(water_ref_ha * 0.10, 0.2)) * 35.0) if ref is not None else 0.0)
         + ndbi_slope_boost,
     )
     urban_pressure_score = min(100.0, (building_density_km2 / 1400.0) * 60.0 + (road_density_km_km2 / 8.0) * 40.0)
     jrc_loss_score = min(100.0, (jrc_lost_pct + 0.5 * jrc_seasonal_shift_pct) * 2.2)
 
     earth_raw = (0.38 * fill_intensity + 0.24 * subpixel_ndbi_sig + 0.23 * urban_pressure_score + 0.15 * jrc_loss_score) * fill_season_mult
-    if corridor_ml.get("ml_fill_prob_pct") is not None:
-        ml_fill_risk = min(100.0, float(corridor_ml["ml_fill_prob_pct"]) * 2.2)
+    # CanalFillMLP (retrained 2026-12-04 on 50 same-season pairs >= 270 days apart) forecasts the
+    # next year's rule-defined loss from the current corridor state. Held out it beat the best
+    # one-feature baseline (unseen pilot AUC 0.72 vs 0.69; unseen year 0.86), see
+    # docs/guides/canal-fill-evaluation-min270d.md. It is scaled against its training base rate:
+    # 50 = typical canal pixel, 100 = twice the typical chance or more.
+    ml_metrics = (_load_canal_mlp() or {}).get("metrics") or {}
+    ml_trusted = bool(ml_metrics.get("honest_evaluation"))
+    base_fill = float(ml_metrics.get("train_base_rate_fill_pct") or 0.0)
+    base_choke = float(ml_metrics.get("train_base_rate_choke_pct") or 0.0)
+    ml_fill_risk = ml_choke_risk = None
+    if ml_trusted and corridor_ml.get("ml_fill_prob_pct") is not None and base_fill > 0:
+        ml_fill_risk = min(100.0, 50.0 * float(corridor_ml["ml_fill_prob_pct"]) / base_fill)
         earth_raw = 0.68 * earth_raw + 0.32 * ml_fill_risk
     earth_fill_score = round(max(0.0, min(100.0, earth_raw)), 1)
 
     # Driver components (0-100) for Vegetation / Hyacinth Choking Risk
-    veg_area_ha = (
-        float(corridor_ml["corridor_veg_blockage_ha"])
-        if corridor_ml.get("has_osm_corridor") and corridor_ml.get("corridor_veg_blockage_ha") is not None
-        else max(latest["veg_blockage_ha"], ml_veg_ha * 0.20)
-    )
+    if use_corridor and corridor_ml.get("corridor_veg_blockage_ha") is not None:
+        veg_area_ha = float(corridor_ml["corridor_veg_blockage_ha"])
+    elif ref is not None:
+        veg_area_ha = max(ref["veg_blockage_ha"], ml_veg_ha * 0.20)
+    else:
+        veg_area_ha = 0.0
     veg_intensity = min(100.0, (veg_area_ha / max(water_ref_ha * 0.20, 0.30)) * 75.0 + rel_loss_pct_yr * 0.8)
     ndvi_sig = min(100.0, max(0.0, (latest["ndvi_after_mean"] - 0.12) * 220.0))
     veg_raw = (0.55 * veg_intensity + 0.28 * ndvi_sig + 0.17 * jrc_loss_score) * veg_season_mult
-    if corridor_ml.get("ml_choke_prob_pct") is not None:
-        ml_choke_risk = min(100.0, float(corridor_ml["ml_choke_prob_pct"]) * 2.8)
+    if ml_trusted and corridor_ml.get("ml_choke_prob_pct") is not None and base_choke > 0:
+        ml_choke_risk = min(100.0, 50.0 * float(corridor_ml["ml_choke_prob_pct"]) / base_choke)
         veg_raw = 0.68 * veg_raw + 0.32 * ml_choke_risk
     veg_choking_score = round(max(0.0, min(100.0, veg_raw)), 1)
 
@@ -581,7 +622,23 @@ def forecast_region(region: dict[str, Any]) -> dict[str, Any]:
         "status": "available",
         "region_id": region_id,
         "region_label": region.get("label", region_id),
-        "model_mode": "canal_fill_corridor_ml_v3" if corridor_ml.get("ml_roc_auc") else ("canal_fill_and_choking_predictor_v2" if multiyr_stats.get("available") else "canal_fill_and_choking_predictor_v1"),
+        "model_mode": "canal_fill_and_choking_predictor_v4",
+        "year_scale_pairs_used": len(year_scale),
+        "narrowing_rate_basis": rate_basis,
+        "narrowing_rate_ha_yr": round(blended_loss_rate_ha_yr, 3),
+        "change_signal_source": (
+            f"year-scale pair ending {ref['date']} ({ref['span_years']} yr)" if ref is not None
+            else "none: no saved pair is >= 9 months apart; scores use multi-year Sentinel-2, OSM pressure and JRC only"
+        ),
+        "short_interval_pairs_excluded_from_rate": len(clean_series) - len(year_scale),
+        "ml_used_in_score": ml_fill_risk is not None or ml_choke_risk is not None,
+        "ml_fill_risk_vs_typical": round(ml_fill_risk, 1) if ml_fill_risk is not None else None,
+        "ml_choke_risk_vs_typical": round(ml_choke_risk, 1) if ml_choke_risk is not None else None,
+        "ml_honest_evaluation": ml_metrics.get("honest_evaluation"),
+        "ml_note": ("CanalFillMLP forecasts next-year rule-defined water loss from the current corridor state. "
+                    "Trained on same-season pairs >= 270 days apart; held-out scores in "
+                    "docs/guides/canal-fill-evaluation-min270d.md. Labels are threshold rules, not field truth. "
+                    "Risk 50 = typical canal pixel, 100 = at least twice the typical chance."),
         "generated_at_utc": datetime.now(timezone.utc).isoformat(),
         "analyses_used": len(clean_series),
         "osm_corridor_masked": bool(corridor_ml.get("has_osm_corridor")),

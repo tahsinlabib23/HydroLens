@@ -97,3 +97,20 @@ $cwSnapshot = '.data/research/jamuna_december_trial/2026-12-15'
 The trial verifier checks snapshot hashes and requires two images acquired after the target date. It writes its results under the snapshot's `verification/` folder. Review the source image pairs for the same outer edge before reporting main-bank forecast scores. Missing or ambiguous edges remain unscored.
 
 Additional hand traces on a separate stretch in each pilot are saved in [the historical trace sample](jamuna-additional-historical-traces.csv); the matching overlays and comparisons are under `.data/research/jamuna_december_trial/historical/`. These traces do not enter the frozen forecasts.
+
+## App model check (2026-12-04)
+
+The app's previous bank forecast (weighted ridge + damped Holt ensemble, `bank_forecast._ensemble_predict`, annual mode) was added to the issue backfill as `app_ensemble` and scored on the same verified outcomes. It needs at least four seasonal edges, so it runs on a subset; baselines are shown on that same subset. Outputs: `.data/research/jamuna_issue_backfill_v2/` and `.data/research/jamuna_verified_outcomes_v2/` (the original folders and the December trial snapshot are unchanged; baseline scores reproduce exactly).
+
+| Pilot | Subset cases | No change | Trend | Half-trend | App ensemble |
+|---|---:|---:|---:|---:|---:|
+| Sariakandi | 3 | 66.1 m | 36.4 m | 48.0 m | 55.0 m |
+| Kazipur | 6 | 8.7 m | 12.0 m | 8.6 m | 22.4 m |
+
+The ensemble lost to half-trend at both pilots, so the app now forecasts with half-trend (last edge + 0.5 × median pairwise rate over the last five years, preferring Sentinel-2 seasonal edges). The ensemble is still reported in the API response for comparison. The unfitted monsoon/soil multiplier was removed from the forecast and is shown as context only. Nine cases is a very small sample; re-check after the December 15 trial.
+
+```powershell
+cd scripts
+..\.venv\Scripts\python.exe backtest_jamuna_issue_recovery.py --region-id sariakandi --region-id kazipur --output-dir ..\.data\research\jamuna_issue_backfill_v2
+..\.venv\Scripts\python.exe verify_jamuna_forecast_outcomes.py --region-id sariakandi --region-id kazipur --available-through 2026-12-03 --predictions-dir ..\.data\research\jamuna_issue_backfill_v2 --output-dir ..\.data\research\jamuna_verified_outcomes_v2
+```

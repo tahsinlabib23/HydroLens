@@ -116,8 +116,21 @@ export function ForecastSuiteCards({ region, activeModule }: ForecastSuiteCardsP
                 </span>
               )}
               <span className={`px-2.5 py-1 rounded-full text-[11px] font-extrabold uppercase ${tierBadge(flood.peak_risk_tier)}`}>
-                {floodScoreLabels[flood.peak_risk_tier] || 'Model score'} · {Math.round(flood.peak_risk_score)}/100
+                {floodScoreLabels[flood.peak_risk_tier] || 'Model score'} ·{' '}
+                {flood.model_mode === 'glofas_rp2_exceedance_v4'
+                  ? `${Math.round(flood.peak_risk_score)}% chance of 2-yr flood`
+                  : `${Math.round(flood.peak_risk_score)}/100`}
               </span>
+              {flood.statistical_outlook?.status === 'available' && (
+                <span
+                  className="px-2 py-0.5 rounded-full bg-slate-50 text-slate-700 border border-slate-200 text-[10px] font-bold"
+                  title={flood.statistical_outlook.notice}
+                >
+                  Statistical outlook · 1d {Math.round(100 * flood.statistical_outlook.exceedance_probability['1d'])}% ·
+                  3d {Math.round(100 * flood.statistical_outlook.exceedance_probability['3d'])}% ·
+                  7d {Math.round(100 * flood.statistical_outlook.exceedance_probability['7d'])}%
+                </span>
+              )}
             </div>
           )}
         </div>

@@ -172,9 +172,9 @@ def assess(row: dict, transect, readings: list[Reading], images: dict[str, Image
 
 
 def run(region: str, through: date, data: Path, output: Path, review_path: Path,
-        snapshot_dir: Path | None = None) -> dict:
+        snapshot_dir: Path | None = None, predictions_dir: Path | None = None) -> dict:
     reference = data / "reference"
-    source = data / "research" / "jamuna_issue_backfill" / region / "backfilled_cases.csv"
+    source = (predictions_dir or data / "research" / "jamuna_issue_backfill") / region / "backfilled_cases.csv"
     cases = read_frozen_cases(snapshot_dir, region) if snapshot_dir else read_csv(source)
     grid, transects, optical, radar, _ = load_pilot_images(
         region, reference / "sentinel2_multiyr", reference / "jamuna_stage_optical",
@@ -272,12 +272,14 @@ def main() -> None:
     parser.add_argument("--visual-review", type=Path,
                         default=ROOT / "docs" / "guides" / "jamuna-outcome-visual-review.csv")
     parser.add_argument("--snapshot-dir", type=Path, help="Use frozen predictions and post-target images only.")
+    parser.add_argument("--predictions-dir", type=Path,
+                        help="Read backfilled_cases.csv from this folder instead of research/jamuna_issue_backfill.")
     args = parser.parse_args()
     if args.snapshot_dir and args.output_dir == settings.DATA_DIR / "research" / "jamuna_verified_outcomes":
         args.output_dir = args.snapshot_dir / "verification"
     for region in args.region_id:
         print(json.dumps(run(region, args.available_through, settings.DATA_DIR, args.output_dir, args.visual_review,
-                             args.snapshot_dir),
+                             args.snapshot_dir, args.predictions_dir),
                          indent=2))
 
 

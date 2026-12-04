@@ -483,6 +483,64 @@ def _ensemble_predict(
     return pred, t_origin, sigma, blended_rate
 
 
+HALF_TREND_FACTOR = 0.5
+RATE_WINDOW_YEARS = 5.0
+RATE_MIN_POINTS = 3
+RATE_MIN_SPAN_YEARS = 650.0 / 365.25
+
+
+def _recent_median_rate(t: np.ndarray, y: np.ndarray, *, window_years: float = RATE_WINDOW_YEARS) -> tuple[float, str]:
+    """Median of pairwise rates over the last `window_years` (Theil-Sen slope), as in the backtest.
+
+    Falls back to 0 (no-change) when there are too few points or too short a span."""
+    mask = t > float(t[-1]) - window_years
+    tw, yw = t[mask], y[mask]
+    if len(tw) < RATE_MIN_POINTS or float(tw[-1] - tw[0]) < RATE_MIN_SPAN_YEARS:
+        return 0.0, "too few recent edges; no-change"
+    rates = [
+        (yw[j] - yw[i]) / (tw[j] - tw[i])
+        for i in range(len(tw)) for j in range(i + 1, len(tw)) if tw[j] - tw[i] > 1e-6
+    ]
+    if not rates:
+        return 0.0, "too few recent edges; no-change"
+    return float(np.median(rates)), f"{len(tw)} edges over the last {window_years:.0f} years"
+
+
+def _half_trend_backtest(t: np.ndarray, y: np.ndarray) -> dict[str, Any]:
+    """Walk-forward one-step check of half-trend vs no-change on this transect's own history."""
+    err_half: list[float] = []
+    err_none: list[float] = []
+    covered: list[bool] = []
+    for j in range(RATE_MIN_POINTS, len(t)):
+        th, yh = t[:j], y[:j]
+        rate, _ = _recent_median_rate(th, yh)
+        dt = float(t[j] - th[-1])
+        if dt <= 0:
+            continue
+        e = float(yh[-1] + HALF_TREND_FACTOR * rate * dt - y[j])
+        if len(err_half) >= 2:  # interval from errors seen *before* this step only
+            sigma_prior = max(15.0, float(np.sqrt(np.mean(np.asarray(err_half) ** 2))))
+            covered.append(abs(e) <= 1.645 * sigma_prior * math.sqrt(max(dt, 0.25)))
+        err_half.append(e)
+        err_none.append(float(yh[-1] - y[j]))
+    if len(err_half) < 2:
+        return {"status": "insufficient_history", "evaluated_points": len(err_half), "mae_m": None, "rmse_m": None}
+    eh, en = np.asarray(err_half), np.asarray(err_none)
+    mae_h, mae_n = float(np.mean(np.abs(eh))), float(np.mean(np.abs(en)))
+    return {
+        "status": "available",
+        "method": "walk-forward one-step, half-trend vs no-change",
+        "evaluated_points": len(err_half),
+        "mae_m": round(mae_h, 1),
+        "rmse_m": round(float(np.sqrt(np.mean(eh ** 2))), 1),
+        "bias_m": round(float(np.mean(eh)), 1),
+        "baseline": "no_change",
+        "baseline_mae_m": round(mae_n, 1),
+        "skill_vs_baseline_pct": round((1.0 - mae_h / mae_n) * 100.0, 1) if mae_n > 0 else None,
+        "coverage_90_pct": round(100.0 * float(np.mean(covered)), 1) if covered else None,
+    }
+
+
 def _detect_regime_shift(t: np.ndarray, y: np.ndarray, long_term_rate: float) -> dict[str, Any]:
     recent_mask = t >= (float(t[-1]) - 3.0)
     if np.count_nonzero(recent_mask) < 4:
@@ -627,7 +685,7 @@ def forecast_transect(
         return {
             "status": "insufficient_valid_edges",
             "region_id": region["id"],
-            "model_mode": "experimental_jrc_time_series_forecast_v2",
+            "model_mode": "half_trend_bank_forecast_v3",
             "valid_annual_edges": len(annual_pts),
             "valid_monthly_edges": len(monthly_pts),
             "live_satellite_anchor_count": len(s2_recent_anchors),
@@ -654,31 +712,43 @@ def forecast_transect(
     t = np.asarray(t_list, dtype=np.float64)
     y = np.asarray(y_list, dtype=np.float64)
 
-    _, t_origin, sigma, blended_rate = _ensemble_predict(
+    # v3: the central estimate is the "half-trend" baseline (last edge + half the
+    # recent median pairwise rate). In the Jamuna Dec-15 backtest the previous
+    # ridge+Holt ensemble scored worse than half-trend at both pilots on the
+    # cases where both could run (Sariakandi 55.0 vs 48.0 m MAE, n=3; Kazipur
+    # 22.4 vs 8.6 m, n=6), and half-trend was never the worst baseline.
+    # The ensemble is still computed and reported for comparison only.
+    _, t_origin, sigma_legacy, legacy_rate = _ensemble_predict(
         t, y, np.array([t[-1]], dtype=np.float64), seasonal=seasonal, half_life=half_life
     )
-    backtest = _walk_forward_backtest(t, y, seasonal=seasonal, half_life=half_life)
-    sigma_eff = max(sigma, float(backtest["rmse_m"])) if backtest.get("rmse_m") else sigma
+    legacy_backtest = _walk_forward_backtest(t, y, seasonal=seasonal, half_life=half_life)
+    # The backtest validated the rate on one-per-season Sentinel-2 edges; prefer that series.
+    recent_rate, rate_basis = 0.0, "too few recent edges; no-change"
+    if len(all_s2_pts) >= RATE_MIN_POINTS:
+        t_s2 = np.asarray([float(p["year_float"]) for p in all_s2_pts], dtype=np.float64)
+        y_s2 = np.asarray([float(p["shoreline_position_m"]) for p in all_s2_pts], dtype=np.float64)
+        recent_rate, rate_basis = _recent_median_rate(t_s2, y_s2)
+        rate_basis = f"Sentinel-2 seasonal: {rate_basis}"
+    if rate_basis.endswith("no-change"):
+        recent_rate, rate_basis = _recent_median_rate(t, y)
+    central_rate = HALF_TREND_FACTOR * recent_rate
+    backtest = _half_trend_backtest(t, y)
+    sigma_eff = float(backtest["rmse_m"]) if backtest.get("rmse_m") else max(sigma_legacy, 15.0)
+    sigma_eff = max(sigma_eff, 15.0)
+    t_origin = float(t[-1])
     last_observed_m = float(y[-1])
-    regime_shift = _detect_regime_shift(t, y, blended_rate)
+    regime_shift = _detect_regime_shift(t, y, recent_rate)
+    # Hydro/soil multiplier is reported as context only: its factors were never fitted or backtested.
     monsoon_cov = _monsoon_covariate(region)
 
-    # Apply hydro-geomorphic sensitivity across near-term horizons (strongest at 90d, tapering at 1y)
-    cov_mult_90 = float(monsoon_cov["combined_90d_multiplier"])
-    cov_mult_1y = 1.0 + (cov_mult_90 - 1.0) * 0.45
-
     horizons_spec = [
-        ("90_days", "90 days", 0.25, cov_mult_90),
-        ("1_year", "1 year", 1.0, cov_mult_1y),
-        ("3_years", "3 years", 3.0, 1.0),
+        ("90_days", "90 days", 0.25),
+        ("1_year", "1 year", 1.0),
+        ("3_years", "3 years", 3.0),
     ]
     horizons: list[dict[str, Any]] = []
-    for key, label, dt_years, cov_mult in horizons_spec:
-        t_target = np.array([t_origin + dt_years], dtype=np.float64)
-        pred_arr, _, _, _ = _ensemble_predict(t, y, t_target, seasonal=seasonal, half_life=half_life)
-        pred_raw = float(pred_arr[0])
-        raw_delta = pred_raw - last_observed_m
-        pred_raw = last_observed_m + raw_delta * cov_mult
+    for key, label, dt_years in horizons_spec:
+        pred_raw = last_observed_m + central_rate * dt_years
         pred_clamped = max(0.0, min(transect_len, pred_raw))
 
         scale = math.sqrt(max(dt_years, 0.25))
@@ -729,28 +799,36 @@ def forecast_transect(
     return {
         "status": "available",
         "region_id": region["id"],
-        "model_mode": "ensemble_hydro_erosion_forecast_v2",
+        "model_mode": "half_trend_bank_forecast_v3",
         "model_description": (
-            "Ensemble Ridge damped-trend/seasonal + Damped Holt filter anchored to 2018–2026 Sentinel-2 & live scans"
-            if anchor_count
-            else "Ensemble Ridge damped-trend/seasonal + Damped Holt filter (JRC historical baseline)"
+            "Half-trend baseline: last observed edge + 0.5 × recent median pairwise rate "
+            f"({rate_basis}); selected by the Jamuna Dec-15 bankline backtest"
         ),
         "basis_series": basis,
         "live_satellite_anchor_count": anchor_count,
         "last_observed_period": last_period,
         "last_observed_position_m": round(last_observed_m, 1),
         "last_observed_point_wgs84": _position_to_wgs84(coordinates, last_observed_m, transect_len),
-        "fitted_trend_m_per_year": round(blended_rate, 2),
+        "fitted_trend_m_per_year": round(central_rate, 2),
+        "recent_median_rate_m_per_year": round(recent_rate, 2),
         "regime_shift": regime_shift,
         "residual_std_m": round(sigma_eff, 1),
         "backtest": backtest,
-        "monsoon_covariate": monsoon_cov,
+        "legacy_ensemble": {
+            "note": "Previous ridge + damped-Holt ensemble, kept for comparison; not used for the forecast.",
+            "fitted_rate_m_per_year": round(legacy_rate, 2),
+            "backtest": legacy_backtest,
+        },
+        "monsoon_covariate": {**monsoon_cov, "applied_to_forecast": False,
+                              "note": "Context only: multiplier factors are unfitted and were removed from the forecast in v3."},
+        "evaluation_reference": "docs/guides/jamuna-bankline-backtest.md",
         "horizons": horizons,
         "transect_length_m": round(transect_len, 1),
         "coordinates_wgs84": coordinates,
         "caveat": (
-            "Ensemble statistical + hydro-geomorphic screening forecast anchored to observed JRC & Sentinel edges. "
-            "Positive shift moves toward the land-side endpoint. Not an official BWDB survey or guarantee."
+            "Statistical screening forecast from observed JRC & Sentinel water edges (half-trend baseline). "
+            "Bands come from this transect's own walk-forward errors. Positive shift moves toward the land-side "
+            "endpoint. Satellite water edges are not surveyed banklines; not an official BWDB forecast."
         ),
         "measured": measured,
     }

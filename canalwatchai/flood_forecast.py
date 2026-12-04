@@ -513,6 +513,166 @@ def _compute_api_series(past_rain: list[float], decay: float = 0.85) -> float:
     return api
 
 
+# --------------------------------------------------------------------------
+# v4 calibrated tiers (see docs/guides/flood-daily-evaluation.md)
+#
+# A 1997-2024 daily evaluation showed the v3 composite score put 9,000 of
+# 9,354 "warning or above" monsoon days below the 2-year flood (false-alarm
+# ratio 0.96): the 0.5/0.3/0.2 weights push ordinary monsoon flows over 60.
+# v4 ties tiers to the 2-year/5-year return periods of the forecast discharge,
+# expresses risk as a probability, and adds a statistical exceedance outlook
+# trained (LOYO-validated) on GloFAS reanalysis + ERA5.
+# --------------------------------------------------------------------------
+EXCEEDANCE_MODEL_PATH = settings.DATA_DIR / "models" / "flood_exceedance_v1.json"
+STATE_MODEL_MAX_DISTANCE_DEG = 0.5
+_TIER_RANK = {"normal": 0, "watch": 1, "warning": 2, "severe": 3}
+
+
+def _load_exceedance_model() -> dict[str, Any] | None:
+    try:
+        model = json.loads(EXCEEDANCE_MODEL_PATH.read_text(encoding="utf-8"))
+        return model if isinstance(model.get("leads"), dict) and model.get("features") else None
+    except Exception:
+        return None
+
+
+def _ensemble_exceedance_probability(row: dict[str, Any], threshold: float | None) -> float | None:
+    """P(Q >= threshold) from the GloFAS ensemble summary (min, p25, median, p75, max),
+    using a piecewise-linear CDF between those quantiles."""
+    if threshold is None or threshold <= 0:
+        return None
+    pts = [
+        (row.get("discharge_min_m3s"), 0.0),
+        (row.get("discharge_p25_m3s"), 0.25),
+        (row.get("discharge_median_m3s"), 0.5),
+        (row.get("discharge_p75_m3s"), 0.75),
+        (row.get("discharge_max_m3s"), 1.0),
+    ]
+    pts = [(float(q), c) for q, c in pts if q is not None]
+    if not pts:
+        return None
+    if len(pts) == 1:
+        return 1.0 if pts[0][0] >= threshold else 0.0
+    pts.sort()
+    if threshold <= pts[0][0]:
+        return 1.0 - pts[0][1] if pts[0][1] > 0 else 1.0
+    if threshold > pts[-1][0]:
+        return 0.0
+    for (q0, c0), (q1, c1) in zip(pts, pts[1:]):
+        if q0 <= threshold <= q1:
+            cdf = c0 if q1 == q0 else c0 + (c1 - c0) * (threshold - q0) / (q1 - q0)
+            return max(0.0, min(1.0, 1.0 - cdf))
+    return 0.0
+
+
+def _series_by_day(payload: dict[str, Any] | None) -> dict[str, float]:
+    daily = (payload or {}).get("daily") or {}
+    vals = daily.get("river_discharge") or daily.get("river_discharge_median") or []
+    out: dict[str, float] = {}
+    for day, v in zip(daily.get("time") or [], vals):
+        if v is not None and math.isfinite(float(v)):
+            out[str(day)] = float(v)
+    return out
+
+
+def _state_outlook(
+    lat: float,
+    lon: float,
+    today_iso: str,
+    local_q: dict[str, float],
+    rp2_local: float | None,
+    api_local_mm: float,
+) -> dict[str, Any]:
+    """Statistical P(discharge >= 2-yr flood within 1/3/7 days) from today's observed state.
+
+    Only applied near a site the model was trained on (Jamuna, Surma); elsewhere it
+    returns status not_applicable instead of extrapolating."""
+    model = _load_exceedance_model()
+    if model is None:
+        return {"status": "model_not_installed"}
+    if rp2_local is None or rp2_local <= 0:
+        return {"status": "no_return_period_baseline"}
+    sites = model.get("sites") or {}
+    best: tuple[float, str, dict[str, Any]] | None = None
+    for sid, s in sites.items():
+        d = math.hypot(float(s["lat"]) - lat, float(s["lon"]) - lon)
+        if best is None or d < best[0]:
+            best = (d, sid, s)
+    if best is None or best[0] > STATE_MODEL_MAX_DISTANCE_DEG:
+        return {"status": "not_applicable",
+                "notice": "Statistical outlook is trained only for the Jamuna and Surma sites; not extrapolated here."}
+    _, site_id, site = best
+
+    past_days = sorted(d for d in local_q if d < today_iso)
+    if len(past_days) < 8:
+        return {"status": "insufficient_recent_discharge"}
+    t, t3, t7 = past_days[-1], past_days[-4], past_days[-8]
+
+    up_id = str(site.get("upstream_id") or f"{site_id}_upstream")
+    up_lat, up_lon, _ = _snap_glofas_main_channel(up_id, float(site["upstream_lat"]), float(site["upstream_lon"]))
+    up_q = _series_by_day(_fetch_glofas_forecast(up_id, up_lat, up_lon))
+    up_clim = _fetch_glofas_climatology(up_id, up_lat, up_lon)
+    up_rp2 = (up_clim or {}).get("rp2_m3s")
+    up_past = sorted(d for d in up_q if d < today_iso)
+    if not up_rp2 or len(up_past) < 4:
+        return {"status": "upstream_discharge_unavailable"}
+
+    up_name, u_lat, u_lon = _select_upstream_station(lat, lon)
+    up_rain_payload = _fetch_rain_window(site_id, u_lat, u_lon, suffix="upstream_rain")
+    up_daily = (up_rain_payload or {}).get("daily") or {}
+    up_past_rain = [
+        max(0.0, float(v)) if v is not None and math.isfinite(float(v)) else 0.0
+        for d, v in zip(up_daily.get("time") or [], up_daily.get("precipitation_sum") or [])
+        if str(d) < today_iso
+    ]
+
+    feats = {
+        "log_q_over_rp2": math.log(max(local_q[t], 1e-3) / rp2_local),
+        "dlog_q_3d": math.log(max(local_q[t], 1e-3) / max(local_q[t3], 1e-3)),
+        "dlog_q_7d": math.log(max(local_q[t], 1e-3) / max(local_q[t7], 1e-3)),
+        "log_up_q_over_rp2": math.log(max(up_q[up_past[-1]], 1e-3) / float(up_rp2)),
+        "dlog_up_q_3d": math.log(max(up_q[up_past[-1]], 1e-3) / max(up_q[up_past[-4]], 1e-3)),
+        "api_local_100mm": api_local_mm / 100.0,
+        "rain7_up_100mm": sum(up_past_rain[-7:]) / 100.0,
+        "monsoon": 1.0 if int(today_iso[5:7]) in {6, 7, 8, 9, 10} else 0.0,
+    }
+    mean, std = model["feature_mean"], model["feature_std"]
+    probs: dict[str, float] = {}
+    for lead, coef in model["leads"].items():
+        z = float(coef["intercept"])
+        for f in model["features"]:
+            z += float(coef["weights"][f]) * (feats[f] - float(mean[f])) / (float(std[f]) or 1.0)
+        probs[lead] = round(1.0 / (1.0 + math.exp(-max(-30.0, min(30.0, z)))), 3)
+    thresholds = model.get("decision_threshold") or {}
+    return {
+        "status": "available",
+        "model": model.get("model"),
+        "trained_site": site_id,
+        "issue_date": t,
+        "exceedance_probability": probs,
+        "decision_threshold": thresholds,
+        "alert": {lead: probs[lead] >= float(thresholds.get(lead, 0.5)) for lead in probs},
+        "loyo_skill": model.get("loyo_skill"),
+        "upstream_discharge_m3s": round(up_q[up_past[-1]], 1),
+        "upstream_vs_rp2_pct": round(up_q[up_past[-1]] / float(up_rp2) * 100.0, 1),
+        "notice": ("Calibrated on 1997–2024 GloFAS reanalysis + ERA5 (leave-one-year-out). "
+                   "Probability that GloFAS discharge reaches the local 2-year flood; not gauge-verified."),
+    }
+
+
+def _calibrated_tier(q_med: float | None, p_rp2: float | None, rp2: float | None, rp5: float | None,
+                     p_state: float | None, state_threshold: float | None) -> str:
+    if q_med is not None and rp5 and q_med >= rp5:
+        return "severe"
+    if (q_med is not None and rp2 and q_med >= rp2) or (p_rp2 is not None and p_rp2 >= 0.5):
+        return "warning"
+    if (p_rp2 is not None and p_rp2 >= 0.2) or (
+        p_state is not None and state_threshold is not None and p_state >= state_threshold
+    ):
+        return "watch"
+    return "normal"
+
+
 def forecast_region(region: dict[str, Any]) -> dict[str, Any]:
     """Compute a 14-day multi-driver flood risk forecast for any Bangladesh region."""
     region_id = str(region["id"])
@@ -677,10 +837,27 @@ def forecast_region(region: dict[str, Any]) -> dict[str, Any]:
     except Exception:
         exp_summary = None
 
+    # Statistical exceedance outlook from today's observed river/rain state
+    rp2_val = thresholds.get("rp2_m3s")
+    rp5_val = thresholds.get("rp5_m3s")
+    try:
+        state_outlook = _state_outlook(lat, lon, today_iso, _series_by_day(glofas_payload), rp2_val, api_current)
+    except Exception as exc:  # never let the optional outlook break the forecast
+        state_outlook = {"status": "error", "notice": type(exc).__name__}
+    state_probs = state_outlook.get("exceedance_probability") or {}
+    state_thr = state_outlook.get("decision_threshold") or {}
+
+    def _state_for_lead(lead_days: int) -> tuple[float | None, float | None]:
+        for key, n in (("1d", 1), ("3d", 3), ("7d", 7)):
+            if lead_days <= n and key in state_probs:
+                return float(state_probs[key]), float(state_thr.get(key, 0.5))
+        return None, None
+
+    calibrated = rp2_val is not None
     # Build 14-day daily risk series
     daily_series: list[dict[str, Any]] = []
     running_api = api_current
-    for row in forecast_rows:
+    for lead_idx, row in enumerate(forecast_rows, start=1):
         day_str = row["date"]
         q_med = row["discharge_median_m3s"]
         rain_mm = forecast_rain_by_day.get(day_str, 0.0)
@@ -702,15 +879,28 @@ def forecast_region(region: dict[str, Any]) -> dict[str, Any]:
         else:
             rain_api_score = local_rain_api_score
         composite = 0.50 * discharge_score + 0.30 * rain_api_score + 0.20 * terrain_jrc_score
-        score = round(max(0.0, min(100.0, composite)), 1)
+        legacy_score = round(max(0.0, min(100.0, composite)), 1)
+
+        p_rp2 = _ensemble_exceedance_probability(row, rp2_val)
+        p_state, state_cut = _state_for_lead(lead_idx)
+        if calibrated:
+            # Risk score = chance (0-100) that discharge reaches the 2-year flood.
+            probs = [p for p in (p_rp2, p_state) if p is not None]
+            score = round(100.0 * max(probs), 1) if probs else 0.0
+            tier = _calibrated_tier(q_med, p_rp2, rp2_val, rp5_val, p_state, state_cut)
+        else:
+            score, tier = legacy_score, _risk_tier(legacy_score)
 
         daily_series.append({
             **row,
             "rain_forecast_mm": rain_mm,
             "soil_saturation_api_mm": round(running_api, 1),
             "discharge_percentile": round(pct_rank, 1) if pct_rank is not None else None,
+            "rp2_exceedance_probability": round(p_rp2, 3) if p_rp2 is not None else None,
+            "statistical_exceedance_probability": p_state,
+            "legacy_composite_score": legacy_score,
             "risk_score": score,
-            "risk_tier": _risk_tier(score),
+            "risk_tier": tier,
         })
 
     if not daily_series:
@@ -720,7 +910,7 @@ def forecast_region(region: dict[str, Any]) -> dict[str, Any]:
             "notice": "No forecast horizon points returned by GloFAS.",
         }
 
-    peak_day = max(daily_series, key=lambda r: r["risk_score"])
+    peak_day = max(daily_series, key=lambda r: (_TIER_RANK[r["risk_tier"]], r["risk_score"]))
     first_q = daily_series[0]["discharge_median_m3s"]
     last_q = daily_series[-1]["discharge_median_m3s"]
     if first_q is not None and last_q is not None and first_q > 1.0:
@@ -733,6 +923,11 @@ def forecast_region(region: dict[str, Any]) -> dict[str, Any]:
     peak_q_row = max(peak_q_rows, key=lambda r: float(r["discharge_median_m3s"])) if peak_q_rows else daily_series[0]
 
     tier_text = {
+        "normal": "Low flood likelihood",
+        "watch": "Possible flooding (watch)",
+        "warning": "Flooding likely at or above the 2-year flood level",
+        "severe": "Major flooding at or above the 5-year flood level",
+    }[peak_day["risk_tier"]] if calibrated else {
         "normal": "Low experimental flood risk score",
         "watch": "Moderate experimental flood risk score",
         "warning": "High experimental flood risk score",
@@ -755,8 +950,12 @@ def forecast_region(region: dict[str, Any]) -> dict[str, Any]:
         if rp_assessment.get("peak_vs_rp2_pct") is not None
         else ""
     )
+    score_phrase = (
+        f"peak {peak_day['risk_score']:.0f}% chance of reaching the 2-year flood, on {peak_day['date']}"
+        if calibrated else f"peak score {peak_day['risk_score']:.0f}/100 on {peak_day['date']}"
+    )
     plain_summary = (
-        f"{tier_text} over the next 14 days (peak score {peak_day['risk_score']:.0f}/100 on {peak_day['date']}). "
+        f"{tier_text} over the next 14 days ({score_phrase}). "
         f"Forecast river flow peaks around {peak_q_row['discharge_median_m3s'] or '—'} m³/s ({trend}), "
         f"with {rain_7d_forecast:.1f} mm rain forecast over 7 days and {api_current:.1f} mm current soil moisture (API).{upstream_note}{rp_note} "
         f"Zone exposure: {buildings_n:,} buildings, {schools_n} schools, ~{residents_n:,} residents."
@@ -766,7 +965,14 @@ def forecast_region(region: dict[str, Any]) -> dict[str, Any]:
         "status": "available",
         "region_id": region_id,
         "region_label": region.get("label", region_id),
-        "model_mode": "glofas_28yr_return_period_v3",
+        "model_mode": "glofas_rp2_exceedance_v4" if calibrated else "glofas_composite_v3_uncalibrated_fallback",
+        "risk_score_meaning": (
+            "Chance (0-100%) that discharge reaches the local 2-year flood (GloFAS ensemble, "
+            "plus the statistical outlook for days 1-7 where trained)"
+            if calibrated else "Uncalibrated composite index (no multi-decade baseline for this cell)"
+        ),
+        "statistical_outlook": state_outlook,
+        "evaluation_reference": "docs/guides/flood-daily-evaluation.md",
         "generated_at_utc": datetime.now(timezone.utc).isoformat(),
         "peak_risk_score": peak_day["risk_score"],
         "peak_risk_tier": peak_day["risk_tier"],
@@ -796,9 +1002,10 @@ def forecast_region(region: dict[str, Any]) -> dict[str, Any]:
             "longitude": glofas_payload.get("longitude") if glofas_payload else snap_lon,
         },
         "caveat": (
-            "Multi-driver 14-day screening forecast combining Copernicus GloFAS v4 ensemble discharge (~5 km) "
-            "with a 28-year (1997–2024) return-period baseline, Open-Meteo precipitation & antecedent soil moisture, "
-            "1984–2024 JRC water occurrence, and OSM exposure. Nearest BWDB danger levels are static benchmarks, "
-            "not live river gauge telemetry — check FFWC for official warnings."
+            "14-day screening forecast. Tiers follow Copernicus GloFAS v4 ensemble discharge against a 28-year "
+            "(1997–2024) return-period baseline (watch: ≥20% chance of the 2-year flood; warning: median at/above "
+            "it or ≥50% chance; severe: median at/above the 5-year flood). Rain, soil moisture, JRC occurrence and "
+            "terrain are shown as context; a 1997–2024 evaluation found they did not improve discrimination. "
+            "Nearest BWDB danger levels are static benchmarks, not live gauge telemetry — check FFWC for official warnings."
         ),
     }

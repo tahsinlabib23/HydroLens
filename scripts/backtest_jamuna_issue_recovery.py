@@ -28,6 +28,31 @@ TRACE_MISMATCH_M = 100
 HOLDOUT_YEARS = {2025, 2026}
 HOLDOUT_BLOCKS = {"block_01", "block_04"}
 MODELS = ("no_change", "recent_trend", "half_trend")
+# The production bank_forecast ensemble (weighted ridge + damped Holt) is scored as
+# an extra model on its own subset: it needs >= 4 seasonal points.
+APP_MODEL = "app_ensemble"
+APP_MIN_POINTS = 4
+
+
+def _decimal_year(day: date) -> float:
+    start = date(day.year, 1, 1)
+    return day.year + (day - start).days / ((date(day.year + 1, 1, 1) - start).days)
+
+
+def app_ensemble_forecast(history: list[dict], target: date) -> float | str:
+    """Same estimator the app runs on Sentinel-2 seasonal edges (bank_forecast._ensemble_predict,
+    annual mode, half-life 12 y), fitted only on edges available before the issue cutoff."""
+    if len(history) < APP_MIN_POINTS:
+        return ""
+    import sys
+    if str(ROOT) not in sys.path:
+        sys.path.insert(0, str(ROOT))
+    from canalwatchai import bank_forecast
+    t = np.asarray([_decimal_year(e["day"]) for e in history], dtype=float)
+    y = np.asarray([float(e["position"]) for e in history], dtype=float)
+    pred, *_ = bank_forecast._ensemble_predict(t, y, np.asarray([_decimal_year(target)]),
+                                               seasonal=False, half_life=12.0)
+    return float(pred[0])
 
 
 def read_csv(path: Path) -> list[dict]:
@@ -200,6 +225,8 @@ def predict(row: dict, archived: dict[int, dict], recovered: dict[int, dict | No
     history = [edge for year, edge in sorted(seasonal.items())
                if cutoff.year - TRAIN_WINDOW_YEARS < year <= cutoff.year and edge is not None]
     initial = start["position"] if start else ""
+    full_history = [edge for year, edge in sorted(seasonal.items()) if year <= cutoff.year and edge is not None]
+    app = app_ensemble_forecast(full_history, target) if start else ""
     trend = damped = ""
     if start and len(history) >= MIN_TRAIN_POINTS and (start["day"] - history[0]["day"]).days >= 650:
         rates = [(b["position"] - a["position"]) * DAYS_PER_YEAR / (b["day"] - a["day"]).days
@@ -226,6 +253,7 @@ def predict(row: dict, archived: dict[int, dict], recovered: dict[int, dict | No
         "no_change_position_m": initial,
         "recent_trend_position_m": trend,
         "half_trend_position_m": damped,
+        f"{APP_MODEL}_position_m": app,
         "held_out_season": target.year in HOLDOUT_YEARS,
         "held_out_reach": row["reach_block"] in HOLDOUT_BLOCKS,
     }
@@ -243,6 +271,14 @@ def score_cases(rows: list[dict]) -> dict:
         for model in MODELS:
             forecast = np.asarray([row[f"{model}_position_m"] for row in paired], dtype=float)
             result[f"{model}_mae_m"] = round(float(np.mean(np.abs(forecast - actual))), 2)
+        # Production ensemble on the subset where it can run, with baselines on that same subset
+        app_rows = [row for row in paired if str(row.get(f"{APP_MODEL}_position_m", "")) not in ("", "nan")]
+        result[f"{APP_MODEL}_cases"] = len(app_rows)
+        if app_rows:
+            a_actual = np.asarray([row["verification_position_reviewed_m"] for row in app_rows], dtype=float)
+            for model in (*MODELS, APP_MODEL):
+                f = np.asarray([row[f"{model}_position_m"] for row in app_rows], dtype=float)
+                result[f"{APP_MODEL}_subset_{model}_mae_m"] = round(float(np.mean(np.abs(f - a_actual))), 2)
     return result
 
 

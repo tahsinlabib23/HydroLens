@@ -129,7 +129,22 @@ def _binary_roc_auc(y_true: np.ndarray, y_score: np.ndarray) -> float | None:
     return round(float(auc), 4)
 
 
+MIN_INTERVAL_DAYS_DEFAULT = 270
+MIN_RASTERS = 6
+
+
+def _scene_day(item_id: str):
+    import re
+    m = re.search(r"_(\d{8})T", item_id or "")
+    return datetime.strptime(m.group(1), "%Y%m%d").date() if m else None
+
+
 def main() -> None:
+    import argparse
+    ap = argparse.ArgumentParser(description=__doc__)
+    ap.add_argument("--min-interval-days", type=int, default=MIN_INTERVAL_DAYS_DEFAULT,
+                    help="Skip scene pairs closer than this; few-day pairs mostly capture water recession, not fill.")
+    args = ap.parse_args()
     torch.set_num_threads(4)
     torch.manual_seed(42)
     np.random.seed(42)
@@ -158,9 +173,19 @@ def main() -> None:
 
     X_train, y_train, X_test, y_test = [], [], [], []
     used_rasters = 0
+    used_pairs: set[tuple[str, str, str]] = set()
+    skipped_short = skipped_dup = 0
 
     for rec in rows:
         rid = rec["region_id"]
+        pair = (rid, rec.get("before_item") or "", rec.get("after_item") or "")
+        b_day, a_day = _scene_day(pair[1]), _scene_day(pair[2])
+        if not b_day or not a_day or (a_day - b_day).days < args.min_interval_days:
+            skipped_short += 1
+            continue
+        if pair in used_pairs:
+            skipped_dup += 1
+            continue
         fname = rec.get("after_raster")
         if not fname:
             continue
@@ -218,6 +243,7 @@ def main() -> None:
             continue
 
         used_rasters += 1
+        used_pairs.add(pair)
         label = np.full((h, w), -1, dtype=np.int64)
         is_bare = wloss & ((andbi >= 0.0) | (absi >= 0.05))
         is_veg = wloss & (~is_bare) & (andvi >= 0.25)
@@ -258,6 +284,13 @@ def main() -> None:
                 X_test.append(feats[idx_i])
                 y_test.append(int(labs[idx_i]))
 
+    print(f"[canal_fill_ml] pairs used={used_rasters} | skipped short (<{args.min_interval_days} d)={skipped_short} | duplicates={skipped_dup}", flush=True)
+    if used_rasters < MIN_RASTERS:
+        raise SystemExit(
+            f"Only {used_rasters} distinct year-scale scene pairs; need >= {MIN_RASTERS}. Run same-season paired analyses "
+            "a year or more apart for each canal pilot (or import field labels) before retraining. The existing "
+            "checkpoint was left unchanged. Evaluate with scripts/evaluate_canal_fill.py."
+        )
     Xtr = np.asarray(X_train, dtype=np.float32)
     ytr = np.asarray(y_train, dtype=np.int64)
     Xte = np.asarray(X_test, dtype=np.float32)
