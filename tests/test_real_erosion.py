@@ -42,3 +42,21 @@ def test_hotspots_layer_labels(tmp_path, monkeypatch):
     assert out["metadata"]["hotspots"] == 1
     monkeypatch.setattr(re_, "HOTSPOTS_PATH", tmp_path / "none.geojson")
     assert re_.load_hotspots() is None
+
+
+def test_erosion_probability_polygons_by_class():
+    import sys
+    from pathlib import Path
+    sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
+    import numpy as np
+    from affine import Affine
+    import build_erosion_probability as bep
+    prob = np.zeros((40, 40), np.float32)
+    prob[:, :10] = 0.7; prob[:, 10:20] = 0.5; prob[:, 20:30] = 0.3
+    land = np.ones((40, 40), bool)
+    tf = Affine(30, 0, 500000, 0, -30, 2700000)
+    feats = bep.class_polygons(prob, land, tf, "EPSG:32646", simplify_m=0)
+    assert sorted({f["properties"]["class"] for f in feats}) == ["high", "moderate", "very high"]
+    assert all(-180 <= f["geometry"]["coordinates"][0][0][0] <= 180 for f in feats)
+    land[:, :10] = False  # water now: not shown
+    assert "very high" not in {f["properties"]["class"] for f in bep.class_polygons(prob, land, tf, "EPSG:32646", simplify_m=0)}

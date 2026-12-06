@@ -383,6 +383,15 @@ def real_erosion_geojson() -> dict[str, Any]:
     return result
 
 
+@app.get("/api/v1/reference/erosion-probability/geojson")
+def erosion_probability_geojson() -> dict[str, Any]:
+    from . import real_erosion
+    result = real_erosion.load_erosion_probability()
+    if result is None:
+        raise HTTPException(404, "The erosion probability layer is not built: run scripts/build_erosion_probability.py.")
+    return result
+
+
 @app.get("/api/v1/reference/cegis-hotspots/geojson")
 def cegis_hotspots_geojson() -> dict[str, Any]:
     from . import real_erosion

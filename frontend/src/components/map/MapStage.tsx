@@ -47,6 +47,7 @@ interface MapStageProps {
   hydroBasins: GeoJSON.FeatureCollection | null;
   realErosion: GeoJSON.FeatureCollection | null;
   cegisHotspots: GeoJSON.FeatureCollection | null;
+  erosionProb: GeoJSON.FeatureCollection | null;
   adminBoundaries: any;
   microzones: GeoJSON.FeatureCollection | null;
   observations: ObservationItem[];
@@ -84,6 +85,7 @@ const ALL_LAYER_LABELS: Array<{ key: LayerKey; label: string }> = [
   { key: 'hydrobasins', label: 'Watershed Subbasins' },
   { key: 'real-erosion', label: 'River Bank Erosion Rate 2000–2019 (REAL)' },
   { key: 'cegis-hotspots', label: 'CEGIS Predicted Erosion Hotspots (Jamuna)' },
+  { key: 'erosion-probability', label: 'Erosion Probability Next Year (AI, river reaches)' },
   { key: 'admin-boundaries', label: 'Upazila & Union Borders' },
   { key: 'microzones', label: 'Local Watch Zones' },
 ];
@@ -109,6 +111,7 @@ export function MapStage({
   hydroBasins,
   realErosion,
   cegisHotspots,
+  erosionProb,
   adminBoundaries,
   microzones,
   observations,
@@ -299,6 +302,7 @@ export function MapStage({
           hydroBasins={hydroBasins}
           realErosion={realErosion}
           cegisHotspots={cegisHotspots}
+          erosionProb={erosionProb}
           adminBoundaries={adminBoundaries}
           microzones={microzones}
           observations={observations}
@@ -405,6 +409,22 @@ export function MapStage({
                 <div>
                   {realErosion ? `${realErosion.features.length} reaches across Bangladesh. ` : 'Layer not available. '}
                   Landsat screening layer, not a forecast. Source: REAL, Langhorst &amp; Pavelsky 2022 (CC BY 4.0).
+                </div>
+              </div>
+            )}
+            {visibleLayers['erosion-probability'] && (
+              <div className="mt-2.5 p-2 rounded-lg bg-slate-50 border border-slate-200 text-[11px] text-slate-600 space-y-1">
+                <div className="font-bold text-slate-700">Chance this land is river by next post-monsoon</div>
+                {[['#fed976', '20–40%'], ['#fd8d3c', '40–60%'], ['#bd0026', 'over 60%']].map(([c, t]) => (
+                  <div key={t} className="flex items-center gap-2">
+                    <span className="inline-block w-4 h-3 rounded-sm" style={{ background: c, opacity: 0.8 }} />
+                    <span>{t}</span>
+                  </div>
+                ))}
+                <div>
+                  {erosionProb ? `${erosionProb.features.length} areas across 6 river reaches (chars included). ` : 'Layer not available. '}
+                  2D U-Net on four years of satellite water masks. On reaches it never saw it ranked next-year erosion at AUC 0.91–0.92
+                  (simple baselines 0.80–0.85). Shows where erosion is likely, not the exact bank line; misses sudden new channels.
                 </div>
               </div>
             )}

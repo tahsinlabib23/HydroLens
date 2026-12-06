@@ -12,6 +12,7 @@ export type LayerKey =
   | 'hydrobasins'
   | 'real-erosion'
   | 'cegis-hotspots'
+  | 'erosion-probability'
   | 'admin-boundaries'
   | 'detail'
   | 'high-vv'

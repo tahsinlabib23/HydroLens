@@ -54,6 +54,16 @@ HOTSPOTS_PATH = settings.DATA_DIR / "reference" / "freihardt_frey_2023" / "cegis
 HOTSPOTS_ATTRIBUTION = "CEGIS erosion prediction for BWDB (2018/2019), via Freihardt & Frey 2023 (CC BY 4.0)"
 
 
+EROSION_PROB_PATH = settings.DATA_DIR / "reference" / "erosion_probability" / "erosion_probability.geojson"
+
+
+def load_erosion_probability() -> dict[str, Any] | None:
+    """Next-year erosion probability polygons from the 2D U-Net (scripts/build_erosion_probability.py)."""
+    if not EROSION_PROB_PATH.is_file():
+        return None
+    return json.loads(EROSION_PROB_PATH.read_text(encoding="utf-8"))
+
+
 def load_hotspots() -> dict[str, Any] | None:
     if not HOTSPOTS_PATH.is_file():
         return None

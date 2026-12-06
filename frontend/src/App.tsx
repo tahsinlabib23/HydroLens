@@ -36,6 +36,7 @@ const DEFAULT_LAYERS: Record<LayerKey, boolean> = {
   hydrobasins: false,
   'real-erosion': false,
   'cegis-hotspots': false,
+  'erosion-probability': false,
   'admin-boundaries': false,
   detail: false,
   'high-vv': false,
@@ -72,6 +73,7 @@ export function App() {
   const [hydroBasins, setHydroBasins] = useState<GeoJSON.FeatureCollection | null>(null);
   const [realErosion, setRealErosion] = useState<GeoJSON.FeatureCollection | null>(null);
   const [cegisHotspots, setCegisHotspots] = useState<GeoJSON.FeatureCollection | null>(null);
+  const [erosionProb, setErosionProb] = useState<GeoJSON.FeatureCollection | null>(null);
   const [adminBoundaries, setAdminBoundaries] = useState<any>(null);
   const [microzones, setMicrozones] = useState<GeoJSON.FeatureCollection | null>(null);
   const [observations, setObservations] = useState<ObservationItem[]>([]);
@@ -187,6 +189,11 @@ export function App() {
     if (!visibleLayers['cegis-hotspots'] || cegisHotspots) return;
     api.getCegisHotspotsGeoJson().then(setCegisHotspots).catch(() => setCegisHotspots(null));
   }, [visibleLayers, cegisHotspots]);
+
+  useEffect(() => {
+    if (!visibleLayers['erosion-probability'] || erosionProb) return;
+    api.getErosionProbabilityGeoJson().then(setErosionProb).catch(() => setErosionProb(null));
+  }, [visibleLayers, erosionProb]);
 
   // Load full analysis detail + GeoJSON + OSM Exposure when selectedAnalysisId changes
   useEffect(() => {
@@ -593,6 +600,7 @@ export function App() {
             hydroBasins={hydroBasins}
             realErosion={realErosion}
             cegisHotspots={cegisHotspots}
+            erosionProb={erosionProb}
             adminBoundaries={adminBoundaries}
             microzones={microzones}
             observations={observations}

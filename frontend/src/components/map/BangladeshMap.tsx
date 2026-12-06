@@ -45,6 +45,7 @@ interface BangladeshMapProps {
   hydroBasins: GeoJSON.FeatureCollection | null;
   realErosion: GeoJSON.FeatureCollection | null;
   cegisHotspots: GeoJSON.FeatureCollection | null;
+  erosionProb: GeoJSON.FeatureCollection | null;
   adminBoundaries: any;
   microzones: GeoJSON.FeatureCollection | null;
   observations: ObservationItem[];
@@ -71,6 +72,7 @@ export const BangladeshMap = forwardRef<BangladeshMapHandle, BangladeshMapProps>
     hydroBasins,
     realErosion,
     cegisHotspots,
+    erosionProb,
     adminBoundaries,
     microzones,
     observations,
@@ -270,6 +272,25 @@ export const BangladeshMap = forwardRef<BangladeshMapHandle, BangladeshMapProps>
       map.removeLayer('real-erosion');
     }
 
+    if (erosionProb?.features?.length) {
+      const probColor: Record<string, string> = { moderate: '#fed976', high: '#fd8d3c', 'very high': '#bd0026' };
+      map.setLayer('erosion-probability', erosionProb, {
+        zIndex: 30,
+        style: (f: any) => {
+          const c = probColor[f.properties?.class] || '#fd8d3c';
+          return { color: c, weight: 0.6, opacity: 0.9, fillColor: c, fillOpacity: f.properties?.class === 'very high' ? 0.55 : 0.4 };
+        },
+        tooltip: (f: any) => `${f.properties?.reach || 'River reach'} · ${Math.round((f.properties?.prob_low ?? 0) * 100)}–${Math.round((f.properties?.prob_high ?? 1) * 100)}% chance of erosion by ${f.properties?.forecast_year || 'next year'}`,
+        popup: (f: any) =>
+          `<strong>${escapeHTML(f.properties?.reach || 'River reach')}</strong><br>` +
+          `Chance this land is river by the ${escapeHTML(String(f.properties?.forecast_year || ''))} post-monsoon: ` +
+          `<strong>${Math.round((f.properties?.prob_low ?? 0) * 100)}–${Math.round((f.properties?.prob_high ?? 1) * 100)}%</strong><br>` +
+          `<small>From water masks ${escapeHTML(String(f.properties?.based_on_years || ''))} · 2D U-Net, held-out AUC 0.91–0.92 · screening only</small>`,
+      });
+    } else {
+      map.removeLayer('erosion-probability');
+    }
+
     if (cegisHotspots?.features?.length) {
       map.setLayer('cegis-hotspots', cegisHotspots, {
         zIndex: 36,
@@ -306,7 +327,7 @@ export const BangladeshMap = forwardRef<BangladeshMapHandle, BangladeshMapProps>
     } else {
       map.removeLayer('microzones');
     }
-  }, [osmWaterways, osmWetlands, hydroRivers, hydroBasins, realErosion, cegisHotspots, adminBoundaries, microzones]);
+  }, [osmWaterways, osmWetlands, hydroRivers, hydroBasins, realErosion, cegisHotspots, erosionProb, adminBoundaries, microzones]);
 
   // Sync analysis GeoJSON + Top-3 Hotspot Callouts
   useEffect(() => {
@@ -464,7 +485,7 @@ export const BangladeshMap = forwardRef<BangladeshMapHandle, BangladeshMapProps>
     (Object.keys(visibleLayers) as LayerKey[]).forEach((k) => {
       map.setLayerVisible(k, Boolean(visibleLayers[k]));
     });
-  }, [visibleLayers, analysisGeoJson, mlGeoJson, osmWaterways, hydroRivers, realErosion, cegisHotspots]);
+  }, [visibleLayers, analysisGeoJson, mlGeoJson, osmWaterways, hydroRivers, realErosion, cegisHotspots, erosionProb]);
 
   useImperativeHandle(ref, () => ({
     zoomIn: () => mapRef.current?.zoomIn(),
