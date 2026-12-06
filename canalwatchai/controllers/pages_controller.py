@@ -15,7 +15,8 @@ router = APIRouter(tags=["views"])
 def home() -> FileResponse:
     dist_index = views.ROOT / "frontend" / "dist" / "index.html"
     if dist_index.is_file():
-        return FileResponse(dist_index, media_type="text/html")
+        # index.html points at content-hashed bundles; never let browsers keep a stale copy after an update
+        return FileResponse(dist_index, media_type="text/html", headers={"Cache-Control": "no-cache"})
     return views.render_file_view("index.html")
 
 

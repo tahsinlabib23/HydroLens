@@ -223,7 +223,9 @@ export function App() {
   const handleSelectModule = useCallback(
     (mod: ModuleId) => {
       setActiveModule(mod);
-      const first = regions.find((r) => r.module === mod);
+      // flagship pilot per mode first (it has the most screenings), then any region of that mode
+      const preferred = mod === 'charlife' ? 'sariakandi' : 'ramchandrapur';
+      const first = regions.find((r) => r.id === preferred && r.module === mod) || regions.find((r) => r.module === mod);
       if (first) {
         setActiveRegionId(first.id);
         setMapViewMode('pilot');
