@@ -11,6 +11,7 @@ Fuses:
 from __future__ import annotations
 
 import math
+from pathlib import Path
 from datetime import datetime, timezone
 from typing import Any
 
@@ -124,23 +125,45 @@ def _sample_recent_analyses_along_transect(
     return sorted(by_month.values(), key=lambda x: x["year_float"])
 
 
+# Dry-season majority-vote composites (scripts/build_seasonal_composites.py). An unpaired test looked better, but the
+# paired three-decade backtest (same transects, same years) found composite-based forecasts 5.4 m worse
+# (docs/guides/composite-masks-check.md), so they are switched off; the code stays for re-testing.
+MAX_TRACK_STEP_M = 300.0  # largest believable one-step bank move when tracking an edge (Jamuna's worst years)
+USE_COMPOSITE_BANKLINES = False  # paired backtest: composites made the forecast worse (docs/guides/composite-masks-check.md)
+
+
 def _sample_multiyr_sentinel2_masks(
     region_id: str,
     region: dict[str, Any],
     coordinates: list[list[float]],
+    mask_dir: Path | None = None,
+    source: str = "sentinel2_10m_multiyr",
+    reference_m: float | None = None,
+    midpoint_reference: bool = False,
+    min_year: int = 0,
 ) -> list[dict[str, Any]]:
-    """Sample precomputed 2018–2026 Sentinel-2 10 m water-mask GeoTIFFs along the transect."""
-    mask_dir = settings.DATA_DIR / "reference" / "sentinel2_multiyr" / region_id
+    """Sample precomputed water-mask GeoTIFFs (default: 2018–2026 Sentinel-2 seasonal masks) along the transect.
+
+    Braided channels give several water-to-land edges, which the strict single-edge rule rejects. With a reference
+    position (the last known bank), the edge nearest the previously accepted position (within 600 m) is tracked
+    instead, as the bankline backtests do."""
+    from . import radar_bankline
+    mask_dir = mask_dir or settings.DATA_DIR / "reference" / "sentinel2_multiyr" / region_id
     if not mask_dir.is_dir():
         return []
-    files = sorted(mask_dir.glob("*_water.tif"))
+    files = sorted(f for f in mask_dir.glob("*_water.tif") if f.name[:4].isdigit() and int(f.name[:4]) >= min_year)
     if not files:
         return []
 
     longitude, latitude, length, count = bank_shift._projected_line(region, coordinates)
     distances = np.linspace(0.0, length, count, dtype=np.float64)
     pts: list[dict[str, Any]] = []
-    for fpath in files:
+    track = reference_m
+    first_max = MAX_TRACK_STEP_M
+    if track is None and midpoint_reference:
+        # no prior bank: users draw the transect across the bank, so start from the edge nearest its middle
+        track, first_max = float(length) / 2.0, float(length) / 2.0
+    for fpath in sorted(files):
         date_str = fpath.name.replace("_water.tif", "")
         try:
             dt = datetime.fromisoformat(date_str)
@@ -159,7 +182,13 @@ def _sample_multiyr_sentinel2_masks(
                 if np.any(inside):
                     codes[inside] = arr[r_arr[inside], c_arr[inside]]
             status, position = bank_shift._edge_position(codes, distances, water_codes=(2,), observed_codes=(1, 2))
+            if (status != "measured" or position is None) and track is not None:
+                position = radar_bankline.match_edge(radar_bankline.persistent_edges(codes, distances, run=3), track,
+                                                     max_dist=first_max)
+                status = "measured" if position is not None else status
+                first_max = MAX_TRACK_STEP_M
             if status == "measured" and position is not None:
+                track = float(position)
                 year_float = dt.year + (dt.timetuple().tm_yday - 0.5) / 365.25
                 pts.append({
                     "period": f"{dt.year}-{dt.month:02d}",
@@ -167,7 +196,7 @@ def _sample_multiyr_sentinel2_masks(
                     "month": dt.month,
                     "year_float": year_float,
                     "shoreline_position_m": round(float(position), 1),
-                    "source": "sentinel2_10m_multiyr",
+                    "source": source,
                 })
         except Exception:
             continue
@@ -656,8 +685,19 @@ def forecast_transect(
         if item.get("status") == "measured" and item.get("shoreline_position_m") is not None
     ]
     live_pts = _sample_recent_analyses_along_transect(region["id"], region, coordinates)
-    s2_multiyr_pts = _sample_multiyr_sentinel2_masks(region["id"], region, coordinates)
+    ref_series = monthly_pts or annual_pts
+    reference_m = float(ref_series[-1]["shoreline_position_m"]) if ref_series else None
+    s2_multiyr_pts = _sample_multiyr_sentinel2_masks(region["id"], region, coordinates, reference_m=reference_m)
 
+    # Reaches beyond the Jamuna pilots have no JRC transect history or Sentinel-2 seasonal masks in the app, but do
+    # have the 1988-2026 post-monsoon masks their backtests used: use those.
+    long_root = region.get("bank_mask_root")
+    if long_root and len(s2_multiyr_pts) < 4 and not monthly_pts and len(annual_pts) < 4:
+        long_dir = settings.DATA_DIR / "reference" / str(long_root) / region["id"]
+        s2_multiyr_pts = _sample_multiyr_sentinel2_masks(region["id"], region, coordinates, mask_dir=long_dir,
+                                                         source="landsat_sentinel2_post_monsoon", reference_m=reference_m,
+                                                         midpoint_reference=reference_m is None,
+                                                         min_year=datetime.now().year - 15)
     combined_recent: dict[str, dict[str, Any]] = {}
     for pt in s2_multiyr_pts + live_pts:
         combined_recent[pt["period"]] = pt
@@ -682,7 +722,9 @@ def forecast_transect(
     elif len(all_s2_pts) >= 4:
         t_list = [float(p["year_float"]) for p in all_s2_pts]
         y_list = [float(p["shoreline_position_m"]) for p in all_s2_pts]
-        basis = f"Sentinel-2 10m seasonal ({all_s2_pts[0]['year']}–{all_s2_pts[-1]['year']})"
+        src_name = ("Landsat + Sentinel-2 post-monsoon masks" if any(p.get("source") == "landsat_sentinel2_post_monsoon" for p in all_s2_pts)
+                    else "Sentinel-2 10m seasonal")
+        basis = f"{src_name} ({all_s2_pts[0]['year']}–{all_s2_pts[-1]['year']})"
         last_period = str(all_s2_pts[-1].get("period") or "")
         seasonal = len(all_s2_pts) >= 8
         half_life = 4.0
@@ -727,18 +769,36 @@ def forecast_transect(
         t, y, np.array([t[-1]], dtype=np.float64), seasonal=seasonal, half_life=half_life
     )
     legacy_backtest = _walk_forward_backtest(t, y, seasonal=seasonal, half_life=half_life)
-    # The backtest validated the rate on one-per-season Sentinel-2 edges; prefer that series.
+    # The backtest validated the rate on one-per-season edges; prefer dry-season composites, then Sentinel-2.
     recent_rate, rate_basis = 0.0, "too few recent edges; no-change"
-    if len(all_s2_pts) >= RATE_MIN_POINTS:
+    comp_pts: list[dict[str, Any]] = []
+    if USE_COMPOSITE_BANKLINES:
+        comp_dir = settings.DATA_DIR / "reference" / "jamuna_long_masks" / f"{region['id']}_seasonal"
+        if comp_dir.is_dir():
+            comp_pts = _sample_multiyr_sentinel2_masks(region["id"], region, coordinates, mask_dir=comp_dir,
+                                                       source="landsat_dry_season_composite", reference_m=reference_m)
+    if len(comp_pts) >= RATE_MIN_POINTS:
+        t_c = np.asarray([float(p["year_float"]) for p in comp_pts], dtype=np.float64)
+        y_c = np.asarray([float(p["shoreline_position_m"]) for p in comp_pts], dtype=np.float64)
+        recent_rate, rate_basis = _recent_median_rate(t_c, y_c)
+        rate_basis = f"dry-season composites: {rate_basis}"
+    if rate_basis.endswith("no-change") and len(all_s2_pts) >= RATE_MIN_POINTS:
         t_s2 = np.asarray([float(p["year_float"]) for p in all_s2_pts], dtype=np.float64)
         y_s2 = np.asarray([float(p["shoreline_position_m"]) for p in all_s2_pts], dtype=np.float64)
         recent_rate, rate_basis = _recent_median_rate(t_s2, y_s2)
         rate_basis = f"Sentinel-2 seasonal: {rate_basis}"
     if rate_basis.endswith("no-change"):
         recent_rate, rate_basis = _recent_median_rate(t, y)
-    central_rate = HALF_TREND_FACTOR * recent_rate
+    method = str(region.get("bank_forecast_method", "half_trend"))
+    central_rate = HALF_TREND_FACTOR * recent_rate if method == "half_trend" else 0.0
     backtest = _half_trend_backtest(t, y)
     sigma_eff = float(backtest["rmse_m"]) if backtest.get("rmse_m") else max(sigma_legacy, 15.0)
+    if method == "no_change":
+        # band from this transect's own year-to-year moves (what a no-change forecast gets wrong)
+        steps = [abs(b - a) for (ta, a), (tb, b) in zip(zip(t, y), zip(t[1:], y[1:])) if 0.6 <= tb - ta <= 1.6]
+        if len(steps) >= 3:
+            # robust spread: 1.4826 x median absolute move, so one mis-tracked year doesn't blow up the band
+            sigma_eff = max(15.0, 1.4826 * float(np.median(steps)))
     sigma_eff = max(sigma_eff, 15.0)
     t_origin = float(t[-1])
     last_observed_m = float(y[-1])
@@ -801,13 +861,28 @@ def forecast_transect(
             "exposure": horizon_exposure,
         })
 
+    try:
+        from . import radar_bankline
+        radar_update = radar_bankline.update_for_transect(region, coordinates, last_observed_m, t_origin)
+    except Exception as exc:  # never let the optional radar update break the forecast
+        radar_update = {"status": "error", "notice": type(exc).__name__}
+    if radar_update.get("status") == "available":
+        radar_update["point_wgs84"] = _position_to_wgs84(coordinates, float(radar_update["position_m"]), transect_len)
+
     return {
         "status": "available",
         "region_id": region["id"],
-        "model_mode": "half_trend_bank_forecast_v3",
+        "model_mode": "half_trend_bank_forecast_v3" if method == "half_trend" else "no_change_bank_forecast_v1",
+        "forecast_method": method,
+        "method_reference": ("docs/guides/erosion-other-rivers.md" if region.get("bank_mask_root")
+                             else "docs/guides/jamuna-long-backtest.md"),
+        "radar_november_update": radar_update,
         "model_description": (
-            "Half-trend baseline: last observed edge + 0.5 × recent median pairwise rate "
-            f"({rate_basis}); selected by the Jamuna Dec-15 bankline backtest"
+            ("Half-trend baseline: last observed edge + 0.5 × recent median pairwise rate "
+             f"({rate_basis}); selected by the bankline backtests for this river")
+            if method == "half_trend" else
+            ("No-change forecast with a band from this transect's own year-to-year moves: on this reach extrapolating "
+             f"the recent rate ({round(recent_rate, 1)} m/yr) was 17% worse than no change in the 1988-2026 backtest")
         ),
         "basis_series": basis,
         "live_satellite_anchor_count": anchor_count,

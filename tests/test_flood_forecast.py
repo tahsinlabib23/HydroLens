@@ -90,3 +90,55 @@ def test_load_exceedance_model_falls_back_when_absent(tmp_path, monkeypatch):
     assert ff._load_exceedance_model() is None
     (tmp_path / "missing_v1.json").write_text(json.dumps({"leads": {"7": {}}, "features": ["q"]}), encoding="utf-8")
     assert ff._load_exceedance_model()["features"] == ["q"]
+
+
+def test_forecast_rain_sums(monkeypatch):
+    payload = {"daily": {"time": ["2026-04-01", "2026-04-02", "2026-04-03", "2026-04-04", "2026-04-05", "2026-04-06",
+                                  "2026-04-07", "2026-04-08", "2026-04-09"],
+                         "precipitation_sum": [99, 99, 1, 2, None, 4, 5, 6, 7]}}
+    monkeypatch.setattr(ff, "_fetch_rain_window", lambda *a, **k: payload)
+    sums = ff._forecast_rain_sums("x", 25.0, 91.0, "2026-04-02", [1, 3, 7])
+    assert sums == {1: 1.0, 3: 3.0, 7: 25.0}  # only days after the issue day; missing counts as 0
+    assert ff._forecast_rain_sums("x", 25.0, 91.0, "2026-04-05", [7]) is None  # not enough forecast days
+
+
+def test_northeast_model_file_and_selection():
+    path = REAL_MODELS_DIR / "flood_exceedance_ne_rain_v1.json"
+    if not path.exists():
+        pytest.skip("northeast model not present in this checkout")
+    model = json.loads(path.read_text(encoding="utf-8"))
+    assert model["per_lead_features"] is True
+    for lead, coef in model["leads"].items():
+        rain_w = [v for k, v in coef["weights"].items() if k.startswith("rain_next_")]
+        assert len(rain_w) == 3 and all(w > 0 for w in rain_w), f"more forecast rain must raise risk ({lead})"
+        assert set(coef["feature_mean"]) == set(model["features"])
+    near = ff._nearest_site(model, 25.07, 91.40)
+    far = ff._nearest_site(model, 24.86, 89.60)
+    assert near[0] <= ff.STATE_MODEL_MAX_DISTANCE_DEG < far[0]
+
+
+def test_danger_level_equivalent_on_main_channel():
+    out = ff._danger_level_equivalent(25.17, 89.69, 80000.0)  # Bahadurabad, Jamuna-scale RP2
+    assert out["station_name"].startswith("Bahadurabad")
+    assert out["threshold_m3s"] == pytest.approx(0.76 * 80000.0, abs=0.1)
+
+
+@pytest.mark.parametrize("lat,lon,rp2", [
+    (25.17, 89.69, 2000.0),   # right place but a small side channel
+    (23.81, 90.41, 80000.0),  # Dhaka: no validated station within range
+    (25.17, 89.69, None),     # no RP2 baseline
+])
+def test_danger_level_equivalent_not_applied(lat, lon, rp2):
+    assert ff._danger_level_equivalent(lat, lon, rp2) is None
+
+
+def test_danger_level_stations_exclude_untrusted_gauges():
+    names = " ".join(s["station_name"] for s in ff.DANGER_LEVEL_EQUIVALENTS)
+    for bad in ("Dalia", "Sherpur", "Bhairab"):
+        assert bad not in names
+    assert all(0.5 < s["multiple_of_rp2"] < 1.0 for s in ff.DANGER_LEVEL_EQUIVALENTS)
+
+
+@pytest.mark.parametrize("lead,conf", [(1, "higher"), (7, "higher"), (8, "moderate"), (11, "moderate"), (12, "low"), (14, "low")])
+def test_lead_confidence(lead, conf):
+    assert ff._lead_confidence(lead) == conf

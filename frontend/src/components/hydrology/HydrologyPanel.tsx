@@ -335,6 +335,38 @@ export function HydrologyPanel({
             </div>
           )}
 
+          {(() => {
+            const ru = (forecast as any)?.radar_november_update;
+            if (!ru || !ru.status) return null;
+            if (ru.status !== 'available') {
+              return ru.notice ? (
+                <div className="text-[11px] text-slate-500 p-2 rounded-lg bg-slate-50 border border-slate-200">
+                  November radar bankline: {ru.notice}
+                </div>
+              ) : null;
+            }
+            const cut = ru.direction === 'retreat_toward_land';
+            return (
+              <div className={`p-3 rounded-xl border text-xs space-y-1 ${cut ? 'bg-amber-50 border-amber-200' : 'bg-slate-50 border-slate-200'}`}>
+                <div className="flex flex-wrap items-center justify-between gap-1.5">
+                  <span className="text-[10px] font-bold uppercase text-slate-500">Bank after this monsoon (Sentinel-1 radar)</span>
+                  <span className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${cut ? 'bg-amber-100 text-amber-800' : 'bg-emerald-100 text-emerald-800'}`}>
+                    {cut ? `${Math.abs(ru.change_since_last_optical_m)} m cut since last optical bank`
+                      : ru.direction === 'accretion_toward_water' ? `${Math.abs(ru.change_since_last_optical_m)} m built out` : 'No clear change'}
+                  </span>
+                </div>
+                <div className="text-[11px] text-slate-700">
+                  Bank at <strong>{ru.position_m} m</strong> along the transect ({ru.window}, {ru.scenes} radar scenes);
+                  last optical bank {forecast?.last_observed_position_m} m ({forecast?.last_observed_period}).
+                </div>
+                <div className="text-[10px] text-slate-500">
+                  Backtest: {ru.skill?.mae_radar_m} m mean error vs {ru.skill?.mae_half_trend_m} m for last December's forecast
+                  ({ru.skill?.sites}, {ru.skill?.years}). Mostly shows what this monsoon already eroded; changes under ~30 m are within noise.
+                </div>
+              </div>
+            );
+          })()}
+
           {forecast?.horizons && (
             <div className="space-y-3">
               {(forecast.regime_shift || forecast.backtest?.status === 'available' || forecast.live_satellite_anchor_count != null) && (

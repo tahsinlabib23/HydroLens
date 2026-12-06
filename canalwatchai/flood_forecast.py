@@ -151,6 +151,57 @@ EMERGENCY_HOTLINES = {
 }
 
 
+# FFWC danger level expressed as discharge: the multiple of the local GloFAS RP2 that best reproduced
+# FFWC's days above danger level, 2010-2021 annual reports (scripts/evaluate_ffwc_danger_levels.py,
+# docs/guides/ffwc-danger-level-check.md). Only stations where GloFAS tracks the gauge are listed:
+# Dalia, Sherpur and Bhairab (barrage / backwater / tide controlled) are deliberately left out, and
+# Sylhet is ~1.0 x RP2 so the RP2 line already serves. station_rp2_m3s is the station's own GloFAS
+# RP2 (median annual max 1997-2024), used to check that a site sits on the same main channel.
+# Sariakandi (5 yr) and Kazipur (4 yr) alone gave unstable fractions (90% bootstrap 0.66-0.82, 0.64-0.82);
+# the shared Jamuna fit is stable and scores within noise of per-station fits on held-out years
+# (scripts/robust_ffwc_danger_fractions.py, .data/research/ffwc_danger/robustness.json).
+_JAMUNA_FIT = {"multiple_of_rp2": 0.76, "fraction_90ci": [0.72, 0.76], "years_tested": 21,
+               "fit_basis": "one Jamuna fraction fitted on Bahadurabad + Sariakandi + Kazipur together"}
+DANGER_LEVEL_EQUIVALENTS: list[dict[str, Any]] = [
+    {"station_name": "Bahadurabad (Jamuna)", "lat": 25.18, "lon": 89.70, "danger_level_m_pwd": 19.5,
+     "station_rp2_m3s": 79067.0, **_JAMUNA_FIT},
+    {"station_name": "Sariakandi (Jamuna)", "lat": 24.86, "lon": 89.60, "danger_level_m_pwd": 16.7,
+     "station_rp2_m3s": 79432.0, **_JAMUNA_FIT},
+    {"station_name": "Kazipur (Jamuna)", "lat": 24.65, "lon": 89.70, "danger_level_m_pwd": 15.25,
+     "station_rp2_m3s": 79341.0, **_JAMUNA_FIT},
+    {"station_name": "Goalundo (Padma)", "lat": 23.78, "lon": 89.78, "danger_level_m_pwd": 8.65,
+     "station_rp2_m3s": 119549.0, "multiple_of_rp2": 0.80, "fraction_90ci": [0.78, 0.82], "years_tested": 12,
+     "fit_basis": "Goalundo alone"},
+]
+DANGER_EQUIV_MAX_KM = 40.0
+
+
+def _danger_level_equivalent(lat: float, lon: float, rp2_local: float | None) -> dict[str, Any] | None:
+    """Nearest validated FFWC danger-level-equivalent discharge for this site, if it is on that main channel."""
+    if not rp2_local or rp2_local <= 0:
+        return None
+    best, best_km = None, float("inf")
+    for st in DANGER_LEVEL_EQUIVALENTS:
+        d = _haversine_km(lat, lon, st["lat"], st["lon"])
+        if d < best_km:
+            best, best_km = st, d
+    if best is None or best_km > DANGER_EQUIV_MAX_KM:
+        return None
+    ratio = rp2_local / best["station_rp2_m3s"]
+    if not 0.5 <= ratio <= 2.0:  # a side channel or tributary: the station's relation doesn't transfer
+        return None
+    return {
+        "station_name": best["station_name"],
+        "distance_km": round(best_km, 1),
+        "danger_level_m_pwd": best["danger_level_m_pwd"],
+        "multiple_of_rp2": best["multiple_of_rp2"],
+        "threshold_m3s": round(best["multiple_of_rp2"] * rp2_local, 1),
+        "years_tested": best["years_tested"],
+        "fraction_90ci": best["fraction_90ci"],
+        "fit_basis": best["fit_basis"],
+    }
+
+
 def _haversine_km(lat1: float, lon1: float, lat2: float, lon2: float) -> float:
     r_km = 6371.0
     p1, p2 = math.radians(lat1), math.radians(lat2)
@@ -531,6 +582,40 @@ STATE_MODEL_MAX_DISTANCE_DEG = 0.5
 _TIER_RANK = {"normal": 0, "watch": 1, "warning": 2, "severe": 3}
 
 
+# Northeast (Surma/Kushiyara) flash-flood model: v2 state features + forecast rain over the lead
+# (local, Meghalaya hills, Barak). Used instead of v2 within STATE_MODEL_MAX_DISTANCE_DEG of its sites
+# (docs/guides/flash-flood-rain.md).
+EXCEEDANCE_MODEL_NE_PATH = settings.DATA_DIR / "models" / "flood_exceedance_ne_rain_v1.json"
+
+
+def _load_ne_rain_model() -> dict[str, Any] | None:
+    try:
+        model = json.loads(EXCEEDANCE_MODEL_NE_PATH.read_text(encoding="utf-8"))
+        return model if isinstance(model.get("leads"), dict) and model.get("per_lead_features") else None
+    except Exception:
+        return None
+
+
+def _nearest_site(model: dict[str, Any], lat: float, lon: float) -> tuple[float, str, dict[str, Any]] | None:
+    best: tuple[float, str, dict[str, Any]] | None = None
+    for sid, s in (model.get("sites") or {}).items():
+        d = math.hypot(float(s["lat"]) - lat, float(s["lon"]) - lon)
+        if best is None or d < best[0]:
+            best = (d, sid, s)
+    return best
+
+
+def _forecast_rain_sums(name: str, lat: float, lon: float, after_day: str, leads: list[int]) -> dict[int, float] | None:
+    """Forecast rain (mm) summed over the first L days after `after_day`, from Open-Meteo."""
+    payload = _fetch_rain_window(name, lat, lon, suffix="ne_rain")
+    daily = (payload or {}).get("daily") or {}
+    future = [max(0.0, float(v)) if v is not None and math.isfinite(float(v)) else 0.0
+              for d, v in zip(daily.get("time") or [], daily.get("precipitation_sum") or []) if str(d) > after_day]
+    if len(future) < max(leads):
+        return None
+    return {lead: sum(future[:lead]) for lead in leads}
+
+
 def _load_exceedance_model() -> dict[str, Any] | None:
     for path in (EXCEEDANCE_MODEL_V2_PATH, EXCEEDANCE_MODEL_PATH):
         try:
@@ -607,17 +692,21 @@ def _state_outlook(
 
     Only applied near a site the model was trained on (Jamuna, Surma); elsewhere it
     returns status not_applicable instead of extrapolating."""
-    model = _load_exceedance_model()
+    model = None
+    best: tuple[float, str, dict[str, Any]] | None = None
+    ne_model = _load_ne_rain_model()
+    if ne_model is not None:
+        ne_best = _nearest_site(ne_model, lat, lon)
+        if ne_best is not None and ne_best[0] <= STATE_MODEL_MAX_DISTANCE_DEG:
+            model, best = ne_model, ne_best
     if model is None:
-        return {"status": "model_not_installed"}
+        model = _load_exceedance_model()
+        if model is None:
+            return {"status": "model_not_installed"}
+        best = _nearest_site(model, lat, lon)
     if rp2_local is None or rp2_local <= 0:
         return {"status": "no_return_period_baseline"}
     sites = model.get("sites") or {}
-    best: tuple[float, str, dict[str, Any]] | None = None
-    for sid, s in sites.items():
-        d = math.hypot(float(s["lat"]) - lat, float(s["lon"]) - lon)
-        if best is None or d < best[0]:
-            best = (d, sid, s)
     if best is None or best[0] > STATE_MODEL_MAX_DISTANCE_DEG:
         return {"status": "not_applicable",
                 "notice": ("Statistical outlook is trained only near its river sites ("
@@ -656,6 +745,7 @@ def _state_outlook(
         "api_local_100mm": api_local_mm / 100.0,
         "rain7_up_100mm": sum(up_past_rain[-7:]) / 100.0,
         "monsoon": 1.0 if int(today_iso[5:7]) in {6, 7, 8, 9, 10} else 0.0,
+        "premonsoon": 1.0 if (int(t[5:7]) == 3 and int(t[8:10]) >= 15) or int(t[5:7]) in (4, 5) else 0.0,
     }
     if any(f.startswith(("log_up2", "dlog_up2")) for f in model["features"]):
         far = _upstream_state(site_id, "upstream2", site, today_iso)
@@ -667,13 +757,26 @@ def _state_outlook(
             "dlog_up2_q_3d": math.log(max(q2[p2[-1]], 1e-3) / max(q2[p2[-4]], 1e-3)),
             "dlog_up2_q_7d": math.log(max(q2[p2[-1]], 1e-3) / max(q2[p2[-8]], 1e-3)),
         })
-    mean, std = model["feature_mean"], model["feature_std"]
+    rain_sums: dict[str, dict[int, float]] = {}
+    if model.get("per_lead_features"):
+        lead_days = [int(k.rstrip("d")) for k in model["leads"]]
+        for name, pt in (model.get("rain_points") or {}).items():
+            p_lat, p_lon = (float(site["lat"]), float(site["lon"])) if pt == "site" else (float(pt["lat"]), float(pt["lon"]))
+            sums = _forecast_rain_sums(f"{site_id}_{name}" if pt == "site" else f"ne_{name}", p_lat, p_lon, t, lead_days)
+            if sums is None:
+                return {"status": "rain_forecast_unavailable"}
+            rain_sums[name] = sums
     platt = model.get("platt") or {}
     probs: dict[str, float] = {}
     for lead, coef in model["leads"].items():
+        mean = coef.get("feature_mean") or model["feature_mean"]
+        std = coef.get("feature_std") or model["feature_std"]
+        lead_feats = dict(feats)
+        for name, sums in rain_sums.items():
+            lead_feats[f"rain_next_{name}_log1p"] = math.log1p(sums[int(lead.rstrip("d"))])
         z = float(coef["intercept"])
         for f in model["features"]:
-            z += float(coef["weights"][f]) * (feats[f] - float(mean[f])) / (float(std[f]) or 1.0)
+            z += float(coef["weights"][f]) * (lead_feats[f] - float(mean[f])) / (float(std[f]) or 1.0)
         if lead in platt:  # out-of-fold Platt recalibration (v2)
             p_raw = 1.0 / (1.0 + math.exp(-max(-30.0, min(30.0, z))))
             p_raw = min(max(p_raw, 1e-6), 1 - 1e-6)
@@ -691,9 +794,17 @@ def _state_outlook(
         "loyo_skill": model.get("loyo_skill"),
         "upstream_discharge_m3s": round(up_q[up_past[-1]], 1),
         "upstream_vs_rp2_pct": round(up_q[up_past[-1]] / float(up_rp2) * 100.0, 1),
+        "forecast_rain_mm": {name: {f"{k}d": round(v, 1) for k, v in sums.items()} for name, sums in rain_sums.items()} or None,
         "notice": ("Calibrated on 1997–2024 GloFAS reanalysis + ERA5 (leave-one-year-out). "
-                   "Probability that GloFAS discharge reaches the local 2-year flood; not gauge-verified."),
+                   + ("Northeast flash-flood model: also uses forecast rain over the hills. " if rain_sums else "")
+                   + "Probability that GloFAS discharge reaches the local 2-year flood; not gauge-verified."),
     }
+
+
+def _lead_confidence(lead_days: int) -> str:
+    """GloFAS reforecast check at the Jamuna pilots (docs/guides/glofas-forecast-skill-preliminary.md):
+    AUC 0.8-0.9 to day 11, near chance (0.51-0.68) on days 12-14."""
+    return "higher" if lead_days <= 7 else ("moderate" if lead_days <= 11 else "low")
 
 
 def _calibrated_tier(q_med: float | None, p_rp2: float | None, rp2: float | None, rp5: float | None,
@@ -890,6 +1001,8 @@ def forecast_region(region: dict[str, Any]) -> dict[str, Any]:
         return None, None
 
     calibrated = rp2_val is not None
+    danger_equiv = _danger_level_equivalent(lat, lon, rp2_val) if calibrated else None
+    dl_q = danger_equiv["threshold_m3s"] if danger_equiv else None
     # Build 14-day daily risk series
     daily_series: list[dict[str, Any]] = []
     running_api = api_current
@@ -924,6 +1037,8 @@ def forecast_region(region: dict[str, Any]) -> dict[str, Any]:
             probs = [p for p in (p_rp2, p_state) if p is not None]
             score = round(100.0 * max(probs), 1) if probs else 0.0
             tier = _calibrated_tier(q_med, p_rp2, rp2_val, rp5_val, p_state, state_cut)
+            if dl_q is not None and q_med is not None and q_med >= dl_q and tier == "normal":
+                tier = "watch"  # forecast median at FFWC danger-level-equivalent discharge
         else:
             score, tier = legacy_score, _risk_tier(legacy_score)
 
@@ -934,9 +1049,14 @@ def forecast_region(region: dict[str, Any]) -> dict[str, Any]:
             "discharge_percentile": round(pct_rank, 1) if pct_rank is not None else None,
             "rp2_exceedance_probability": round(p_rp2, 3) if p_rp2 is not None else None,
             "statistical_exceedance_probability": p_state,
+            "danger_level_exceedance_probability": (
+                round(p_dl, 3) if (p_dl := _ensemble_exceedance_probability(row, dl_q)) is not None else None
+            ) if dl_q is not None else None,
+            "likely_above_danger_level": (q_med >= dl_q) if (dl_q is not None and q_med is not None) else None,
             "legacy_composite_score": legacy_score,
             "risk_score": score,
             "risk_tier": tier,
+            "forecast_confidence": _lead_confidence(lead_idx),
         })
 
     if not daily_series:
@@ -971,6 +1091,19 @@ def forecast_region(region: dict[str, Any]) -> dict[str, Any]:
     }[peak_day["risk_tier"]]
 
     rp_assessment = _assess_return_period(peak_q_row["discharge_median_m3s"], thresholds)
+    danger_outlook: dict[str, Any] | None = None
+    if danger_equiv:
+        above = [r["date"] for r in daily_series if r.get("likely_above_danger_level")]
+        probs = [r["danger_level_exceedance_probability"] for r in daily_series
+                 if r.get("danger_level_exceedance_probability") is not None]
+        danger_outlook = {
+            **danger_equiv,
+            "days_likely_above": len(above),
+            "first_day_likely_above": above[0] if above else None,
+            "peak_exceedance_probability": max(probs) if probs else None,
+            "evaluation": "Held-out years 2010-2021: hit rate 58% -> 75%, days-above error 13.4 -> 7.8 d vs the RP2 rule",
+            "evaluation_reference": "docs/guides/ffwc-danger-level-check.md",
+        }
     nearest_bwdb = _nearest_bwdb_station(lat, lon)
 
     buildings_n = (exp_summary or {}).get("buildings", 0)
@@ -986,6 +1119,18 @@ def forecast_region(region: dict[str, Any]) -> dict[str, Any]:
         if rp_assessment.get("peak_vs_rp2_pct") is not None
         else ""
     )
+    low_conf_note = (
+        f" The peak falls on day {daily_series.index(peak_day) + 1}, where GloFAS forecasts are low-confidence; recheck nearer the date."
+        if peak_day.get("forecast_confidence") == "low" and peak_day["risk_tier"] != "normal" else ""
+    )
+    danger_note = ""
+    if danger_outlook:
+        danger_note = (
+            f" Likely above {danger_outlook['station_name']} danger level on {danger_outlook['days_likely_above']} of 14 days"
+            f" (from {danger_outlook['first_day_likely_above']})."
+            if danger_outlook["days_likely_above"] else
+            f" Not expected to reach {danger_outlook['station_name']} danger level."
+        )
     score_phrase = (
         f"peak {peak_day['risk_score']:.0f}% chance of reaching the 2-year flood, on {peak_day['date']}"
         if calibrated else f"peak score {peak_day['risk_score']:.0f}/100 on {peak_day['date']}"
@@ -993,7 +1138,7 @@ def forecast_region(region: dict[str, Any]) -> dict[str, Any]:
     plain_summary = (
         f"{tier_text} over the next 14 days ({score_phrase}). "
         f"Forecast river flow peaks around {peak_q_row['discharge_median_m3s'] or '—'} m³/s ({trend}), "
-        f"with {rain_7d_forecast:.1f} mm rain forecast over 7 days and {api_current:.1f} mm current soil moisture (API).{upstream_note}{rp_note} "
+        f"with {rain_7d_forecast:.1f} mm rain forecast over 7 days and {api_current:.1f} mm current soil moisture (API).{upstream_note}{rp_note}{danger_note}{low_conf_note} "
         f"Zone exposure: {buildings_n:,} buildings, {schools_n} schools, ~{residents_n:,} residents."
     )
 
@@ -1028,6 +1173,7 @@ def forecast_region(region: dict[str, Any]) -> dict[str, Any]:
         "historical_thresholds": thresholds,
         "return_period_assessment": rp_assessment,
         "nearest_bwdb_station": nearest_bwdb,
+        "danger_level_outlook": danger_outlook,
         "emergency_hotlines": EMERGENCY_HOTLINES,
         "daily_series": daily_series,
         "exposure": exp_summary,
@@ -1042,6 +1188,8 @@ def forecast_region(region: dict[str, Any]) -> dict[str, Any]:
             "(1997–2024) return-period baseline (watch: ≥20% chance of the 2-year flood; warning: median at/above "
             "it or ≥50% chance; severe: median at/above the 5-year flood). Rain, soil moisture, JRC occurrence and "
             "terrain are shown as context; a 1997–2024 evaluation found they did not improve discrimination. "
+            "On the Jamuna and Padma near Bahadurabad, Sariakandi, Kazipur and Goalundo, a forecast median at the "
+            "FFWC danger-level-equivalent discharge (0.76–0.80 × the 2-year flood) also raises the day to at least watch. "
             "Nearest BWDB danger levels are static benchmarks, not live gauge telemetry — check FFWC for official warnings."
         ),
     }

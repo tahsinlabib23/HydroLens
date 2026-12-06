@@ -10,6 +10,8 @@ export type LayerKey =
   | 'osm-wetlands'
   | 'hydrorivers'
   | 'hydrobasins'
+  | 'real-erosion'
+  | 'cegis-hotspots'
   | 'admin-boundaries'
   | 'detail'
   | 'high-vv'

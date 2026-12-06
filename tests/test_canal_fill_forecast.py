@@ -88,3 +88,15 @@ def test_canal_mlp_metrics_record_honest_evaluation():
     flat = json.dumps(metrics)
     assert "honest_evaluation" in flat, "retrained model should carry the held-out evaluation"
     assert "platt" in flat, "retrained model should carry Platt calibration"
+
+
+def test_canal_mlp_normalisation_has_no_nodata_leak():
+    """Analysis rasters store nodata as -9999; if it leaks into training the feature mean/std blow up."""
+    ckpt = REAL_MODELS_DIR / "canal_fill_mlp_v1.pt"
+    if not ckpt.exists():
+        pytest.skip("canal MLP checkpoint not present in this checkout")
+    torch = pytest.importorskip("torch")
+    state = torch.load(ckpt, map_location="cpu", weights_only=False)
+    for key in ("mean", "std"):
+        vals = [float(v) for v in state[key]]
+        assert all(abs(v) < 10 for v in vals), f"{key} looks contaminated by nodata: {vals}"

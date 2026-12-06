@@ -40,12 +40,26 @@ TRAINING_SITES = {
     "dnd_canal": (23.700, 90.480, "DND Canal · Demra (training site)"),
     "dholai_shuvadda": (23.700, 90.413, "Dholai / Shuvadda khals · Old Dhaka (training site)"),
     "madari_khal": (22.463, 91.847, "Madari Khal · Chattogram (training site)"),
+    # Added Dec 2026: densest mapped canal clusters (OSM canal >= 5 km within ~2.5 km) near each city,
+    # >= 5 km from every other canal site, so unseen-site accuracy is measured on more places.
+    "mirpur_turag": (23.872, 90.360, "Mirpur / Turag canals · Dhaka (training site)"),
+    "keraniganj": (23.670, 90.360, "Keraniganj canals · Dhaka (training site)"),
+    "siddhirganj": (23.648, 90.495, "Siddhirganj canals · Narayanganj (training site)"),
+    "munshiganj_north": (23.512, 90.540, "North Munshiganj canals (training site)"),
+    "savar_canal": (23.962, 90.248, "Savar canals (training site)"),
+    "khulna_city": (22.793, 89.550, "Khulna city canals (training site)"),
+    "sylhet_north": (24.953, 91.845, "North Sylhet canals (training site)"),
+    "barishal_city": (22.770, 90.427, "Barishal canals (training site)"),
+    "cumilla_city": (23.422, 91.170, "Cumilla canals (training site)"),
+    "jashore_west": (23.197, 89.100, "West Jashore canals (training site)"),
+    "bogura_paschim": (24.817, 89.370, "Bogura Paschim Khal (training site)"),
+    "mymensingh_south": (24.682, 90.427, "South Mymensingh canals (training site)"),
 }
 TRAINING_FILE = settings.DATA_DIR / "research" / "canal_fill_eval" / "training_sites.json"
 SCENE_DIR = settings.DATA_DIR / "research" / "canal_fill_eval" / "training_site_scenes"
 
 
-def register_training_sites() -> dict[str, str]:
+def register_training_sites(only: list[str] | None = None) -> dict[str, str]:
     """Create (or reuse) a canalwatch region row per training site; returns name -> region id."""
     from canalwatchai.anywhere_scan import register_dynamic_region
     ids = json.loads(TRAINING_FILE.read_text(encoding="utf-8")) if TRAINING_FILE.is_file() else {}
@@ -56,7 +70,7 @@ def register_training_sites() -> dict[str, str]:
     mark_training_sites(list(ids.values()))
     TRAINING_FILE.parent.mkdir(parents=True, exist_ok=True)
     TRAINING_FILE.write_text(json.dumps(ids, indent=1), encoding="utf-8")
-    return ids
+    return {k: v for k, v in ids.items() if not only or k in only}
 
 
 def mark_training_sites(region_ids: list[str]) -> None:
@@ -118,10 +132,12 @@ def main() -> None:
     ap.add_argument("--dry-run", action="store_true")
     ap.add_argument("--training-sites", action="store_true",
                     help="Run the extra canal training sites instead of the dashboard pilots.")
+    ap.add_argument("--training-site", action="append", choices=list(TRAINING_SITES),
+                    help="With --training-sites: only these sites (repeatable), e.g. to run sites in parallel.")
     args = ap.parse_args()
     scene_files: dict[str, Path] = {}
     if args.training_sites:
-        ids = register_training_sites()
+        ids = register_training_sites(args.training_site)
         regions = list(ids.values())
         for rid in regions:
             scene_files[rid] = build_scene_list(rid, get_region(rid)["bbox"])
@@ -167,7 +183,8 @@ def main() -> None:
             print(f"{state:8s} {time.time() - t0:6.1f}s  {label}" + (f"  ({error[:160]})" if error else ""), flush=True)
             summary.append({"region": region_id, "season": season, "before": before["date"], "after": after["date"],
                             "analysis_id": analysis_id, "state": state, "error": error})
-    out = settings.DATA_DIR / "research" / "canal_fill_eval" / ("year_pairs_batch_training.json" if args.training_sites else "year_pairs_batch.json")
+    out = settings.DATA_DIR / "research" / "canal_fill_eval" / (("year_pairs_batch_training" + ("_" + "_".join(args.training_site) if args.training_site else "") + ".json")
+                                                                   if args.training_sites else "year_pairs_batch.json")
     out.parent.mkdir(parents=True, exist_ok=True)
     out.write_text(json.dumps({"finished_at_utc": datetime.now(timezone.utc).isoformat(), "runs": summary}, indent=1),
                    encoding="utf-8")

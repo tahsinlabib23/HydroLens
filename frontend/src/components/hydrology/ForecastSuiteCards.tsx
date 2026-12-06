@@ -294,6 +294,35 @@ export function ForecastSuiteCards({ region, activeModule }: ForecastSuiteCardsP
               </div>
             )}
 
+            {flood.danger_level_outlook && (() => {
+              const dl = flood.danger_level_outlook;
+              const above = (dl.days_likely_above ?? 0) > 0;
+              const pct = dl.peak_exceedance_probability != null ? Math.round(dl.peak_exceedance_probability * 100) : null;
+              return (
+                <div className={`p-3 rounded-xl border text-xs space-y-1.5 ${above ? 'bg-amber-50 border-amber-200' : 'bg-slate-50 border-slate-200/70'}`}>
+                  <div className="flex flex-wrap items-center justify-between gap-1.5">
+                    <span className="text-[10px] font-bold uppercase text-slate-500">FFWC Danger-Level Outlook</span>
+                    <span className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${above ? 'bg-amber-100 text-amber-800' : 'bg-emerald-100 text-emerald-800'}`}>
+                      {above ? `Likely above on ${dl.days_likely_above} of 14 days` : 'Not expected to reach'}
+                    </span>
+                  </div>
+                  <div className="font-bold text-slate-900">
+                    {dl.station_name}
+                    <span className="font-normal text-slate-500"> · danger level {dl.danger_level_m_pwd} mPWD</span>
+                  </div>
+                  <div className="text-[11px] text-slate-700">
+                    Danger level ≈ <strong>{Number(dl.threshold_m3s).toLocaleString()} m³/s</strong> ({dl.multiple_of_rp2} × 2-yr flood)
+                    {above && dl.first_day_likely_above ? <> · first day <strong>{dl.first_day_likely_above}</strong></> : null}
+                    {pct != null ? <> · peak chance <strong>{pct}%</strong></> : null}
+                  </div>
+                  <div className="text-[10px] text-slate-500">
+                    Discharge equivalent of the FFWC danger level, fitted on {dl.years_tested} years of FFWC annual reports
+                    {dl.fit_basis ? ` (${dl.fit_basis})` : ''}. Screening only; check FFWC for official warnings.
+                  </div>
+                </div>
+              );
+            })()}
+
             {floodSeries.length > 0 && (
               <div className="h-48 w-full">
                 <ResponsiveContainer width="100%" height="100%">
@@ -317,6 +346,11 @@ export function ForecastSuiteCards({ region, activeModule }: ForecastSuiteCardsP
                     <Area type="monotone" dataKey="median" stroke="#0369a1" strokeWidth={2.2} fill="none" />
                   </AreaChart>
                 </ResponsiveContainer>
+              </div>
+            )}
+            {(flood.daily_series || []).some((d: any) => d.forecast_confidence === 'low') && (
+              <div className="text-[10px] text-slate-500">
+                Forecast confidence: days 1–7 higher, 8–11 moderate, 12–14 low (GloFAS skill near chance beyond day 11 in a Jamuna reforecast check).
               </div>
             )}
           </>
@@ -478,7 +512,7 @@ export function ForecastSuiteCards({ region, activeModule }: ForecastSuiteCardsP
                 <div className="text-[11px] text-slate-500">
                   Corridor fill: <strong>{canal.drivers?.latest_bare_fill_ha ?? 0} ha</strong>
                   {canal.ml_fill_prob_pct != null
-                    ? ` · ML chance of fill within a year: ${canal.ml_fill_prob_pct}%${canal.ml_probabilities_calibrated ? ' (calibrated)' : ''}`
+                    ? ` · ML chance of fill within ~12 months of the ${canal.latest_scan_date} scan: ${canal.ml_fill_prob_pct}%${canal.ml_probabilities_calibrated ? ' (calibrated)' : ''}`
                     : ''}
                 </div>
               </div>
@@ -499,7 +533,7 @@ export function ForecastSuiteCards({ region, activeModule }: ForecastSuiteCardsP
                 <div className="text-[11px] text-slate-500">
                   Corridor veg: <strong>{canal.drivers?.latest_vegetation_blockage_ha ?? 0} ha</strong>
                   {canal.ml_choke_prob_pct != null
-                    ? ` · ML chance of choking within a year: ${canal.ml_choke_prob_pct}%${canal.ml_probabilities_calibrated ? ' (calibrated)' : ''}`
+                    ? ` · ML chance of choking within ~12 months of the ${canal.latest_scan_date} scan: ${canal.ml_choke_prob_pct}%${canal.ml_probabilities_calibrated ? ' (calibrated)' : ''}`
                     : ''}
                 </div>
               </div>

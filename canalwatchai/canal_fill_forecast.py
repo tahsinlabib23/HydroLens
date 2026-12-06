@@ -103,7 +103,9 @@ def _compute_corridor_and_ml(
                 return {}
             h, w = src.height, src.width
             pixel_ha = abs(src.transform.a * src.transform.e) / 10_000.0
-            rd = lambda name, default=0.0: src.read(bidx[name], masked=False).astype(np.float32) if name in bidx else np.full((h, w), default, dtype=np.float32)
+            # rasters store nodata as -9999; make it NaN so it is never fed to the model as a value
+            rd = lambda name, default=0.0: (np.where(src.read(bidx[name], masked=False) <= -9000.0, np.nan, src.read(bidx[name], masked=False)).astype(np.float32)
+                                            if name in bidx else np.full((h, w), default, dtype=np.float32))
 
             am = rd("after_mndwi", np.nan)
             andbi = rd("after_ndbi", np.nan)
@@ -163,7 +165,8 @@ def _compute_corridor_and_ml(
             mlp_entry = _load_canal_mlp()
             if mlp_entry is not None and np.any(c_valid):
                 asp_clean = np.where(np.isfinite(asp), asp, np.clip((am + 0.2) / 0.6, 0.0, 1.0))
-                water_px = c_valid & ((am >= 0.0) | (asp_clean >= 0.35)) & np.isfinite(andbi)
+                # same candidates as training: water by the analysis rule (MNDWI >= threshold)
+                water_px = c_valid & (am >= float(getattr(settings, "MNDWI_WATER_THRESHOLD", 0.05))) & np.isfinite(andbi)
                 rr, cc = np.where(water_px)
                 if rr.size >= 10:
                     jrc = ml_classifier._reproject_jrc_occurrence((h, w), src.transform, src.crs)
@@ -555,10 +558,10 @@ def forecast_region(region: dict[str, Any]) -> dict[str, Any]:
     jrc_loss_score = min(100.0, (jrc_lost_pct + 0.5 * jrc_seasonal_shift_pct) * 2.2)
 
     earth_raw = (0.38 * fill_intensity + 0.24 * subpixel_ndbi_sig + 0.23 * urban_pressure_score + 0.15 * jrc_loss_score) * fill_season_mult
-    # CanalFillMLP (retrained 2026-12-04 on 50 same-season pairs >= 270 days apart) forecasts the
-    # next year's rule-defined loss from the current corridor state. Held out it beat the best
-    # one-feature baseline (unseen pilot AUC 0.72 vs 0.69; unseen year 0.86), see
-    # docs/guides/canal-fill-evaluation-min270d.md. It is scaled against its training base rate:
+    # CanalFillMLP (retrained 2026-12-05 on 285 same-season pairs >= 270 days apart, 19 sites, nodata
+    # fixed) forecasts the next year's rule-defined loss from the current corridor state. Held out it
+    # beat the best one-feature baseline (unseen site AUC 0.80 vs 0.72; unseen year 0.79), see
+    # docs/guides/canal-fill-evaluation-min270d-19sites-v2.md. It is scaled against its training base rate:
     # 50 = typical canal pixel, 100 = twice the typical chance or more.
     ml_metrics = (_load_canal_mlp() or {}).get("metrics") or {}
     ml_trusted = bool(ml_metrics.get("honest_evaluation"))
@@ -621,12 +624,20 @@ def forecast_region(region: dict[str, Any]) -> dict[str, Any]:
         if multiyr_obs
         else ""
     )
+    ml_window = {"label": "about 12 months", "training_pair_interval_days": {"median": 365, "p25": 350, "p75": 380},
+                 "note": "The model was trained on scene pairs 270+ days apart (median 365), so its chances refer to "
+                         "roughly one year after the latest scan, not a fixed calendar date."}
+    ml_phrase = ""
+    if ml_fill_risk is not None and corridor_ml.get("ml_fill_prob_pct") is not None:
+        ml_phrase = (f" Model chance of a canal-water pixel being filled within {ml_window['label']} of the "
+                     f"{latest['date']} scan: {float(corridor_ml['ml_fill_prob_pct']):.0f}% "
+                     f"(typical canal pixel: {base_fill:.0f}%).")
     plain_summary = (
         f"Overall canal encroachment/choking risk is {_risk_tier(overall_score).upper()} ({overall_score:.0f}/100). "
         f"Earth/built filling risk: {earth_fill_score:.0f}/100 ({_risk_tier(earth_fill_score)}); "
         f"vegetation choking risk: {veg_choking_score:.0f}/100 ({_risk_tier(veg_choking_score)}). "
         f"Current trend projects ~{projections[1]['projected_loss_ha']:.2f} ha "
-        f"({projections[1]['projected_loss_katha']:.1f} katha) further water loss over the next 12 months.{multiyr_note}"
+        f"({projections[1]['projected_loss_katha']:.1f} katha) further water loss over the next 12 months.{ml_phrase}{multiyr_note}"
     )
 
     return {
@@ -646,9 +657,10 @@ def forecast_region(region: dict[str, Any]) -> dict[str, Any]:
         "ml_fill_risk_vs_typical": round(ml_fill_risk, 1) if ml_fill_risk is not None else None,
         "ml_choke_risk_vs_typical": round(ml_choke_risk, 1) if ml_choke_risk is not None else None,
         "ml_honest_evaluation": ml_metrics.get("honest_evaluation"),
-        "ml_note": ("CanalFillMLP forecasts next-year rule-defined water loss from the current corridor state. "
-                    "Trained on same-season pairs >= 270 days apart; held-out scores in "
-                    "docs/guides/canal-fill-evaluation-min270d.md. Labels are threshold rules, not field truth. "
+        "ml_forecast_window": ml_window,
+        "ml_note": ("CanalFillMLP forecasts rule-defined water loss about 12 months after the latest scan from the current "
+                    "corridor state. Trained on same-season pairs >= 270 days apart (median 365); held-out scores in "
+                    "docs/guides/canal-fill-evaluation-min270d-19sites-v2.md. Labels are threshold rules, not field truth. "
                     "Risk 50 = typical canal pixel, 100 = at least twice the typical chance."),
         "generated_at_utc": datetime.now(timezone.utc).isoformat(),
         "analyses_used": len(clean_series),

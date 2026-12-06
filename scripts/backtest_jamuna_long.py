@@ -47,11 +47,30 @@ WINDOWS = ((1992, 1993, 2002), (2002, 2003, 2012), (2012, 2013, 2026))  # (seed 
 TRAIN_YEARS, MIN_POINTS, MIN_SPAN_DAYS = 5, 3, 650
 
 
-def read_scenes(root: Path, region: str) -> list:
+MAX_FLICKER = 0.08  # share of valid pixels that are water in one year but land in both neighbouring years
+
+
+def _read_mask(path: Path) -> np.ndarray:
+    with rasterio.open(path) as src:
+        return src.read(1)
+
+
+def _flicker(mid: np.ndarray, prev: np.ndarray, nxt: np.ndarray) -> float:
+    v = (mid > 0) & (prev > 0) & (nxt > 0)
+    return float(((mid == 2) & (prev == 1) & (nxt == 1) & v).sum() / max(int(v.sum()), 1))
+
+
+def read_scenes(root: Path, region: str, qa: bool = True) -> list:
     """One post-monsoon mask per season year, using the manifest's year (a January scene belongs
-    to the previous year's season), closest to December 15 of that season year."""
+    to the previous year's season), closest to December 15 of that season year.
+
+    With qa=True a year's scene is rejected when more than MAX_FLICKER of its pixels are water
+    while land in both neighbouring years (haze, cloud shadow, wet fields or SLC-off striping read
+    as water); the next-closest scene that season is tried, else the year is dropped. Typical
+    flicker is 0.01-0.05; scenes rejected so far: Kazipur and Sariakandi season 2007
+    (2008-01-16, 0.29 / 0.09) and Haimchar 1995 (0.15)."""
     manifest = json.loads((root / f"{region}.json").read_text(encoding="utf-8"))
-    best: dict[int, Scene] = {}
+    cands: dict[int, list[Scene]] = {}
     for rec in manifest["observations"]:
         if rec.get("season") != "post_monsoon":
             continue
@@ -62,10 +81,24 @@ def read_scenes(root: Path, region: str) -> list:
         path = root / region / f"{rec['date']}_water.tif"
         if not path.is_file():
             continue
-        cand = Scene(d, str(rec["scene_id"]), path)
-        prev = best.get(year)
-        if prev is None or abs((d - date(year, 12, 15)).days) < abs((prev.observed_on - date(year, 12, 15)).days):
-            best[year] = cand
+        cands.setdefault(year, []).append(Scene(d, str(rec["scene_id"]), path))
+    for year in cands:
+        cands[year].sort(key=lambda sc: abs((sc.observed_on - date(year, 12, 15)).days))
+    best = {y: c[0] for y, c in cands.items()}
+    if qa and len(best) >= 3:
+        years = sorted(best)
+        masks = {y: _read_mask(best[y].path) for y in years}
+        for i, y in enumerate(years):
+            if i == 0 or i == len(years) - 1:
+                continue
+            prev, nxt = masks[years[i - 1]], masks[years[i + 1]]
+            if _flicker(masks[y], prev, nxt) <= MAX_FLICKER:
+                continue
+            alt = next((sc for sc in cands[y][1:] if _flicker(_read_mask(sc.path), prev, nxt) <= MAX_FLICKER), None)
+            if alt is None:
+                del best[y]
+            else:
+                best[y] = alt
     return [(y, best[y]) for y in sorted(best)]
 
 

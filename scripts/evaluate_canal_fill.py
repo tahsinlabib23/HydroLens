@@ -42,6 +42,7 @@ from train_canal_fill_ml import FEATURE_NAMES, CanalFillMLP, _corridor_mask_for_
 OUT_DIR = settings.DATA_DIR / "research" / "canal_fill_eval"
 REPORT_MD = ROOT / "docs" / "guides" / "canal-fill-evaluation.md"
 MAX_PER_RASTER = 4000
+WATER_THRESHOLD = float(getattr(settings, "MNDWI_WATER_THRESHOLD", 0.05))  # same rule analysis.py uses for "water"
 LONG_INTERVAL_DAYS = 180
 
 
@@ -137,7 +138,8 @@ def extract(min_interval_days: int = 0, with_sar: bool = False) -> tuple[list[di
                     "before_subpixel_unmixing_residual_rmse", "valid_pair_mask", "water_loss")
             if not all(k in bidx for k in need):
                 continue
-            rd = lambda n: src.read(bidx[n], masked=False).astype(np.float32)  # noqa: E731
+            # rasters store nodata as -9999; turn it into NaN so it is excluded, not used as a feature value
+            rd = lambda n: _nodata_to_nan(src.read(bidx[n], masked=False).astype(np.float32))  # noqa: E731
             bm, am, andbi, absi, andvi = rd("before_mndwi"), rd("after_mndwi"), rd("after_ndbi"), rd("after_bsi"), rd("after_ndvi")
             bsp, dndbi, brmse = rd("before_subpixel_water_fraction"), rd("subpixel_ndbi_change"), rd("before_subpixel_unmixing_residual_rmse")
             vmask, wloss = rd("valid_pair_mask") > 0.5, rd("water_loss") > 0.5
@@ -147,7 +149,9 @@ def extract(min_interval_days: int = 0, with_sar: bool = False) -> tuple[list[di
             grid = {"crs": src.crs.to_string(), "transform": src.transform, "width": w, "height": h}
         bndbi = np.where(np.isfinite(andbi) & np.isfinite(dndbi), andbi - dndbi, np.nan)
         valid = (vmask & corr & np.isfinite(bm) & np.isfinite(am) & np.isfinite(bndbi) & np.isfinite(bsp)
-                 & np.isfinite(brmse) & ((bm >= 0.0) | (bsp >= 0.35)))
+                 & np.isfinite(brmse) & (bm >= WATER_THRESHOLD))
+        # only pixels that were water by the analysis's own rule (MNDWI >= threshold) can be labelled
+        # "lost", so only those are candidates; marginal pixels below it were guaranteed "remained" labels
         if int(valid.sum()) < 30:
             continue
         is_bare = wloss & ((andbi >= 0.0) | (absi >= 0.05))
@@ -177,6 +181,10 @@ def extract(min_interval_days: int = 0, with_sar: bool = False) -> tuple[list[di
                 "sar": [float(sar[0][r, c]), float(sar[1][r, c])] if sar is not None else None,
             })
     return samples, rasters
+
+
+def _nodata_to_nan(a: np.ndarray) -> np.ndarray:
+    return np.where(a <= -9000.0, np.nan, a)
 
 
 # ---------------------------------------------------------------- models
@@ -264,7 +272,7 @@ def _calibration_report(p: np.ndarray, yb: np.ndarray) -> dict[str, Any]:
             "observed_rate": round(float(y.mean()), 4), "reliability": bins}
 
 
-def evaluate(samples: list[dict[str, Any]], splits: tuple = ("pilot", "year", "pair")) -> dict[str, Any]:
+def evaluate(samples: list[dict[str, Any]], splits: tuple = ("pilot", "year", "pair"), pair_folds: int = 10) -> dict[str, Any]:
     X = np.asarray([s["x"] for s in samples], dtype=np.float32)
     y = np.asarray([s["y"] for s in samples], dtype=np.int64)
     yb = (y > 0).astype(np.int64)
@@ -316,7 +324,14 @@ def evaluate(samples: list[dict[str, Any]], splits: tuple = ("pilot", "year", "p
     if "year" in splits:
         res["leave_one_year_out"] = run_split(years)
     if "pair" in splits:
-        res["leave_one_scene_pair_out"] = run_split(pairs)
+        if pair_folds and pair_folds < len(np.unique(pairs)):
+            # grouped K-fold: every scene pair is wholly in train or test, at a fraction of leave-one-out's cost
+            uniq = np.unique(pairs)
+            fold_of = dict(zip(uniq, np.random.default_rng(0).permutation(len(uniq)) % pair_folds))
+            res["leave_one_scene_pair_out"] = run_split(np.asarray([f"pair-fold-{fold_of[p]}" for p in pairs]))
+            res["leave_one_scene_pair_out"]["grouping"] = f"{pair_folds}-fold grouped by scene pair"
+        else:
+            res["leave_one_scene_pair_out"] = run_split(pairs)
     return res
 
 
@@ -362,6 +377,8 @@ def main() -> None:
     ap.add_argument("--with-sar", action="store_true",
                     help="Add Sentinel-1 VV/VH at the earlier date and compare with/without on the same samples.")
     ap.add_argument("--tag", default="", help="Suffix for output names.")
+    ap.add_argument("--pair-folds", type=int, default=10,
+                    help="Scene-pair split as K folds grouped by pair (0 = true leave-one-pair-out).")
     args = ap.parse_args()
     suffix = (f"-min{args.min_interval_days}d" if args.min_interval_days else "") + (f"-{args.tag}" if args.tag else "")
     if suffix:
@@ -380,7 +397,7 @@ def main() -> None:
         sar_res = evaluate(samples, splits)
         res = {**base, "with_sar": {k: sar_res[k] for k in sar_res if k.startswith("leave_")}}
     else:
-        res = evaluate(samples, splits)
+        res = evaluate(samples, splits, args.pair_folds)
     write(res, rasters)
     print(json.dumps({k: res[k] for k in ("samples", "class_counts", "loss_rate_by_interval")}, indent=1))
     for split in [k for k in ("leave_one_pilot_out", "leave_one_year_out", "leave_one_scene_pair_out") if k in res]:

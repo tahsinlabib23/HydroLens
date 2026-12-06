@@ -43,6 +43,8 @@ interface BangladeshMapProps {
   osmWetlands: GeoJSON.FeatureCollection | null;
   hydroRivers: GeoJSON.FeatureCollection | null;
   hydroBasins: GeoJSON.FeatureCollection | null;
+  realErosion: GeoJSON.FeatureCollection | null;
+  cegisHotspots: GeoJSON.FeatureCollection | null;
   adminBoundaries: any;
   microzones: GeoJSON.FeatureCollection | null;
   observations: ObservationItem[];
@@ -67,6 +69,8 @@ export const BangladeshMap = forwardRef<BangladeshMapHandle, BangladeshMapProps>
     osmWetlands,
     hydroRivers,
     hydroBasins,
+    realErosion,
+    cegisHotspots,
     adminBoundaries,
     microzones,
     observations,
@@ -243,6 +247,43 @@ export const BangladeshMap = forwardRef<BangladeshMapHandle, BangladeshMapProps>
       map.removeLayer('hydrobasins');
     }
 
+    if (realErosion?.features?.length) {
+      const rateColor = (r: number) => (r >= 30 ? '#a50026' : r >= 15 ? '#f46d43' : r >= 5 ? '#fdae61' : '#2c7bb6');
+      map.setLayer('real-erosion', realErosion, {
+        zIndex: 34,
+        style: (f: any) => {
+          const r = Number(f.properties?.erosion_m_per_yr ?? 0);
+          return { color: rateColor(r), weight: r >= 15 ? 5 : 3.6, opacity: 0.95, casingColor: '#ffffff', casingWeight: 2 };
+        },
+        tooltip: (f: any) =>
+          `${f.properties?.river || 'River reach'} · erosion ${Number(f.properties?.erosion_m_per_yr ?? 0).toFixed(1)} m/yr`,
+        popup: (f: any) => {
+          const p = f.properties || {};
+          const n = (v: any) => (v == null ? '—' : `${Number(v).toFixed(1)} m/yr`);
+          return `<strong>${escapeHTML(p.river || 'River reach')}</strong> · REAL reach ${escapeHTML(String(p.reach_id || ''))}<br>` +
+            `Bank erosion: <strong>${n(p.erosion_m_per_yr)}</strong> · accretion: ${n(p.accretion_m_per_yr)}<br>` +
+            `Mean 2000–2019 from Landsat; width ${p.width_m == null ? '—' : Math.round(Number(p.width_m)) + ' m'}<br>` +
+            `<small>${escapeHTML(p.source || 'REAL, Langhorst & Pavelsky 2022, CC BY 4.0')} · screening only</small>`;
+        },
+      });
+    } else {
+      map.removeLayer('real-erosion');
+    }
+
+    if (cegisHotspots?.features?.length) {
+      map.setLayer('cegis-hotspots', cegisHotspots, {
+        zIndex: 36,
+        style: { color: '#7b2cbf', weight: 2.2, opacity: 0.95, fillColor: '#9d4edd', fillOpacity: 0.12, dashArray: '6 4' },
+        tooltip: (f: any) => f.properties?.label || 'CEGIS hotspot',
+        popup: (f: any) =>
+          `<strong>${escapeHTML(f.properties?.label || 'CEGIS hotspot')}</strong><br>` +
+          `Predicted by CEGIS for severe erosion (2018/2019 prediction for BWDB).<br>` +
+          `<small>${escapeHTML(f.properties?.source || '')} · reference only</small>`,
+      });
+    } else {
+      map.removeLayer('cegis-hotspots');
+    }
+
     if (adminBoundaries?.features?.length) {
       map.setLayer('admin-boundaries', adminBoundaries, {
         zIndex: 15,
@@ -265,7 +306,7 @@ export const BangladeshMap = forwardRef<BangladeshMapHandle, BangladeshMapProps>
     } else {
       map.removeLayer('microzones');
     }
-  }, [osmWaterways, osmWetlands, hydroRivers, hydroBasins, adminBoundaries, microzones]);
+  }, [osmWaterways, osmWetlands, hydroRivers, hydroBasins, realErosion, cegisHotspots, adminBoundaries, microzones]);
 
   // Sync analysis GeoJSON + Top-3 Hotspot Callouts
   useEffect(() => {
@@ -423,7 +464,7 @@ export const BangladeshMap = forwardRef<BangladeshMapHandle, BangladeshMapProps>
     (Object.keys(visibleLayers) as LayerKey[]).forEach((k) => {
       map.setLayerVisible(k, Boolean(visibleLayers[k]));
     });
-  }, [visibleLayers, analysisGeoJson, mlGeoJson, osmWaterways, hydroRivers]);
+  }, [visibleLayers, analysisGeoJson, mlGeoJson, osmWaterways, hydroRivers, realErosion, cegisHotspots]);
 
   useImperativeHandle(ref, () => ({
     zoomIn: () => mapRef.current?.zoomIn(),

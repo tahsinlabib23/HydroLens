@@ -4,24 +4,25 @@
 
 | Group | Cases | No change | Trend | Half-trend | Half-trend + shape model |
 |---|---:|---:|---:|---:|---:|
-| all | 388 | 67.5 | 69.3 | 64.6 | 67.3 |
-| sariakandi | 271 | 60.2 | 57.5 | 55.0 | 62.6 |
+| all | 379 | 66.0 | 67.0 | 62.8 | 65.7 |
+| sariakandi | 262 | 57.8 | 53.8 | 51.9 | 60.1 |
 | kazipur | 117 | 84.4 | 96.5 | 87.0 | 78.2 |
-| window 1993-2002 | 120 | 56.3 | 61.2 | 55.2 | 64.8 |
-| window 2003-2012 | 120 | 83.9 | 84.5 | 82.0 | 74.3 |
-| window 2013-2026 | 148 | 63.3 | 63.5 | 58.2 | 63.6 |
-| issue image Landsat | 369 | 68.0 | 69.0 | 64.6 | 67.6 |
-| issue image Sentinel-2 | 19 | 57.7 | 74.9 | 64.6 | 61.8 |
+| window 1993-2002 | 120 | 56.3 | 61.2 | 55.2 | 63.5 |
+| window 2003-2012 | 111 | 80.2 | 78.0 | 77.0 | 70.4 |
+| window 2013-2026 | 148 | 63.3 | 63.5 | 58.2 | 64.1 |
+| issue image Landsat | 360 | 66.5 | 66.6 | 62.7 | 65.7 |
+| issue image Sentinel-2 | 19 | 57.7 | 74.9 | 64.6 | 66.4 |
 
-**Uncertainty bands:** the app's 90% band (1.645 × earlier RMSE × √lead) contained 87.5% of 168 outcomes. A multiplier of 1.789 gives 90% coverage (0.363 for 50%).
+**Uncertainty bands:** the app's 90% band (1.645 × earlier RMSE × √lead) contained 87.5% of 160 outcomes. A multiplier of 1.767 gives 90% coverage (0.363 for 50%).
 
-Shape model: {'status': 'fitted', 'cases': 388, 'folds': 6}. Best-model share per case: {'no_change_m': 0.332, 'trend_m': 0.271, 'half_trend_m': 0.106, 'shape_gbm_m': 0.291}.
+Shape model: {'status': 'fitted', 'cases': 379, 'folds': 6}. Best-model share per case: {'no_change_m': 0.325, 'trend_m': 0.274, 'half_trend_m': 0.106, 'shape_gbm_m': 0.296}.
 
 Limits: satellite water edges (stage and classification affect them), Landsat 30 m resampled to 10 m, east-west transects, correlated neighbouring cases.
 
-## Decisions (2026-12-04)
+## Decisions (2026-12-04, rechecked 2026-12-05 with mask QA)
 
-- **Half-trend stays the app's forecast.** On 388 independent cases it has the lowest error overall (64.6 m vs 67.5 m no-change and 69.3 m trend) and in two of three decade windows.
-- **The channel-shape model is not deployed.** It helped at Kazipur and in 2003–2012 but was worse overall (67.3 m) when tested on held-out windows; the predictors (bend curvature, bank orientation, water width, near-bank water share, land width) do not generalize from these east-west transects.
-- **Bands recalibrated:** `bank_forecast.py` now uses 1.79 × σ for the 90% band and 0.36 × σ for the 50% band (was 1.645 / 0.674), from the measured error distribution.
-- Landsat bug found and fixed on the way: `analysis.py` asked Planetary Computer for USGS asset names (`SR_B3`…) that do not exist there, so every Landsat read failed; it now uses `green`, `nir08`, `swir16`, `qa_pixel`, with QA read as 16-bit.
+- **Mask quality filter (5 Dec).** `read_scenes` now rejects a season's mask when more than 8% of its pixels are water while land in both neighbouring years (haze, wet fields or striping read as water). Typical scenes score 1–5%. It dropped only the 2007 season (2008-01-16 scene) at both pilots; the pre-1997 Landsat 5 masks passed, so the early record was kept. Numbers above are after the filter (379 cases; before it, 388).
+- **Half-trend stays the app's forecast.** It has the lowest error overall (62.8 m vs 66.0 m no-change and 67.0 m trend) and in two of three decade windows.
+- **The channel-shape model is not deployed.** It helped at Kazipur and in 2003–2012 but was worse overall (65.7 m) on held-out windows.
+- **Bands:** `bank_forecast.py` uses 1.79 × σ for the 90% band and 0.36 × σ for the 50% band. With the filter the fitted 90% multiplier is 1.77, close enough that the deployed value stays.
+- Landsat bug found and fixed on the way: `analysis.py` asked Planetary Computer for USGS asset names (`SR_B3`…) that do not exist there; it now uses `green`, `nir08`, `swir16`, `qa_pixel`, with QA read as 16-bit.

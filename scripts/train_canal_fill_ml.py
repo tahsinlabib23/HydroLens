@@ -216,7 +216,8 @@ def main() -> None:
                 continue
 
             h, w = src.height, src.width
-            rd = lambda name: src.read(bidx[name], masked=False).astype(np.float32)
+            # rasters store nodata as -9999: make it NaN so the finite checks below drop it
+            rd = lambda name: (lambda x: np.where(x <= -9000.0, np.nan, x))(src.read(bidx[name], masked=False).astype(np.float32))
             bm = rd("before_mndwi")
             am = rd("after_mndwi")
             andbi = rd("after_ndbi")
@@ -240,7 +241,9 @@ def main() -> None:
             & np.isfinite(bndbi)
             & np.isfinite(bsp)
             & np.isfinite(brmse)
-            & ((bm >= 0.0) | (bsp >= 0.35))
+            # only pixels that were water by the analysis rule can be labelled "lost"; marginal pixels below the
+            # threshold were guaranteed "remained" labels and taught the model that marginal water is safe
+            & (bm >= float(getattr(settings, "MNDWI_WATER_THRESHOLD", 0.05)))
         )
         if int(np.count_nonzero(valid)) < 30:
             continue

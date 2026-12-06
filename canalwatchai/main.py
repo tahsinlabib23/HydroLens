@@ -374,6 +374,24 @@ def hydrorivers_geojson(region_id: str) -> dict[str, Any]:
     return result
 
 
+@app.get("/api/v1/reference/real-erosion/geojson")
+def real_erosion_geojson() -> dict[str, Any]:
+    from . import real_erosion
+    result = real_erosion.load_geojson()
+    if result is None:
+        raise HTTPException(404, "The REAL erosion layer is not installed: run scripts/compare_real_erosion.py.")
+    return result
+
+
+@app.get("/api/v1/reference/cegis-hotspots/geojson")
+def cegis_hotspots_geojson() -> dict[str, Any]:
+    from . import real_erosion
+    result = real_erosion.load_hotspots()
+    if result is None:
+        raise HTTPException(404, "The CEGIS hotspot layer is not installed.")
+    return result
+
+
 @app.get("/api/v1/reference/glofas-cell-review/geojson")
 def glofas_cell_review_geojson() -> dict[str, Any]:
     path = ROOT / "artifacts" / "glofas-cell-review-2026-11-06" / "glofas-cells.geojson"

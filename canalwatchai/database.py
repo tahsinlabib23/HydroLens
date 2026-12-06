@@ -178,12 +178,29 @@ field_measurements = Table(
     Column("created_at", String(40), nullable=False),
 )
 
+forecast_log = Table(
+    "forecast_log", metadata,
+    Column("id", String(36), primary_key=True),
+    Column("model", String(24), nullable=False),          # flood | canal_fill | erosion
+    Column("region_id", String(64), nullable=False),
+    Column("subject", String(64), nullable=False, default=""),  # transect key for erosion, "" otherwise
+    Column("issued_on", String(10), nullable=False),      # Bangladesh (UTC+6) date the forecast was served
+    Column("issued_at", String(40), nullable=False),
+    Column("model_mode", String(80), nullable=False, default=""),
+    Column("payload_json", JSON, nullable=False),         # what was predicted (checkable numbers only)
+    Column("outcome_json", JSON, nullable=True),          # what happened + scores
+    Column("status", String(16), nullable=False, default="pending"),  # pending | partial | scored | unscorable
+    Column("scored_at", String(40), nullable=True),
+)
+
 Index("ix_observations_region_created", observations.c.region_id, observations.c.created_at)
 Index("ix_field_measurements_region_observed", field_measurements.c.region_id, field_measurements.c.observed_at)
 Index("ix_field_measurements_status", field_measurements.c.status)
 Index("ix_analyses_region_created", analyses.c.region_id, analyses.c.created_at)
 Index("ix_jobs_state_updated", jobs.c.state, jobs.c.updated_at)
 Index("ix_microzones_region", microzones.c.region_id)
+Index("ix_forecast_log_key", forecast_log.c.model, forecast_log.c.region_id, forecast_log.c.subject, forecast_log.c.issued_on, unique=True)
+Index("ix_forecast_log_status", forecast_log.c.status)
 
 
 def now_iso() -> str:

@@ -34,6 +34,8 @@ const DEFAULT_LAYERS: Record<LayerKey, boolean> = {
   'osm-wetlands': true,
   hydrorivers: false,
   hydrobasins: false,
+  'real-erosion': false,
+  'cegis-hotspots': false,
   'admin-boundaries': false,
   detail: false,
   'high-vv': false,
@@ -68,6 +70,8 @@ export function App() {
   const [osmWetlands, setOsmWetlands] = useState<GeoJSON.FeatureCollection | null>(null);
   const [hydroRivers, setHydroRivers] = useState<GeoJSON.FeatureCollection | null>(null);
   const [hydroBasins, setHydroBasins] = useState<GeoJSON.FeatureCollection | null>(null);
+  const [realErosion, setRealErosion] = useState<GeoJSON.FeatureCollection | null>(null);
+  const [cegisHotspots, setCegisHotspots] = useState<GeoJSON.FeatureCollection | null>(null);
   const [adminBoundaries, setAdminBoundaries] = useState<any>(null);
   const [microzones, setMicrozones] = useState<GeoJSON.FeatureCollection | null>(null);
   const [observations, setObservations] = useState<ObservationItem[]>([]);
@@ -172,6 +176,17 @@ export function App() {
     if (!activeRegionId) return;
     refreshPilotData(activeRegionId);
   }, [activeRegionId, refreshPilotData]);
+
+  // Nationwide REAL erosion-rate layer: fetched once, the first time it is switched on
+  useEffect(() => {
+    if (!visibleLayers['real-erosion'] || realErosion) return;
+    api.getRealErosionGeoJson().then(setRealErosion).catch(() => setRealErosion(null));
+  }, [visibleLayers, realErosion]);
+
+  useEffect(() => {
+    if (!visibleLayers['cegis-hotspots'] || cegisHotspots) return;
+    api.getCegisHotspotsGeoJson().then(setCegisHotspots).catch(() => setCegisHotspots(null));
+  }, [visibleLayers, cegisHotspots]);
 
   // Load full analysis detail + GeoJSON + OSM Exposure when selectedAnalysisId changes
   useEffect(() => {
@@ -576,6 +591,8 @@ export function App() {
             osmWetlands={osmWetlands}
             hydroRivers={hydroRivers}
             hydroBasins={hydroBasins}
+            realErosion={realErosion}
+            cegisHotspots={cegisHotspots}
             adminBoundaries={adminBoundaries}
             microzones={microzones}
             observations={observations}

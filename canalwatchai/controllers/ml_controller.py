@@ -7,7 +7,7 @@ from typing import Any, Literal
 from fastapi import APIRouter, Header, HTTPException, Query
 from sqlalchemy import select
 
-from .. import bank_forecast, ml_classifier, settings
+from .. import bank_forecast, forecast_log, ml_classifier, settings
 from ..models import (
     BankShiftForecastRequest,
     ModelTrainRequest,
@@ -26,7 +26,12 @@ def _get_region(region_id: str) -> dict[str, Any]:
         row = connection.execute(select(regions).where(regions.c.id == region_id)).first()
     if row is None:
         raise HTTPException(404, f"Unknown monitoring area: {region_id}")
-    return row_dict(row)
+    region = row_dict(row)
+    # per-river bank-forecast routing lives in settings, not the database row
+    for key in ("bank_forecast_method", "bank_mask_root"):
+        if key in settings.REGIONS.get(region_id, {}):
+            region[key] = settings.REGIONS[region_id][key]
+    return region
 
 
 def _require_admin(token: str | None) -> None:
@@ -42,11 +47,13 @@ def bank_shift_forecast_reference(region_id: str, payload: BankShiftForecastRequ
     if region.get("module") != "charlife":
         raise HTTPException(422, "Bank-shift forecasting is available only for Sariakandi and Kazipur.")
     try:
-        return bank_forecast.forecast_transect(region, payload.coordinates, payload.name)
+        result = bank_forecast.forecast_transect(region, payload.coordinates, payload.name)
     except FileNotFoundError as exc:
         raise HTTPException(503, str(exc)) from exc
     except ValueError as exc:
         raise HTTPException(422, str(exc)) from exc
+    forecast_log.record("erosion", region_id, result, subject=forecast_log.transect_key(payload.coordinates))
+    return result
 
 
 @router.get("/api/v1/models/status")

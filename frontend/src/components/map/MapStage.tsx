@@ -45,6 +45,8 @@ interface MapStageProps {
   osmWetlands: GeoJSON.FeatureCollection | null;
   hydroRivers: GeoJSON.FeatureCollection | null;
   hydroBasins: GeoJSON.FeatureCollection | null;
+  realErosion: GeoJSON.FeatureCollection | null;
+  cegisHotspots: GeoJSON.FeatureCollection | null;
   adminBoundaries: any;
   microzones: GeoJSON.FeatureCollection | null;
   observations: ObservationItem[];
@@ -80,6 +82,8 @@ const ALL_LAYER_LABELS: Array<{ key: LayerKey; label: string }> = [
   { key: 'osm-wetlands', label: 'Mapped Wetlands / Haors (OSM)' },
   { key: 'hydrorivers', label: 'Coarse Major River Lines' },
   { key: 'hydrobasins', label: 'Watershed Subbasins' },
+  { key: 'real-erosion', label: 'River Bank Erosion Rate 2000–2019 (REAL)' },
+  { key: 'cegis-hotspots', label: 'CEGIS Predicted Erosion Hotspots (Jamuna)' },
   { key: 'admin-boundaries', label: 'Upazila & Union Borders' },
   { key: 'microzones', label: 'Local Watch Zones' },
 ];
@@ -103,6 +107,8 @@ export function MapStage({
   osmWetlands,
   hydroRivers,
   hydroBasins,
+  realErosion,
+  cegisHotspots,
   adminBoundaries,
   microzones,
   observations,
@@ -291,6 +297,8 @@ export function MapStage({
           osmWetlands={osmWetlands}
           hydroRivers={hydroRivers}
           hydroBasins={hydroBasins}
+          realErosion={realErosion}
+          cegisHotspots={cegisHotspots}
           adminBoundaries={adminBoundaries}
           microzones={microzones}
           observations={observations}
@@ -385,6 +393,34 @@ export function MapStage({
                 </label>
               ))}
             </div>
+            {visibleLayers['real-erosion'] && (
+              <div className="mt-2.5 p-2 rounded-lg bg-slate-50 border border-slate-200 text-[11px] text-slate-600 space-y-1">
+                <div className="font-bold text-slate-700">Bank erosion rate, 2000–2019 (mean per ~10 km reach)</div>
+                {[['#2c7bb6', '< 5 m/yr'], ['#fdae61', '5–15 m/yr'], ['#f46d43', '15–30 m/yr'], ['#a50026', '> 30 m/yr']].map(([c, t]) => (
+                  <div key={t} className="flex items-center gap-2">
+                    <span className="inline-block w-5 h-1.5 rounded" style={{ background: c }} />
+                    <span>{t}</span>
+                  </div>
+                ))}
+                <div>
+                  {realErosion ? `${realErosion.features.length} reaches across Bangladesh. ` : 'Layer not available. '}
+                  Landsat screening layer, not a forecast. Source: REAL, Langhorst &amp; Pavelsky 2022 (CC BY 4.0).
+                </div>
+              </div>
+            )}
+            {visibleLayers['cegis-hotspots'] && (
+              <div className="mt-2.5 p-2 rounded-lg bg-slate-50 border border-slate-200 text-[11px] text-slate-600 space-y-1">
+                <div className="flex items-center gap-2 font-bold text-slate-700">
+                  <span className="inline-block w-4 h-3 rounded-sm border-2 border-dashed" style={{ borderColor: '#7b2cbf', background: 'rgba(123,44,191,0.12)' }} />
+                  CEGIS predicted erosion hotspots
+                </div>
+                <div>
+                  {cegisHotspots ? `${cegisHotspots.features.length} areas on the Jamuna. ` : 'Layer not available. '}
+                  Areas CEGIS predicted for severe erosion (2018/2019 prediction for BWDB), via Freihardt &amp; Frey 2023 (CC BY 4.0).
+                  A reference, not a HydroLens forecast.
+                </div>
+              </div>
+            )}
             {visibleLayers['osm-wetlands'] && (
               <p className="mt-2.5 text-[11px] leading-relaxed text-slate-600">
                 {osmWetlands

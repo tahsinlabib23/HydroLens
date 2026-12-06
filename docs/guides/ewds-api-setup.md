@@ -68,3 +68,15 @@ GloFAS reforecasts (`cems-glofas-reforecast`) re-run the forecast system on past
    ```
 
    This writes `docs/guides/glofas-forecast-skill.md`: for each lead from 1 to 14 days, AUC, Brier skill, hit rate, false-alarm ratio and CSI for the chance of reaching the 2-year flood, plus a comparison with the statistical outlook for the 1-, 3- and 7-day windows. Truth is GloFAS reanalysis at the same cell, so this measures GloFAS against itself; gauge verification still needs FFWC/BWDB data.
+
+## After 10 December 2026 (GloFAS v5 form change)
+
+EWDS warned that the GloFAS reforecast form changes with the v5 release on 10 December 2026: a new "Timespan" option, the 24-hour discharge variable renamed "Average river discharge in the last 24 hours", v4 and v5 side by side, and separate reference and hindcast dates. Requests written for the old form may be rejected.
+
+`scripts/download_glofas_reforecast.py` now stops with instructions when EWDS rejects a request outright, instead of failing every file. To continue:
+
+1. On the dataset's Download form, pick one sample (GloFAS v4 if offered, control reforecast, one date, 24-hour discharge, NetCDF) and click **Show API request**.
+2. Save only the request dictionary as JSON, for example `.data/reference/glofas/reforecast/request_template_v5.json`.
+3. Rerun the same command with `--request-template <that file>`. The script fills in the dates, leads, area and product; files already downloaded are skipped.
+
+Keep using v4 for the skill test if the form still offers it, so results stay comparable with the 1997–2024 GloFAS v4 reanalysis used everywhere else.

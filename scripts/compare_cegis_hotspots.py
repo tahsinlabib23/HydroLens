@@ -1,0 +1,117 @@
+"""Check HydroLens' erosion record and the REAL layer against CEGIS's predicted Jamuna erosion hotspots.
+
+Hotspots: 14 rectangles (JR01-04 right bank, JL01-10 left bank) for CEGIS's 2018/2019 erosion prediction for
+BWDB, as digitised in the Freihardt & Frey (2023) Earth Engine tool (imports read on 6 Dec 2026; tool code CC BY 4.0,
+Zenodo 7252970). Saved in .data/reference/freihardt_frey_2023/cegis_hotspots.geojson.
+
+1. Our masks: share of the previous year's land eroded inside each hotspot that falls within a pilot's mask extent,
+   versus the rest of that extent, per year 2014-2025.
+2. REAL: 2000-2019 reach erosion rate against distance from the nearest hotspot (Jamuna corridor reaches).
+
+Writes .data/research/cegis_hotspots/summary.json and docs/guides/cegis-hotspots-check.md.
+"""
+from __future__ import annotations
+
+import json
+import sys
+from pathlib import Path
+
+import numpy as np
+import rasterio
+from pyproj import Transformer
+from rasterio.features import rasterize
+from shapely.geometry import box, shape
+from shapely.ops import transform as shp_transform
+
+ROOT = Path(__file__).resolve().parents[1]
+for p in (ROOT, ROOT / "scripts"):
+    if str(p) not in sys.path:
+        sys.path.insert(0, str(p))
+
+from canalwatchai import settings  # noqa: E402
+import backtest_jamuna_long as bjl  # noqa: E402
+
+HOTSPOTS = settings.DATA_DIR / "reference" / "freihardt_frey_2023" / "cegis_hotspots.geojson"
+REAL = settings.DATA_DIR / "reference" / "real_erosion" / "bd_real_reaches.geojson"
+OUT = settings.DATA_DIR / "research" / "cegis_hotspots" / "summary.json"
+REPORT = ROOT / "docs" / "guides" / "cegis-hotspots-check.md"
+CORRIDOR = box(89.5, 23.9, 89.95, 25.9)
+
+
+def mask_check(hot: dict) -> list[dict]:
+    rows = []
+    for pilot in bjl.PILOTS:
+        scenes = dict(bjl.read_scenes(bjl.IN_DIR, pilot))
+        first = scenes[max(scenes)]
+        with rasterio.open(first.path) as src:
+            tf, crs, shp, bnd = src.transform, src.crs, src.shape, src.bounds
+        to_ll = Transformer.from_crs(crs, "EPSG:4326", always_xy=True).transform
+        extent = shp_transform(to_ll, box(*bnd))
+        to_r = Transformer.from_crs("EPSG:4326", crs, always_xy=True).transform
+        for hid, h in hot.items():
+            if h.intersection(extent).area < 0.25 * h.area:
+                continue
+            m = rasterize([(shp_transform(to_r, h), 1)], out_shape=shp, transform=tf, fill=0, dtype=np.uint8) > 0
+            years = []
+            for y in range(2014, 2026):
+                if y not in scenes or y - 1 not in scenes:
+                    continue
+                with rasterio.open(scenes[y - 1].path) as s:
+                    a = s.read(1)
+                with rasterio.open(scenes[y].path) as s:
+                    b = s.read(1)
+                ok = (a > 0) & (b > 0)
+                ero = ok & (a == 1) & (b == 2)
+                fi = ero[m].sum() / max(int((ok & m & (a == 1)).sum()), 1)
+                fo = ero[~m].sum() / max(int((ok & ~m & (a == 1)).sum()), 1)
+                years.append({"year": y, "inside_pct": round(float(fi) * 100, 1), "outside_pct": round(float(fo) * 100, 1),
+                              "ratio": round(float(fi / fo), 1) if fo > 0 else None})
+            rows.append({"pilot": pilot, "hotspot": hid, "overlap_pct": round(h.intersection(extent).area / h.area * 100),
+                         "years": years})
+    return rows
+
+
+def real_check(hot: dict) -> dict:
+    to_m = Transformer.from_crs("EPSG:4326", "EPSG:32646", always_xy=True).transform
+    hm = [shp_transform(to_m, h) for h in hot.values()]
+    reaches = []
+    for f in json.loads(REAL.read_text(encoding="utf-8"))["features"]:
+        g = shape(f["geometry"])
+        if g.intersects(CORRIDOR):
+            d = min(shp_transform(to_m, g).distance(h) for h in hm) / 1000
+            reaches.append({"distance_km": round(d, 1), "erosion_m_yr": f["properties"]["erosion_m_per_yr"],
+                            "width_m": f["properties"].get("width_m"), "river": f["properties"].get("river")})
+    d = np.array([r["distance_km"] for r in reaches]); e = np.array([r["erosion_m_yr"] for r in reaches])
+    rk = lambda x: np.argsort(np.argsort(x))
+    return {"reaches": reaches, "spearman_distance_vs_erosion": round(float(np.corrcoef(rk(d), rk(e))[0, 1]), 2),
+            "within_5km": {"n": int((d <= 5).sum()), "median_m_yr": round(float(np.median(e[d <= 5])), 1)},
+            "beyond_5km": {"n": int((d > 5).sum()), "median_m_yr": round(float(np.median(e[d > 5])), 1)}}
+
+
+def main() -> None:
+    hot = {f["properties"]["id"]: shape(f["geometry"]) for f in json.loads(HOTSPOTS.read_text(encoding="utf-8"))["features"]}
+    res = {"hotspots": len(hot), "mask_check": mask_check(hot), "real_check": real_check(hot)}
+    OUT.parent.mkdir(parents=True, exist_ok=True)
+    OUT.write_text(json.dumps(res, indent=1), encoding="utf-8")
+    rc = res["real_check"]
+    L = ["# CEGIS erosion hotspots vs HydroLens masks and REAL", "",
+         "*Generated by `scripts/compare_cegis_hotspots.py`.* 14 CEGIS hotspot rectangles for the Jamuna (JR01–04 right bank, "
+         "JL01–10 left bank), from CEGIS's 2018/2019 erosion prediction for BWDB, as digitised in the Freihardt & Frey (2023) "
+         "Earth Engine tool.", "", "## 1. Our masks inside vs outside a hotspot", "",
+         "Share of the previous December's land eroded during the year:", ""]
+    for r in res["mask_check"]:
+        L += [f"**{r['pilot']} · {r['hotspot']}** ({r['overlap_pct']}% of the hotspot inside our mask area)", "",
+              "| Year | Inside hotspot | Rest of area | Ratio |", "|---|---|---|---|"]
+        L += [f"| {y['year']} | {y['inside_pct']}% | {y['outside_pct']}% | {y['ratio']} |" for y in r["years"]]
+        L.append("")
+    L += ["## 2. REAL reach erosion vs distance to the nearest hotspot", "",
+          f"Jamuna-corridor reaches: rank correlation between distance and erosion rate **{rc['spearman_distance_vs_erosion']}**. "
+          f"Within 5 km of a hotspot: {rc['within_5km']['n']} reaches, median {rc['within_5km']['median_m_yr']} m/yr. "
+          f"Further away: {rc['beyond_5km']['n']} reaches, median {rc['beyond_5km']['median_m_yr']} m/yr.", ""]
+    REPORT.write_text("\n".join(L), encoding="utf-8")
+    print(json.dumps({"real": {k: v for k, v in rc.items() if k != "reaches"},
+                      "masks": [(r["pilot"], r["hotspot"], len(r["years"])) for r in res["mask_check"]]}, indent=1))
+
+
+if __name__ == "__main__":
+    main()

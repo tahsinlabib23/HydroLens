@@ -1,0 +1,8 @@
+# Libraries for the research/evaluation scripts that read external datasets (not needed to run the app)
+-r requirements.txt
+pandas==3.1.2
+openpyxl==3.1.5
+pyarrow==26.0.1
+pdfplumber==0.11.4  # newer versions need Pillow 13; the app pins Pillow <13
+pyshp==3.1.6
+scikit-learn>=1.5  # canal model gradient-boosting comparison (scripts/evaluate_canal_fill.py)

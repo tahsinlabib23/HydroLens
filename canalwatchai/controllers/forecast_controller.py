@@ -4,7 +4,7 @@ from __future__ import annotations
 from fastapi import APIRouter, HTTPException
 from sqlalchemy import select
 
-from .. import canal_fill_forecast, erosion_2d, flood_forecast, settings
+from .. import canal_fill_forecast, erosion_2d, flood_forecast, forecast_log, settings
 from ..database import engine, regions, row_dict
 
 router = APIRouter(tags=["forecasts"])
@@ -34,16 +34,30 @@ def _resolve_region(region_id: str) -> dict:
 @router.get("/api/v1/forecasts/flood/{region_id}")
 def get_flood_forecast(region_id: str):
     region = _resolve_region(region_id)
-    return flood_forecast.forecast_region(region)
+    result = flood_forecast.forecast_region(region)
+    forecast_log.record("flood", region["id"], result)
+    return result
 
 
 @router.get("/api/v1/forecasts/canal-fill/{region_id}")
 def get_canal_fill_forecast(region_id: str):
     region = _resolve_region(region_id)
-    return canal_fill_forecast.forecast_region(region)
+    result = canal_fill_forecast.forecast_region(region)
+    forecast_log.record("canal_fill", region["id"], result)
+    return result
 
 
 @router.get("/api/v1/forecasts/erosion-2d/{region_id}")
 def get_erosion_2d_forecast(region_id: str):
     region = _resolve_region(region_id)
     return erosion_2d.compute_erosion_2d(region)
+
+
+@router.get("/api/v1/forecast-log/scorecard")
+def get_forecast_log_scorecard():
+    """Running score of forecasts the app actually issued (filled in by scripts/score_forecast_log.py)."""
+    path = settings.DATA_DIR / "research" / "forecast_log" / "scorecard.json"
+    if not path.is_file():
+        return {"status": "not_scored_yet", "notice": "Run scripts/score_forecast_log.py to build the scorecard."}
+    import json
+    return {"status": "available", **json.loads(path.read_text(encoding="utf-8"))}

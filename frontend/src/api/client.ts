@@ -49,6 +49,8 @@ export const api = {
     fetchJson<GeoJSON.FeatureCollection>(`/api/v1/reference/osm-wetlands/${encodeURIComponent(regionId)}/geojson`),
   getHydroRiversGeoJson: (regionId: string) =>
     fetchJson<GeoJSON.FeatureCollection>(`/api/v1/reference/hydrorivers/${encodeURIComponent(regionId)}/geojson`),
+  getRealErosionGeoJson: () => fetchJson<GeoJSON.FeatureCollection>('/api/v1/reference/real-erosion/geojson'),
+  getCegisHotspotsGeoJson: () => fetchJson<GeoJSON.FeatureCollection>('/api/v1/reference/cegis-hotspots/geojson'),
   getHydroBasinsGeoJson: (regionId: string) =>
     fetchJson<GeoJSON.FeatureCollection>(`/api/v1/reference/hydrobasins/${encodeURIComponent(regionId)}/geojson`),
   getAdminBoundariesGeoJson: (regionId: string) =>

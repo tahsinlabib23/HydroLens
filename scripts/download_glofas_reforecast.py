@@ -38,7 +38,7 @@ DATASETS = {
     "forecast": "cems-glofas-forecast",
 }
 PRODUCTS = {
-    "reforecast": {"control": "control_reforecast", "ensemble": "ensemble_perturbed_reforecasts"},
+    "reforecast": {"control": "control_reforecast", "ensemble": "ensemble_perturbed_reforecast"},  # singular: EWDS rejects the plural
     "forecast": {"control": "control_forecast", "ensemble": "ensemble_perturbed_forecasts"},
 }
 
@@ -89,6 +89,24 @@ def from_template(template: dict, kind: str, product: str, year: int, month: int
     req["product_type"] = PRODUCTS[kind][product]
     req.setdefault("data_format", "netcdf")
     return req
+
+
+FORM_CHANGE_HELP = """
+EWDS rejected the request itself (not the queue). Since 10 December 2026 the GloFAS v5 release changed the
+download form (new 'Timespan' option, 'River discharge in the last 24 hours' renamed 'Average river discharge in
+the last 24 hours', v4 and v5 side by side, reference date vs hindcast date). To continue:
+  1. Open the dataset's Download form on ewds.climate.copernicus.eu, pick ONE sample (GloFAS v4 if offered,
+     control reforecast, one year/month/day, 24-h discharge, NetCDF), click "Show API request".
+  2. Save just the request dict as JSON, e.g. .data/reference/glofas/reforecast/request_template_v5.json
+  3. Re-run the same command with --request-template .data/reference/glofas/reforecast/request_template_v5.json
+     (files already downloaded are skipped). See docs/guides/ewds-api-setup.md.
+"""
+
+
+def _looks_like_form_change(text: str) -> bool:
+    t = text.lower()
+    return any(k in t for k in ("invalid", "not valid", "not a valid", "unknown", "constraint", "400 client error",
+                                "bad request", "no data", "not available for", "required"))
 
 
 def preflight() -> None:
@@ -164,6 +182,9 @@ def main() -> None:
                 msg = f"{label}: {type(exc).__name__}: {text[:300]}"
                 failures.append(msg)
                 print(f"  FAILED {msg}", flush=True)
+                if _looks_like_form_change(text):
+                    # From 10 Dec 2026 (GloFAS v5) the EWDS form renames fields; every later request would fail the same way.
+                    raise SystemExit(FORM_CHANGE_HELP)
                 return "failed"
         return "failed"
 

@@ -90,6 +90,31 @@ REGIONS = {
         "bbox": [89.63, 24.60, 89.77, 24.70],
         "aoi_source": "operator_seeded_approximation",
     },
+    # Bank-forecast reaches beyond the Jamuna, validated in docs/guides/erosion-other-rivers.md (1988-2026 masks in
+    # .data/reference/river_long_masks/<id>). Method per river: Meghna half-trend (beat no-change in all three decades),
+    # Padma no-change + band (half-trend was 17% worse there).
+    "chandpur_meghna": {
+        "label": "Chandpur · Lower Meghna",
+        "module": "charlife",
+        "district": "Chandpur",
+        "upazila": "Chandpur Sadar",
+        "center": [23.22, 90.60],
+        "bbox": [90.53, 23.17, 90.67, 23.27],
+        "aoi_source": "research_reach_erosion_backtest",
+        "bank_forecast_method": "half_trend",
+        "bank_mask_root": "river_long_masks",
+    },
+    "padma_23p62_90p04": {
+        "label": "Padma · below Goalundo",
+        "module": "charlife",
+        "district": "Rajbari / Manikganj",
+        "upazila": "Goalundo / Daulatdia",
+        "center": [23.62, 90.04],
+        "bbox": [89.97, 23.57, 90.11, 23.67],
+        "aoi_source": "research_reach_erosion_backtest",
+        "bank_forecast_method": "no_change",
+        "bank_mask_root": "river_long_masks",
+    },
     "ramchandrapur": {
         "label": "Ramchandrapur Khal · Dhaka",
         "module": "canalwatch",
