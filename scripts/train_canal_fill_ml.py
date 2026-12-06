@@ -134,6 +134,27 @@ MIN_INTERVAL_DAYS_DEFAULT = 270
 MIN_RASTERS = 6
 
 
+def _confirm_mndwi(rows: list[dict], region_id: str, after_day, shape) -> np.ndarray | None:
+    """after_mndwi of a post-monsoon scene 270-500 days after `after_day` at the same site, on the same grid."""
+    from datetime import timedelta
+    for o in rows:
+        if o["region_id"] != region_id or not o.get("after_raster"):
+            continue
+        d = _scene_day(o.get("after_item") or "")
+        if not d or not (after_day + timedelta(days=270) <= d <= after_day + timedelta(days=500)) or d.month not in (10, 11, 12, 1, 2):
+            continue
+        path = settings.RESULTS_DIR / o["after_raster"]
+        if not path.is_file():
+            continue
+        with rasterio.open(path) as src:
+            names = {n: i + 1 for i, n in enumerate(src.descriptions or []) if n}
+            if "after_mndwi" not in names or (src.height, src.width) != tuple(shape):
+                continue
+            x = src.read(names["after_mndwi"]).astype(np.float32)
+        return np.where(x <= -9000.0, np.nan, x)
+    return None
+
+
 def _scene_day(item_id: str):
     import re
     m = re.search(r"_(\d{8})T", item_id or "")
@@ -145,6 +166,11 @@ def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument("--min-interval-days", type=int, default=MIN_INTERVAL_DAYS_DEFAULT,
                     help="Skip scene pairs closer than this; few-day pairs mostly capture water recession, not fill.")
+    ap.add_argument("--labels", choices=("rule", "persistent"), default="persistent",
+                    help="persistent (default): a loss counts only if a post-monsoon scene 9-16 months later still shows no "
+                         "water; losses where water returned become 'remained' (seasonal drying). In the held-out-site test "
+                         "43%% of rule losses were seasonal, and the model scored AUC 0.85 on persistent labels "
+                         "(docs/guides/canal-feature-experiment.md). rule: the original threshold labels.")
     args = ap.parse_args()
     torch.set_num_threads(4)
     torch.manual_seed(42)
@@ -177,7 +203,7 @@ def main() -> None:
     X_train, y_train, X_test, y_test = [], [], [], []
     used_rasters = 0
     used_pairs: set[tuple[str, str, str]] = set()
-    skipped_short = skipped_dup = 0
+    skipped_short = skipped_dup = skipped_noconfirm = 0
 
     for rec in rows:
         rid = rec["region_id"]
@@ -257,6 +283,19 @@ def main() -> None:
         label[valid & is_remained] = 0
         label[valid & is_bare] = 1
         label[valid & is_veg] = 2
+        if args.labels == "persistent":
+            conf = _confirm_mndwi(rows, rid, a_day, (h, w))
+            if conf is None:
+                skipped_noconfirm += 1
+                used_rasters -= 1
+                used_pairs.discard(pair)
+                continue
+            known = np.isfinite(conf)
+            still_dry = known & (conf < float(getattr(settings, "MNDWI_WATER_THRESHOLD", 0.05)))
+            relabel = label.copy()
+            relabel[(label >= 0) & ~known] = -1
+            relabel[(label > 0) & known & ~still_dry] = 0  # water came back: seasonal drying, not encroachment
+            label = relabel
 
         rr, cc = np.where(label >= 0)
         if rr.size == 0:
@@ -290,7 +329,7 @@ def main() -> None:
                 X_test.append(feats[idx_i])
                 y_test.append(int(labs[idx_i]))
 
-    print(f"[canal_fill_ml] pairs used={used_rasters} | skipped short (<{args.min_interval_days} d)={skipped_short} | duplicates={skipped_dup}", flush=True)
+    print(f"[canal_fill_ml] pairs used={used_rasters} | skipped short (<{args.min_interval_days} d)={skipped_short} | duplicates={skipped_dup} | no confirming scene={skipped_noconfirm} | labels={args.labels}", flush=True)
     if used_rasters < MIN_RASTERS:
         raise SystemExit(
             f"Only {used_rasters} distinct year-scale scene pairs; need >= {MIN_RASTERS}. Run same-season paired analyses "
@@ -393,6 +432,7 @@ def main() -> None:
         "train_base_rate_choke_pct": round(float(np.mean(ytr == 2)) * 100.0, 2),
         "platt": platt,
         "training_regions": target_regions,
+        "labels": args.labels,
         "random_block_split_note": "accuracy/AUC above use a random 16-px block split and are optimistic; "
                                    "see honest_evaluation once added from scripts/evaluate_canal_fill.py",
     }

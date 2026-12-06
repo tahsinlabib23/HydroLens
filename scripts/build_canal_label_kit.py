@@ -268,13 +268,41 @@ def score(sheet: Path) -> None:
     print(json.dumps(out, indent=1))
 
 
+def rescore() -> None:
+    """Recompute the hidden key's model scores for the existing points with the current model (no resampling)."""
+    key_path = KIT_DIR / "canal_label_key.csv"
+    sheet = {r["point_id"]: r for r in csv.DictReader((KIT_DIR / "canal_label_sheet.csv").open(encoding="utf-8"))}
+    key = list(csv.DictReader(key_path.open(encoding="utf-8")))
+    regions = canal_regions()
+    by_site: dict[str, list[dict]] = {}
+    for k in key:
+        by_site.setdefault(sheet[k["point_id"]]["site"], []).append(k)
+    for site, ks in by_site.items():
+        pair = latest_year_pair(site)
+        if not pair or site not in regions:
+            continue
+        pts = [(float(sheet[k["point_id"]]["longitude"]), float(sheet[k["point_id"]]["latitude"]), "") for k in ks]
+        for k, v in zip(ks, model_scores(regions[site], pair, pts)):
+            if "model" in v:
+                k["model_loss_prob"] = round(v["model"], 4)
+    with key_path.open("w", newline="", encoding="utf-8") as f:
+        w = csv.DictWriter(f, fieldnames=list(key[0])); w.writeheader(); w.writerows(key)
+    print(f"rescored {len(key)} points with the current model -> {key_path}")
+
+
 def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = ap.add_subparsers(dest="cmd", required=True)
     b = sub.add_parser("build"); b.add_argument("--per-site", type=int, default=20); b.add_argument("--seed", type=int, default=7)
+    sub.add_parser("rescore")
     sc = sub.add_parser("score"); sc.add_argument("sheet", type=Path, nargs="?", default=KIT_DIR / "canal_label_sheet.csv")
     args = ap.parse_args()
-    build(args.per_site, args.seed) if args.cmd == "build" else score(args.sheet)
+    if args.cmd == "build":
+        build(args.per_site, args.seed)
+    elif args.cmd == "rescore":
+        rescore()
+    else:
+        score(args.sheet)
 
 
 if __name__ == "__main__":

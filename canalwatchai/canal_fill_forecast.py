@@ -658,9 +658,10 @@ def forecast_region(region: dict[str, Any]) -> dict[str, Any]:
         "ml_choke_risk_vs_typical": round(ml_choke_risk, 1) if ml_choke_risk is not None else None,
         "ml_honest_evaluation": ml_metrics.get("honest_evaluation"),
         "ml_forecast_window": ml_window,
-        "ml_note": ("CanalFillMLP forecasts rule-defined water loss about 12 months after the latest scan from the current "
-                    "corridor state. Trained on same-season pairs >= 270 days apart (median 365); held-out scores in "
-                    "docs/guides/canal-fill-evaluation-min270d-19sites-v2.md. Labels are threshold rules, not field truth. "
+        "ml_note": ("CanalFillMLP forecasts water loss about 12 months after the latest scan that is still there the next "
+                    "post-monsoon (persistent loss, not seasonal drying), from the current corridor state. Trained on pairs "
+                    ">= 270 days apart; held-out-site AUC 0.85, see docs/guides/canal-feature-experiment.md. Labels are "
+                    "satellite rules, not field truth. "
                     "Risk 50 = typical canal pixel, 100 = at least twice the typical chance."),
         "generated_at_utc": datetime.now(timezone.utc).isoformat(),
         "analyses_used": len(clean_series),
