@@ -183,22 +183,29 @@ def main() -> None:
         except Exception:
             pass
 
+    device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
+    use_amp = device.type == "cuda"
+    if use_amp:
+        torch.cuda.manual_seed_all(42)
+
     mean, std = _compute_sar_stats()
     train_ds = SarPatchDataset("train", mean, std, augment=True)
     val_ds = SarPatchDataset("val", mean, std, augment=False)
     test_ds = SarPatchDataset("test", mean, std, augment=False)
-    print(f"[sar_unet] train={len(train_ds)} | val={len(val_ds)} | test={len(test_ds)}", flush=True)
+    dev_label = torch.cuda.get_device_name(0) if use_amp else "cpu"
+    print(f"[sar_unet] device={device} ({dev_label}) | amp={use_amp} | train={len(train_ds)} | val={len(val_ds)} | test={len(test_ds)}", flush=True)
 
-    train_loader = DataLoader(train_ds, batch_size=min(16, max(2, len(train_ds))), shuffle=True, drop_last=True)
-    val_loader = DataLoader(val_ds, batch_size=16, shuffle=False)
-    test_loader = DataLoader(test_ds, batch_size=16, shuffle=False)
+    train_loader = DataLoader(train_ds, batch_size=min(16, max(2, len(train_ds))), shuffle=True, drop_last=True, pin_memory=use_amp)
+    val_loader = DataLoader(val_ds, batch_size=16, shuffle=False, pin_memory=use_amp)
+    test_loader = DataLoader(test_ds, batch_size=16, shuffle=False, pin_memory=use_amp)
 
     base_channels = 24
-    model = ml_classifier._build_unet_model("resse_aspp_unet", 5, len(CLASSES), base_channels)
+    model = ml_classifier._build_unet_model("resse_aspp_unet", 5, len(CLASSES), base_channels).to(device)
     criterion = CombinedSegLoss()
     epochs = 20
     opt = torch.optim.AdamW(model.parameters(), lr=1.2e-3, weight_decay=1e-4)
     sched = torch.optim.lr_scheduler.CosineAnnealingLR(opt, T_max=epochs, eta_min=2e-5)
+    scaler = torch.amp.GradScaler("cuda", enabled=use_amp)
 
     best_val = -1.0
     history = []
@@ -209,11 +216,16 @@ def main() -> None:
         model.train()
         loss_sum, steps = 0.0, 0
         for imgs, masks in train_loader:
+            imgs = imgs.to(device, non_blocking=use_amp)
+            masks = masks.to(device, non_blocking=use_amp)
             opt.zero_grad(set_to_none=True)
-            loss = criterion(model(imgs), masks)
-            loss.backward()
+            with torch.amp.autocast("cuda", enabled=use_amp):
+                loss = criterion(model(imgs), masks)
+            scaler.scale(loss).backward()
+            scaler.unscale_(opt)
             nn.utils.clip_grad_norm_(model.parameters(), 2.0)
-            opt.step()
+            scaler.step(opt)
+            scaler.update()
             loss_sum += float(loss.item())
             steps += 1
         sched.step()
@@ -222,7 +234,9 @@ def main() -> None:
         conf = np.zeros((4, 4), dtype=np.int64)
         with torch.no_grad():
             for imgs, masks in val_loader:
-                preds = torch.argmax(model(imgs), dim=1).numpy()
+                imgs = imgs.to(device, non_blocking=use_amp)
+                with torch.amp.autocast("cuda", enabled=use_amp):
+                    preds = torch.argmax(model(imgs), dim=1).cpu().numpy()
                 t_np = masks.numpy()
                 valid = t_np != IGNORE_INDEX
                 if np.any(valid):
@@ -248,7 +262,7 @@ def main() -> None:
                 "label_mode": "sar_all_weather_monsoon_v1",
                 "trained_at": datetime.now(timezone.utc).isoformat(),
                 "best_val_miou": best_val,
-                "model_state_dict": model.state_dict(),
+                "model_state_dict": {k: v.detach().cpu() for k, v in model.state_dict().items()},
             }, tmp)
             os.replace(tmp, CKPT_PATH)
             saved = " [SAVED]"
@@ -256,18 +270,20 @@ def main() -> None:
             print(f"Epoch {epoch:02d}/{epochs} ({(time.perf_counter()-t0)/60:.1f}m) | loss={tr_loss:.4f} | val_mIoU={m['miou']:.4f} | acc={m['pixel_accuracy']:.4f}{saved}", flush=True)
 
     best_ckpt = torch.load(CKPT_PATH, map_location="cpu", weights_only=False)
-    eval_m = ml_classifier._build_unet_model("resse_aspp_unet", 5, len(CLASSES), base_channels)
+    eval_m = ml_classifier._build_unet_model("resse_aspp_unet", 5, len(CLASSES), base_channels).to(device)
     eval_m.load_state_dict(best_ckpt["model_state_dict"])
     eval_m.eval()
 
     test_conf = np.zeros((4, 4), dtype=np.int64)
     with torch.no_grad():
         for imgs, masks in test_loader:
-            p0 = F.softmax(eval_m(imgs), dim=1)
-            p1 = torch.flip(F.softmax(eval_m(torch.flip(imgs, dims=[3])), dim=1), dims=[3])
-            p2 = torch.flip(F.softmax(eval_m(torch.flip(imgs, dims=[2])), dim=1), dims=[2])
-            p3 = torch.flip(F.softmax(eval_m(torch.flip(imgs, dims=[2, 3])), dim=1), dims=[2, 3])
-            preds = torch.argmax(0.25 * (p0 + p1 + p2 + p3), dim=1).numpy()
+            imgs = imgs.to(device, non_blocking=use_amp)
+            with torch.amp.autocast("cuda", enabled=use_amp):
+                p0 = F.softmax(eval_m(imgs), dim=1)
+                p1 = torch.flip(F.softmax(eval_m(torch.flip(imgs, dims=[3])), dim=1), dims=[3])
+                p2 = torch.flip(F.softmax(eval_m(torch.flip(imgs, dims=[2])), dim=1), dims=[2])
+                p3 = torch.flip(F.softmax(eval_m(torch.flip(imgs, dims=[2, 3])), dim=1), dims=[2, 3])
+                preds = torch.argmax(0.25 * (p0 + p1 + p2 + p3), dim=1).cpu().numpy()
             t_np = masks.numpy()
             valid = t_np != IGNORE_INDEX
             if np.any(valid):
@@ -279,7 +295,7 @@ def main() -> None:
         "checkpoint": ".data\\models\\unet_sar_monsoon_v1.pt",
         "arch": "resse_aspp_unet",
         "in_channels": 5,
-        "device": "cpu",
+        "device": str(device),
         "loss": "ce_dice",
         "tta": "4x_flip",
         "epochs": epochs,

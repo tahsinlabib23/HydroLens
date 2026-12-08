@@ -23,15 +23,46 @@ from shapely.geometry import shape
 from shapely.ops import transform as transform_geometry
 from sqlalchemy import select
 
-from . import exposure, ml_classifier, settings, surface_water
+from . import canal_fill_features, exposure, ml_classifier, settings, surface_water
 from .database import analyses, engine, row_dict
 from .land_units import estimated_land_units
 
 _CANAL_MLP_CACHE: dict[str, Any] = {}
+_CANAL_GBDT_CACHE: dict[str, Any] = {}
 WATERWAYS_DB = settings.DATA_DIR / "reference" / "bangladesh_osm_waterways.sqlite"
+CANAL_GBDT_V2_CKPT = ml_classifier.MODELS_DIR / "canal_fill_gbdt_v2.joblib"
 CANAL_MLP_CKPT = ml_classifier.MODELS_DIR / "canal_fill_mlp_v1.pt"
 # Pairs closer than this are seasonal snapshots, not evidence of a yearly narrowing rate.
 MIN_RATE_SPAN_YEARS = 0.75
+
+
+def _load_canal_gbdt():
+    if not CANAL_GBDT_V2_CKPT.is_file():
+        return None
+    mtime = CANAL_GBDT_V2_CKPT.stat().st_mtime
+    if _CANAL_GBDT_CACHE.get("mtime") == mtime:
+        return _CANAL_GBDT_CACHE["entry"]
+    import joblib
+
+    bundle = joblib.load(CANAL_GBDT_V2_CKPT)
+    mjson = {}
+    if CANAL_GBDT_V2_CKPT.with_suffix(".metrics.json").is_file():
+        try:
+            mjson = json.loads(CANAL_GBDT_V2_CKPT.with_suffix(".metrics.json").read_text(encoding="utf-8"))
+        except (OSError, json.JSONDecodeError):
+            pass
+    entry = {
+        "arch": str(bundle.get("arch", "canal_fill_gbdt_v2")),
+        "model": bundle["model"],
+        "feature_names": list(bundle["feature_names"]),
+        "use_item3": bool(bundle.get("use_item3", False)),
+        "use_item4": bool(bundle.get("use_item4", False)),
+        "platt": bundle.get("platt") or mjson.get("platt") or {},
+        "metrics": mjson,
+    }
+    _CANAL_GBDT_CACHE["mtime"] = mtime
+    _CANAL_GBDT_CACHE["entry"] = entry
+    return entry
 
 
 def _load_canal_mlp():
@@ -72,9 +103,12 @@ def _load_canal_mlp():
         except (OSError, json.JSONDecodeError):
             pass
     entry = {
+        "arch": "canal_fill_mlp_v1",
         "model": model,
+        "feature_names": list(ckpt["feature_names"]),
         "mean": np.asarray(ckpt["mean"], dtype=np.float32),
         "std": np.maximum(np.asarray(ckpt["std"], dtype=np.float32), 1e-4),
+        "platt": mjson.get("platt") or {},
         "metrics": mjson,
     }
     _CANAL_MLP_CACHE["mtime"] = mtime
@@ -82,13 +116,19 @@ def _load_canal_mlp():
     return entry
 
 
+def _active_canal_ml_entry():
+    return _load_canal_gbdt() or _load_canal_mlp()
+
+
 def _compute_corridor_and_ml(
     bbox: list[float],
     latest_rec: dict[str, Any] | None,
     building_density_km2: float,
     dry_flag: float,
+    region_id: str | None = None,
+    region_rows: list[dict[str, Any]] | None = None,
 ) -> dict[str, Any]:
-    """Mask latest scan strictly to OSM 80 m canal corridor and run CanalFillMLP predictions."""
+    """Mask latest scan strictly to OSM 80 m canal corridor and run winning Canal Fill ML predictor."""
     if not latest_rec or not latest_rec.get("after_raster"):
         return {}
     rpath = settings.RESULTS_DIR / str(latest_rec["after_raster"])
@@ -162,44 +202,88 @@ def _compute_corridor_and_ml(
                 "corridor_veg_blockage_ha": round(int(np.count_nonzero(c_veg)) * pixel_ha, 3),
             }
 
-            mlp_entry = _load_canal_mlp()
-            if mlp_entry is not None and np.any(c_valid):
-                asp_clean = np.where(np.isfinite(asp), asp, np.clip((am + 0.2) / 0.6, 0.0, 1.0))
+            ml_entry = _active_canal_ml_entry()
+            if ml_entry is not None and np.any(c_valid):
+                asp_clean = np.where(np.isfinite(asp), asp, np.clip((am + 0.2) / 0.6, 0.0, 1.0)).astype(np.float32)
+                armse_clean = np.where(np.isfinite(armse), armse, 0.05).astype(np.float32)
+                water_thr = float(getattr(settings, "MNDWI_WATER_THRESHOLD", 0.05))
                 # same candidates as training: water by the analysis rule (MNDWI >= threshold)
-                water_px = c_valid & (am >= float(getattr(settings, "MNDWI_WATER_THRESHOLD", 0.05))) & np.isfinite(andbi)
+                water_px = c_valid & (am >= water_thr) & np.isfinite(andbi)
                 rr, cc = np.where(water_px)
                 if rr.size >= 10:
                     jrc = ml_classifier._reproject_jrc_occurrence((h, w), src.transform, src.crs)
                     bldg_norm = min(2.0, building_density_km2 / 1000.0)
-                    feats = np.stack([
-                        am[rr, cc],
-                        andbi[rr, cc],
-                        asp_clean[rr, cc],
-                        np.where(np.isfinite(armse[rr, cc]), armse[rr, cc], 0.05),
-                        jrc[rr, cc],
-                        core[rr, cc].astype(np.float32),
-                        np.full(rr.size, bldg_norm, dtype=np.float32),
-                        np.full(rr.size, dry_flag, dtype=np.float32),
-                    ], axis=1).astype(np.float32)
-                    xn = np.clip((feats - mlp_entry["mean"]) / mlp_entry["std"], -6.0, 6.0)
-                    import torch
-                    with torch.no_grad():
-                        probs = torch.softmax(mlp_entry["model"](torch.from_numpy(xn)), dim=1).numpy()
-                    platt = (mlp_entry.get("metrics") or {}).get("platt") or {}
+                    if ml_entry["arch"] == "canal_fill_gbdt_v2":
+                        clean = lambda a: np.where(np.isfinite(a), a, 0.0).astype(np.float32)
+                        grid_map: dict[str, np.ndarray] = {
+                            "t_mndwi": clean(am),
+                            "t_ndbi": clean(andbi),
+                            "t_subpixel_water_fraction": asp_clean,
+                            "t_unmixing_rmse": armse_clean,
+                            "jrc_water_occurrence": clean(jrc),
+                            "in_core_channel": core.astype(np.float32),
+                            "osm_bldg_density_norm": np.full((h, w), bldg_norm, dtype=np.float32),
+                            "dry_season_flag": np.full((h, w), dry_flag, dtype=np.float32),
+                            **canal_fill_features.compute_multiscale_grids(
+                                am, andbi, asp_clean, jrc, core, water_threshold=water_thr
+                            ),
+                        }
+                        if ml_entry.get("use_item3"):
+                            d_bldg, d_road = canal_fill_features.osm_proximity_grids(bbox, (h, w), src.crs, src.transform)
+                            vv_a = rd("after_vv_db", np.nan)
+                            vh_a = rd("after_vh_db", np.nan)
+                            s_ok = np.isfinite(vv_a) & np.isfinite(vh_a)
+                            grid_map.update({
+                                "dist_bldg_norm": d_bldg,
+                                "dist_road_norm": d_road,
+                                "sar_vv_norm": np.where(s_ok, np.clip((vv_a + 12.0) / 8.0, -3.0, 3.0), 0.0).astype(np.float32),
+                                "sar_vh_norm": np.where(s_ok, np.clip((vh_a + 18.0) / 8.0, -3.0, 3.0), 0.0).astype(np.float32),
+                                "sar_avail": s_ok.astype(np.float32),
+                            })
+                        if ml_entry.get("use_item4"):
+                            rid_eff = str(region_id or latest_rec.get("region_id") or "")
+                            ref_d = canal_fill_features._scene_date(str(latest_rec.get("after_item") or ""))
+                            slope_yr, hist_min, has_hist = canal_fill_features.historical_mndwi_trend(
+                                region_rows or [], rid_eff, ref_d, am, (h, w)
+                            )
+                            grid_map.update({
+                                "mndwi_slope_yr": slope_yr,
+                                "hist_mndwi_min": hist_min,
+                                "has_hist": has_hist,
+                            })
+                        X_tab = np.stack([grid_map[n][rr, cc] for n in ml_entry["feature_names"]], axis=1).astype(np.float32)
+                        probs = ml_entry["model"].predict_proba(X_tab).astype(np.float32)
+                    else:
+                        feats = np.stack([
+                            am[rr, cc],
+                            andbi[rr, cc],
+                            asp_clean[rr, cc],
+                            armse_clean[rr, cc],
+                            jrc[rr, cc],
+                            core[rr, cc].astype(np.float32),
+                            np.full(rr.size, bldg_norm, dtype=np.float32),
+                            np.full(rr.size, dry_flag, dtype=np.float32),
+                        ], axis=1).astype(np.float32)
+                        xn = np.clip((feats - ml_entry["mean"]) / ml_entry["std"], -6.0, 6.0)
+                        import torch
+                        with torch.no_grad():
+                            probs = torch.softmax(ml_entry["model"](torch.from_numpy(xn)), dim=1).numpy()
+                    platt = ml_entry.get("platt") or (ml_entry.get("metrics") or {}).get("platt") or {}
 
                     def _cal(pr: np.ndarray, key: str) -> np.ndarray:
-                        # Raw softmax is inflated by class weighting; apply the held-out Platt fit when available.
+                        # Raw class-weighted probabilities are inflated; apply held-out Platt calibration when available.
                         c = platt.get(key)
                         if not c:
                             return pr
                         z = np.log(np.clip(pr, 1e-6, 1 - 1e-6) / np.clip(1 - pr, 1e-6, 1))
                         return 1.0 / (1.0 + np.exp(-np.clip(float(c["a"]) * z + float(c["b"]), -30, 30)))
 
+                    out["ml_model_active"] = ml_entry["arch"]
                     out["ml_fill_prob_pct"] = round(float(np.mean(_cal(probs[:, 1], "fill"))) * 100.0, 1)
                     out["ml_choke_prob_pct"] = round(float(np.mean(_cal(probs[:, 2], "choke"))) * 100.0, 1)
                     out["ml_probabilities_calibrated"] = bool(platt)
-                    out["ml_roc_auc"] = mlp_entry["metrics"].get("encroachment_roc_auc")
-                    out["ml_precision_at_10pct"] = mlp_entry["metrics"].get("precision_at_top10_pct")
+                    out["ml_roc_auc"] = ml_entry["metrics"].get("encroachment_roc_auc")
+                    out["ml_precision_at_10pct"] = ml_entry["metrics"].get("precision_at_top10_pct")
             return out
     except Exception:
         return {}
@@ -521,7 +605,9 @@ def forecast_region(region: dict[str, Any]) -> dict[str, Any]:
     veg_season_mult = 1.15 if month in (9, 10, 11, 12) else 0.96
     dry_flag = 1.0 if month in (11, 12, 1, 2, 3, 4) else 0.0
 
-    corridor_ml = _compute_corridor_and_ml(bbox, latest_rec, building_density_km2, dry_flag)
+    corridor_ml = _compute_corridor_and_ml(
+        bbox, latest_rec, building_density_km2, dry_flag, region_id=region_id, region_rows=rows
+    )
     if corridor_ml.get("has_osm_corridor") and (corridor_ml.get("corridor_water_ha") or 0.0) >= 0.25:
         water_ref_ha = float(corridor_ml["corridor_water_ha"])
         # Rescale outer-box multi-year narrowing into the mapped canal corridor
@@ -563,7 +649,8 @@ def forecast_region(region: dict[str, Any]) -> dict[str, Any]:
     # beat the best one-feature baseline (unseen site AUC 0.80 vs 0.72; unseen year 0.79), see
     # docs/guides/canal-fill-evaluation-min270d-19sites-v2.md. It is scaled against its training base rate:
     # 50 = typical canal pixel, 100 = twice the typical chance or more.
-    ml_metrics = (_load_canal_mlp() or {}).get("metrics") or {}
+    ml_entry_active = _active_canal_ml_entry() or {}
+    ml_metrics = ml_entry_active.get("metrics") or {}
     ml_trusted = bool(ml_metrics.get("honest_evaluation"))
     base_fill = float(ml_metrics.get("train_base_rate_fill_pct") or 0.0)
     base_choke = float(ml_metrics.get("train_base_rate_choke_pct") or 0.0)
@@ -654,15 +741,24 @@ def forecast_region(region: dict[str, Any]) -> dict[str, Any]:
         ),
         "short_interval_pairs_excluded_from_rate": len(clean_series) - len(year_scale),
         "ml_used_in_score": ml_fill_risk is not None or ml_choke_risk is not None,
+        "ml_model_active": corridor_ml.get("ml_model_active") or ml_entry_active.get("arch"),
         "ml_fill_risk_vs_typical": round(ml_fill_risk, 1) if ml_fill_risk is not None else None,
         "ml_choke_risk_vs_typical": round(ml_choke_risk, 1) if ml_choke_risk is not None else None,
         "ml_honest_evaluation": ml_metrics.get("honest_evaluation"),
         "ml_forecast_window": ml_window,
-        "ml_note": ("CanalFillMLP forecasts water loss about 12 months after the latest scan that is still there the next "
-                    "post-monsoon (persistent loss, not seasonal drying), from the current corridor state. Trained on pairs "
-                    ">= 270 days apart; held-out-site AUC 0.85, see docs/guides/canal-feature-experiment.md. Labels are "
-                    "satellite rules, not field truth. "
-                    "Risk 50 = typical canal pixel, 100 = at least twice the typical chance."),
+        "ml_note": (
+            "Spatial GBDT v2 (multi-scale corridor context + historical MNDWI trend) forecasts persistent water loss "
+            "~12 months after the latest scan (held-out LOPO AUC 0.8725, LOYO AUC 0.8758; see docs/guides/canal-fill-v2-ablation.md). "
+            "Labels are 2-season satellite persistence rules, not field truth. Risk 50 = typical canal pixel, 100 = at least twice typical chance."
+            if (ml_entry_active.get("arch") == "canal_fill_gbdt_v2")
+            else (
+                "CanalFillMLP forecasts water loss about 12 months after the latest scan that is still there the next "
+                "post-monsoon (persistent loss, not seasonal drying), from the current corridor state. Trained on pairs "
+                ">= 270 days apart; held-out-site AUC 0.85, see docs/guides/canal-feature-experiment.md. Labels are "
+                "satellite rules, not field truth. "
+                "Risk 50 = typical canal pixel, 100 = at least twice the typical chance."
+            )
+        ),
         "generated_at_utc": datetime.now(timezone.utc).isoformat(),
         "analyses_used": len(clean_series),
         "osm_corridor_masked": bool(corridor_ml.get("has_osm_corridor")),

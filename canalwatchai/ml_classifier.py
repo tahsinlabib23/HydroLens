@@ -22,6 +22,9 @@ from .geo import geodesic_area_m2, polygon_area_properties
 MODELS_DIR = settings.DATA_DIR / "models"
 ML_CACHE_DIR = settings.DATA_DIR / "cache" / "ml_predictions"
 UNET_FIELD_CKPT = MODELS_DIR / "unet_change_v1.pt"
+UNET_SAR_V3_CKPT = MODELS_DIR / "unet_sar_monsoon_v3.pt"
+UNET_SAR_V2_CKPT = MODELS_DIR / "unet_sar_monsoon_v2.pt"
+UNET_SAR_PURE_V2_CKPT = MODELS_DIR / "unet_sar_monsoon_pure_v2.pt"
 UNET_SAR_V1_CKPT = MODELS_DIR / "unet_sar_monsoon_v1.pt"
 UNET_ESA_V4_CKPT = MODELS_DIR / "unet_esa_worldcover_v4.pt"
 UNET_ESA_V3_CKPT = MODELS_DIR / "unet_esa_worldcover_v3.pt"
@@ -180,7 +183,15 @@ def model_status(region_id: str | None = None) -> dict[str, Any]:
             unet_metrics = json.loads(unet_ckpt.with_suffix(".metrics.json").read_text(encoding="utf-8"))
         except (OSError, json.JSONDecodeError):
             unet_metrics = None
-    sar_ckpt = UNET_SAR_V1_CKPT if UNET_SAR_V1_CKPT.is_file() else None
+    sar_ckpt = (
+        UNET_SAR_V3_CKPT
+        if UNET_SAR_V3_CKPT.is_file()
+        else (
+            UNET_SAR_V2_CKPT
+            if UNET_SAR_V2_CKPT.is_file()
+            else (UNET_SAR_V1_CKPT if UNET_SAR_V1_CKPT.is_file() else None)
+        )
+    )
     sar_metrics = None
     if sar_ckpt and sar_ckpt.with_suffix(".metrics.json").is_file():
         try:
@@ -211,6 +222,9 @@ def model_status(region_id: str | None = None) -> dict[str, Any]:
         "unet_metrics": unet_metrics,
         "sar_unet_checkpoint": sar_ckpt.name if sar_ckpt else None,
         "sar_unet_metrics": sar_metrics,
+        "sar_pure_fallback_checkpoint": (
+            UNET_SAR_PURE_V2_CKPT.name if UNET_SAR_PURE_V2_CKPT.is_file() else None
+        ),
         "unet_ablation": _load_ablation_comparison(),
         "trained_regions": trained_regions,
         "active_region_mode": info["model_mode"] if info else None,
@@ -329,6 +343,125 @@ def _reproject_dem_norm(region_id: str, dst_shape: tuple[int, int], dst_transfor
     arr = np.where(np.isfinite(dst), dst, 0.0).astype(np.float32)
     std = float(np.std(arr))
     return np.clip((arr - float(np.mean(arr))) / max(std, 1.0), -4.0, 4.0).astype(np.float32)
+
+
+def _compute_sar_pol_features(vv_norm: np.ndarray, vh_norm: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
+    """Compute linear VH/VV cross-pol ratio and Dual-Pol RVI (dpRVI) from normalized dB channels."""
+    vv_db = vv_norm * 8.0 - 12.0
+    vh_db = vh_norm * 8.0 - 18.0
+    vv_lin = np.power(10.0, vv_db / 10.0, dtype=np.float32)
+    vh_lin = np.power(10.0, vh_db / 10.0, dtype=np.float32)
+    vh_vv_ratio = np.clip(vh_lin / (vv_lin + 1e-6), 0.0, 1.5).astype(np.float32)
+    dprvi = np.clip(4.0 * vh_lin / (vv_lin + vh_lin + 1e-6), 0.0, 2.0).astype(np.float32)
+    return vh_vv_ratio, dprvi
+
+
+def _local_std_5x5(arr: np.ndarray) -> np.ndarray:
+    """Pure-NumPy 5x5 local standard deviation texture filter."""
+    x = arr.astype(np.float32)
+    p = np.pad(x, 2, mode="edge")
+    p2 = p * p
+    h, w = x.shape
+    s1 = np.zeros((h, w), dtype=np.float32)
+    s2 = np.zeros((h, w), dtype=np.float32)
+    for dy in range(5):
+        for dx in range(5):
+            s1 += p[dy : dy + h, dx : dx + w]
+            s2 += p2[dy : dy + h, dx : dx + w]
+    mean1 = s1 / 25.0
+    mean2 = s2 / 25.0
+    return np.sqrt(np.maximum(mean2 - mean1 * mean1, 0.0)).astype(np.float32)
+
+
+def _reproject_dry_optical_priors(
+    region_id: str,
+    dst_shape: tuple[int, int],
+    dst_transform,
+    dst_crs,
+) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+    """Fetch and reproject the most recent cached optical after_ndvi + after_mndwi rasters for region_id."""
+    zeros = np.zeros(dst_shape, dtype=np.float32)
+    if not region_id:
+        return zeros, zeros.copy(), zeros.copy()
+    try:
+        from sqlalchemy import select
+        from .database import analyses, engine
+
+        with engine.connect() as conn:
+            rows = conn.execute(
+                select(analyses.c.after_raster)
+                .where(analyses.c.region_id == region_id)
+                .where(analyses.c.after_raster.is_not(None))
+                .order_by(analyses.c.created_at.desc())
+                .limit(10)
+            ).fetchall()
+    except Exception:
+        return zeros, zeros.copy(), zeros.copy()
+
+    results_root = settings.RESULTS_DIR.resolve()
+    for (raster_name,) in rows:
+        if not raster_name:
+            continue
+        candidate = (settings.RESULTS_DIR / str(raster_name)).resolve()
+        if candidate.parent != results_root or not candidate.is_file():
+            continue
+        try:
+            with rasterio.open(candidate) as opt_src:
+                descriptions = list(opt_src.descriptions or [])
+                if "after_ndvi" not in descriptions:
+                    continue
+                ndvi_idx = descriptions.index("after_ndvi") + 1
+                dst_ndvi = np.full(dst_shape, np.nan, dtype=np.float32)
+                reproject(
+                    source=rasterio.band(opt_src, ndvi_idx),
+                    destination=dst_ndvi,
+                    src_transform=opt_src.transform,
+                    src_crs=opt_src.crs,
+                    dst_transform=dst_transform,
+                    dst_crs=dst_crs,
+                    src_nodata=opt_src.nodata,
+                    dst_nodata=np.nan,
+                    resampling=Resampling.bilinear,
+                )
+                valid = np.isfinite(dst_ndvi) & (dst_ndvi >= -1.5) & (dst_ndvi <= 1.5)
+                if not np.any(valid):
+                    continue
+                ndvi_prior = np.where(valid, np.clip(dst_ndvi, -1.0, 1.0), 0.0).astype(np.float32)
+                mndwi_prior = zeros.copy()
+                if "after_mndwi" in descriptions:
+                    mndwi_idx = descriptions.index("after_mndwi") + 1
+                    dst_mndwi = np.full(dst_shape, np.nan, dtype=np.float32)
+                    reproject(
+                        source=rasterio.band(opt_src, mndwi_idx),
+                        destination=dst_mndwi,
+                        src_transform=opt_src.transform,
+                        src_crs=opt_src.crs,
+                        dst_transform=dst_transform,
+                        dst_crs=dst_crs,
+                        src_nodata=opt_src.nodata,
+                        dst_nodata=np.nan,
+                        resampling=Resampling.bilinear,
+                    )
+                    m_valid = valid & np.isfinite(dst_mndwi) & (dst_mndwi >= -1.5) & (dst_mndwi <= 1.5)
+                    mndwi_prior = np.where(m_valid, np.clip(dst_mndwi, -1.0, 1.0), 0.0).astype(np.float32)
+                avail = valid.astype(np.float32)
+                return ndvi_prior, mndwi_prior, avail
+        except Exception:
+            continue
+    return zeros, zeros.copy(), zeros.copy()
+
+
+def _reproject_dry_ndvi_prior(
+    region_id: str,
+    dst_shape: tuple[int, int],
+    dst_transform,
+    dst_crs,
+) -> tuple[np.ndarray, np.ndarray]:
+    """Fetch and reproject the most recent cached optical after_ndvi raster for region_id, if available."""
+    ndvi_prior, _mndwi_prior, avail = _reproject_dry_optical_priors(
+        region_id, dst_shape, dst_transform, dst_crs
+    )
+    return ndvi_prior, avail
 
 
 def _build_unet_model(
@@ -525,8 +658,99 @@ def _predict_with_unet(raster_path: Path, region_id: str, ckpt_path: Path) -> tu
                 clean(sp_loss), clean(sp_ndbi), vv_norm.astype(np.float32), vh_norm.astype(np.float32),
                 jrc_occ, dem_norm,
             ], axis=0)
+        elif has_sar and (UNET_SAR_V3_CKPT.is_file() or UNET_SAR_V2_CKPT.is_file() or UNET_SAR_PURE_V2_CKPT.is_file() or UNET_SAR_V1_CKPT.is_file()):
+            valid = valid_mask & np.isfinite(vv_db) & np.isfinite(vh_db)
+            vh_vv_ratio, dprvi = _compute_sar_pol_features(vv_norm, vh_norm)
+            dry_ndvi_prior, dry_mndwi_prior, dry_opt_avail = _reproject_dry_optical_priors(
+                region_id, (h, w), src.transform, src.crs
+            )
+            if float(np.mean(dry_opt_avail > 0.5)) < 0.05 and UNET_SAR_PURE_V2_CKPT.is_file():
+                # Route regions without cached optical priors to dedicated pure-SAR U-Net
+                ckpt_path = UNET_SAR_PURE_V2_CKPT
+                p_ckpt = torch.load(ckpt_path, map_location="cpu", weights_only=False)
+                if int(p_ckpt.get("in_channels", 7)) == 7:
+                    vh_std_5x5 = _local_std_5x5(vh_norm)
+                    stack = np.stack([
+                        vv_norm.astype(np.float32),
+                        vh_norm.astype(np.float32),
+                        vh_vv_ratio,
+                        dprvi,
+                        vh_std_5x5,
+                        jrc_occ,
+                        dem_norm,
+                    ], axis=0)
+                else:
+                    stack = np.stack([
+                        vv_norm.astype(np.float32),
+                        vh_norm.astype(np.float32),
+                        vh_vv_ratio,
+                        dprvi,
+                        jrc_occ,
+                        dem_norm,
+                    ], axis=0)
+            elif UNET_SAR_V3_CKPT.is_file():
+                # Route SAR monsoon scans with optical priors to 12ch 2-date cross-season SAR v3 U-Net
+                ckpt_path = UNET_SAR_V3_CKPT
+                before_vv_db = rd("before_vv_db", np.nan)
+                before_vh_db = rd("before_vh_db", np.nan)
+                before_vv_norm = np.where(np.isfinite(before_vv_db), np.clip((before_vv_db + 12.0) / 8.0, -3.0, 3.0), vv_norm)
+                before_vh_norm = np.where(np.isfinite(before_vh_db), np.clip((before_vh_db + 18.0) / 8.0, -3.0, 3.0), vh_norm)
+                delta_vv = np.clip(vv_norm - before_vv_norm, -3.0, 3.0).astype(np.float32)
+                delta_vh = np.clip(vh_norm - before_vh_norm, -3.0, 3.0).astype(np.float32)
+                v3_ckpt = torch.load(ckpt_path, map_location="cpu", weights_only=False)
+                if int(v3_ckpt.get("in_channels", 12)) == 12:
+                    vh_std_5x5 = _local_std_5x5(vh_norm)
+                    stack = np.stack([
+                        vv_norm.astype(np.float32),
+                        vh_norm.astype(np.float32),
+                        vh_vv_ratio,
+                        dprvi,
+                        delta_vv,
+                        delta_vh,
+                        vh_std_5x5,
+                        dry_ndvi_prior,
+                        dry_mndwi_prior,
+                        dry_opt_avail,
+                        jrc_occ,
+                        dem_norm,
+                    ], axis=0)
+                else:
+                    stack = np.stack([
+                        vv_norm.astype(np.float32),
+                        vh_norm.astype(np.float32),
+                        vh_vv_ratio,
+                        dprvi,
+                        delta_vv,
+                        delta_vh,
+                        dry_ndvi_prior,
+                        dry_mndwi_prior,
+                        dry_opt_avail,
+                        jrc_occ,
+                        dem_norm,
+                    ], axis=0)
+            elif UNET_SAR_V2_CKPT.is_file():
+                ckpt_path = UNET_SAR_V2_CKPT
+                stack = np.stack([
+                    vv_norm.astype(np.float32),
+                    vh_norm.astype(np.float32),
+                    vh_vv_ratio,
+                    dprvi,
+                    dry_ndvi_prior,
+                    dry_opt_avail,
+                    jrc_occ,
+                    dem_norm,
+                ], axis=0)
+            else:
+                ckpt_path = UNET_SAR_V1_CKPT
+                stack = np.stack([
+                    vv_norm.astype(np.float32),
+                    vh_norm.astype(np.float32),
+                    (vv_norm - vh_norm).astype(np.float32),
+                    jrc_occ,
+                    dem_norm,
+                ], axis=0)
         elif has_sar and UNET_SAR_V1_CKPT.is_file():
-            # Route SAR-only monsoon scans automatically to the 5-channel all-weather SAR U-Net
+            # Fallback to 5-channel all-weather SAR v1 U-Net if v2 checkpoint is unavailable
             ckpt_path = UNET_SAR_V1_CKPT
             valid = valid_mask & np.isfinite(vv_db) & np.isfinite(vh_db)
             stack = np.stack([

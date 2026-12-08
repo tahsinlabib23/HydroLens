@@ -401,6 +401,9 @@ def analyze_pair(region_id: str, region: dict[str, Any], request: dict[str, Any]
                              sar_structure_change.astype(np.float32)])
         band_names.extend(["after_vv_db", "after_vh_db",
                            "after_high_vv_structure_proxy", "high_vv_structure_change"])
+        if vv_before_db is not None and vh_before_db is not None:
+            raster_bands.extend([vv_before_db, vh_before_db])
+            band_names.extend(["before_vv_db", "before_vh_db"])
         if subpixel_sar_supported_mask is not None:
             raster_bands.append(subpixel_sar_supported_mask.astype(np.float32))
             band_names.append("subpixel_sar_structure_supported_mask")
