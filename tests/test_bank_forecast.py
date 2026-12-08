@@ -61,3 +61,35 @@ def test_half_trend_backtest_flags_short_history():
 def test_norm_cdf():
     assert bf._norm_cdf(0.0) == pytest.approx(0.5)
     assert bf._norm_cdf(1.645) == pytest.approx(0.95, abs=1e-3)
+
+
+def test_recent_max_retreat_risk_flags_very_active_annual():
+    t = np.array([2020.0, 2021.0, 2022.0, 2023.0, 2024.0, 2025.0])
+    y = np.array([100.0, 105.0, 110.0, 185.0, 195.0, 200.0])  # +75 m jump in 2023 (within last 3 years)
+    out = bf._recent_max_retreat_risk(t, y)
+    assert out["status"] == "available"
+    assert out["level"] == "very_active"
+    assert out["recently_active"] is True
+    assert out["max_3yr_retreat_m"] == 75.0
+    assert out["year_steps_used"] == 3
+
+
+def test_recent_max_retreat_risk_handles_monthly_series():
+    # Monthly samples across 2022..2025 with a 35 m annual retreat between end-2024 and end-2025
+    t = np.array([2022.04, 2022.95, 2023.50, 2023.95, 2024.50, 2024.95, 2025.50, 2025.95])
+    y = np.array([100.0, 102.0, 104.0, 112.0, 115.0, 120.0, 130.0, 155.0])
+    out = bf._recent_max_retreat_risk(t, y)
+    assert out["status"] == "available"
+    assert out["level"] == "active"
+    assert out["recently_active"] is True
+    assert out["max_3yr_retreat_m"] == 35.0
+
+
+def test_recent_max_retreat_risk_quiet_or_accreting():
+    t = np.array([2021.0, 2022.0, 2023.0, 2024.0, 2025.0])
+    y = np.array([200.0, 190.0, 185.0, 180.0, 175.0])  # accreting (negative shifts)
+    out = bf._recent_max_retreat_risk(t, y)
+    assert out["status"] == "available"
+    assert out["level"] == "quiet"
+    assert out["recently_active"] is False
+    assert out["max_3yr_retreat_m"] == 0.0

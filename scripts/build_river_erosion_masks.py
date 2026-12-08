@@ -49,6 +49,27 @@ SITES = {
                                   "center": [24.42, 89.78], "bbox": [89.66, 24.20, 89.90, 24.63], "transpose": False},
     "haimchar_meghna": {"label": "Haimchar · Lower Meghna", "module": "charlife", "center": [23.07, 90.62],
                         "bbox": [90.52, 22.955, 90.72, 23.18], "transpose": False},
+    # 10 additional active Bangladesh erosion reaches for scaling 2D JamUNet training (6 -> 16 reaches)
+    "jamuna_chilmari": {"label": "Jamuna · Chilmari / Kurigram", "module": "charlife", "center": [25.57, 89.73],
+                        "bbox": [89.62, 25.48, 89.84, 25.66], "transpose": False},
+    "jamuna_gaibandha": {"label": "Jamuna · Fulchhari / Gaibandha", "module": "charlife", "center": [25.28, 89.72],
+                         "bbox": [89.62, 25.18, 89.82, 25.38], "transpose": False},
+    "jamuna_bahadurabad": {"label": "Jamuna · Bahadurabad", "module": "charlife", "center": [25.08, 89.74],
+                           "bbox": [89.64, 24.98, 89.84, 25.18], "transpose": False},
+    "jamuna_chouhali": {"label": "Jamuna · Chouhali", "module": "charlife", "center": [24.11, 89.77],
+                        "bbox": [89.66, 24.02, 89.88, 24.20], "transpose": False},
+    "jamuna_bera": {"label": "Jamuna · Bera / Nagarbari", "module": "charlife", "center": [23.93, 89.72],
+                    "bbox": [89.62, 23.84, 89.82, 24.02], "transpose": False},
+    "padma_rajbari": {"label": "Padma · Rajbari / Goalundo", "module": "charlife", "center": [23.79, 89.75],
+                      "bbox": [89.64, 23.72, 89.86, 23.86], "transpose": True},
+    "padma_munshiganj": {"label": "Padma · Louhajang / Munshiganj", "module": "charlife", "center": [23.47, 90.27],
+                         "bbox": [90.16, 23.40, 90.38, 23.54], "transpose": True},
+    "padma_shariatpur": {"label": "Padma · Naria / Shariatpur", "module": "charlife", "center": [23.34, 90.46],
+                         "bbox": [90.36, 23.26, 90.56, 23.42], "transpose": True},
+    "meghna_char_bhairabi": {"label": "Lower Meghna · Char Bhairabi", "module": "charlife", "center": [22.84, 90.63],
+                             "bbox": [90.52, 22.74, 90.74, 22.95], "transpose": False},
+    "meghna_bhola_east": {"label": "Lower Meghna · Bhola East", "module": "charlife", "center": [22.62, 90.77],
+                          "bbox": [90.66, 22.50, 90.88, 22.74], "transpose": False},
 }
 
 

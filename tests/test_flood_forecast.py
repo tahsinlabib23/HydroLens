@@ -142,3 +142,18 @@ def test_danger_level_stations_exclude_untrusted_gauges():
 @pytest.mark.parametrize("lead,conf", [(1, "higher"), (7, "higher"), (8, "moderate"), (11, "moderate"), (12, "low"), (14, "low")])
 def test_lead_confidence(lead, conf):
     assert ff._lead_confidence(lead) == conf
+
+
+def test_sunamganj_surma_seeded_and_matches_ne_rain_model():
+    from canalwatchai import settings
+
+    assert "sunamganj_surma" in settings.REGIONS
+    cfg = settings.REGIONS["sunamganj_surma"]
+    lat, lon = cfg["center"]
+    assert ff._nearest_bwdb_station(lat, lon)["station_id"] == "BWDB-SW267"
+
+    path = REAL_MODELS_DIR / "flood_exceedance_ne_rain_v1.json"
+    if path.exists():
+        ne_model = json.loads(path.read_text(encoding="utf-8"))
+        dist, _, _ = ff._nearest_site(ne_model, lat, lon)
+        assert dist <= ff.STATE_MODEL_MAX_DISTANCE_DEG

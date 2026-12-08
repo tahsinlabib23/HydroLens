@@ -37,7 +37,7 @@ for p in (ROOT, ROOT / "scripts"):
 
 from canalwatchai import exposure, ml_classifier, settings  # noqa: E402
 from canalwatchai.database import analyses, engine, row_dict  # noqa: E402
-from train_canal_fill_ml import FEATURE_NAMES, CanalFillMLP, _corridor_mask_for_raster  # noqa: E402
+from train_canal_fill_ml import FEATURE_NAMES, CanalFillMLP, _confirm_mndwi, _corridor_mask_for_raster  # noqa: E402
 
 OUT_DIR = settings.DATA_DIR / "research" / "canal_fill_eval"
 REPORT_MD = ROOT / "docs" / "guides" / "canal-fill-evaluation.md"
@@ -95,7 +95,7 @@ def sar_before(analysis_id: str, bbox: list[float], before: date, grid: dict[str
     return (vv, vh) if vv.size else None
 
 
-def extract(min_interval_days: int = 0, with_sar: bool = False) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
+def extract(min_interval_days: int = 0, with_sar: bool = False, labels: str = "rule") -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
     region_bbox = canal_regions()
     regions = list(region_bbox)
     with engine.connect() as conn:
@@ -160,6 +160,25 @@ def extract(min_interval_days: int = 0, with_sar: bool = False) -> tuple[list[di
         label[valid & ~wloss & (am >= 0.02)] = 0
         label[valid & is_bare] = 1
         label[valid & is_veg] = 2
+        if labels == "persistent":
+            if a_date is None:
+                info["skipped_reason"] = "missing after_date"
+                continue
+            conf = _confirm_mndwi(rows, key[0], a_date, (h, w))
+            if conf is None:
+                info["skipped_reason"] = "no confirming post-monsoon scene (270-500d)"
+                continue
+            known = np.isfinite(conf)
+            still_dry = known & (conf < WATER_THRESHOLD)
+            lab_p = np.full((h, w), -1, dtype=np.int64)
+            lab_p[(label == 0) & known] = 0
+            lab_p[(label == 1) & still_dry] = 1
+            lab_p[(label == 2) & still_dry] = 2
+            lab_p[(label > 0) & known & ~still_dry] = 0
+            label = lab_p
+            if int((label >= 0).sum()) < 30:
+                info["skipped_reason"] = "< 30 confirmed pixels"
+                continue
         rr, cc = np.where(label >= 0)
         if rr.size > MAX_PER_RASTER:
             pick = rng.choice(rr.size, size=MAX_PER_RASTER, replace=False)
@@ -335,19 +354,28 @@ def evaluate(samples: list[dict[str, Any]], splits: tuple = ("pilot", "year", "p
     return res
 
 
-def write(res: dict[str, Any], rasters: list[dict[str, Any]]) -> None:
+def write(res: dict[str, Any], rasters: list[dict[str, Any]], labels: str = "rule") -> None:
     OUT_DIR.mkdir(parents=True, exist_ok=True)
     stamp = datetime.now(timezone.utc).isoformat()
-    (OUT_DIR / "evaluation.json").write_text(json.dumps({"generated_at_utc": stamp, "rasters": rasters, **res}, indent=1),
-                                             encoding="utf-8")
+    (OUT_DIR / "evaluation.json").write_text(
+        json.dumps({"generated_at_utc": stamp, "labels": labels, "rasters": rasters, **res}, indent=1),
+        encoding="utf-8",
+    )
     used = [r for r in rasters if r["used"]]
     dup = sum(r["duplicate_of_earlier_pair"] for r in rasters)
     skipped = sum(1 for r in rasters if not r["used"] and not r["duplicate_of_earlier_pair"])
+    label_desc = (
+        "Labels require a confirming post-monsoon scene 270–500 days later (MNDWI < WATER_THRESHOLD), "
+        "converting refilled pixels back to `remained` (seasonal drying), not field truth. "
+        "Features are pre-change only. The target is persistent water loss in the canal corridor."
+        if labels == "persistent"
+        else "Labels are the app's threshold rules applied to the later scene (water loss with NDBI/BSI = fill, with NDVI = choking), "
+             "not field truth. Features are pre-change only. The target is *any* rule-defined water loss in the canal corridor."
+    )
     lines = [
         "# Canal-fill model evaluation", "",
-        f"*Generated {stamp} by `scripts/evaluate_canal_fill.py`.*", "",
-        "Labels are the app's threshold rules applied to the later scene (water loss with NDBI/BSI = fill, with NDVI = choking), "
-        "not field truth. Features are pre-change only. The target is *any* rule-defined water loss in the canal corridor.", "",
+        f"*Generated {stamp} by `scripts/evaluate_canal_fill.py` (`--labels {labels}`).*", "",
+        label_desc, "",
         f"Saved canal analyses: {len(rasters)}; exact duplicate scene pairs removed: {dup}; older-format rasters skipped: {skipped}; rasters used: {len(used)}; samples: {res['samples']:,}.", "",
         "| Pilot | Before | After | Interval (days) | Loss share |", "|---|---|---|---:|---:|",
     ]
@@ -363,6 +391,11 @@ def write(res: dict[str, Any], rasters: list[dict[str, Any]]) -> None:
                   "| Model | ROC-AUC | Precision @ top 10% |", "|---|---:|---:|"]
         for name, m in s["pooled"].items():
             lines.append(f"| {name} | {m['auc']} | {m['precision_at_top10_pct']}% |")
+        cp = s.get("mlp_platt_calibration") or {}
+        if cp:
+            lines.append(
+                f"\nPlatt calibration: Brier `{cp.get('brier')}`, mean forecast `{cp.get('mean_forecast')}` vs observed `{cp.get('observed_rate')}`."
+            )
         lines.append("")
     REPORT_MD.write_text("\n".join(lines), encoding="utf-8")
 
@@ -373,6 +406,8 @@ def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument("--min-interval-days", type=int, default=0,
                     help="Only use scene pairs at least this far apart (e.g. 270 for year-scale pairs).")
+    ap.add_argument("--labels", choices=("rule", "persistent"), default="rule",
+                    help="Target labels: rule (default) or persistent (2-season post-monsoon confirmation).")
     ap.add_argument("--splits", default="pilot,year,pair", help="Comma list of pilot, year, pair.")
     ap.add_argument("--with-sar", action="store_true",
                     help="Add Sentinel-1 VV/VH at the earlier date and compare with/without on the same samples.")
@@ -384,21 +419,21 @@ def main() -> None:
     if suffix:
         REPORT_MD = REPORT_MD.with_name(f"canal-fill-evaluation{suffix}.md")
         OUT_DIR = OUT_DIR / suffix.strip("-")
-    samples, rasters = extract(args.min_interval_days, with_sar=args.with_sar)
+    samples, rasters = extract(args.min_interval_days, with_sar=args.with_sar, labels=args.labels)
     if not samples:
         raise SystemExit("No usable canal rasters found.")
     splits = tuple(x.strip() for x in args.splits.split(",") if x.strip())
     if args.with_sar:
         samples = [s for s in samples if s["sar"] is not None and all(np.isfinite(s["sar"]))]
         print(f"samples with Sentinel-1 at the earlier date: {len(samples):,}", flush=True)
-        base = evaluate(samples, splits)
+        base = evaluate(samples, splits, args.pair_folds)
         for s_ in samples:
             s_["x"] = s_["x"] + s_["sar"]
-        sar_res = evaluate(samples, splits)
+        sar_res = evaluate(samples, splits, args.pair_folds)
         res = {**base, "with_sar": {k: sar_res[k] for k in sar_res if k.startswith("leave_")}}
     else:
         res = evaluate(samples, splits, args.pair_folds)
-    write(res, rasters)
+    write(res, rasters, labels=args.labels)
     print(json.dumps({k: res[k] for k in ("samples", "class_counts", "loss_rate_by_interval")}, indent=1))
     for split in [k for k in ("leave_one_pilot_out", "leave_one_year_out", "leave_one_scene_pair_out") if k in res]:
         print(split, json.dumps(res[split]["pooled"]), res[split]["pooled_base_rate_pct"])

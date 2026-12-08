@@ -25,7 +25,10 @@ def main() -> None:
     ap.add_argument("--force", action="store_true", help="Rebuild even if cached.")
     args = ap.parse_args()
     year = args.year or radar_bankline.season_year()
-    ids = args.region or [rid for rid, r in settings.REGIONS.items() if r.get("module") == "charlife"]
+    ids = args.region or [
+        rid for rid, r in settings.REGIONS.items()
+        if r.get("module") == "charlife" and r.get("aoi_source") != "northeast_flash_flood_pilot"
+    ]
     for rid in ids:
         region = {"id": rid, **settings.REGIONS[rid]}
         if radar_bankline.load_composite(rid, year) and not args.force:

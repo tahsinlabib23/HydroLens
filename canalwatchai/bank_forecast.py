@@ -604,6 +604,79 @@ def _detect_regime_shift(t: np.ndarray, y: np.ndarray, long_term_rate: float) ->
     }
 
 
+def _recent_max_retreat_risk(
+    t: np.ndarray,
+    y: np.ndarray,
+    *,
+    window_years: float = 3.5,
+) -> dict[str, Any]:
+    """Largest single-year retreat in the last 3 years (max3): best 1D active-bank risk indicator."""
+    skill_meta = {
+        "auc_jamuna_379_cases": 0.642,
+        "auc_held_out_reaches_range": "0.66–0.79",
+        "top20_precision_pct": 45,
+        "base_rate_pct": 34,
+        "reference": "docs/guides/erosion-risk-forecast.md",
+    }
+    by_year: dict[int, float] = {}
+    for ti, yi in sorted(zip(t.tolist(), y.tolist()), key=lambda pair: pair[0]):
+        if math.isfinite(ti) and math.isfinite(yi):
+            by_year[int(math.floor(ti))] = float(yi)
+
+    years = sorted(by_year)
+    if not years:
+        return {
+            "status": "insufficient_history",
+            "max_3yr_retreat_m": None,
+            "level": "unknown",
+            "label": "Insufficient annual history",
+            "recently_active": False,
+            "year_steps_used": 0,
+            "skill": skill_meta,
+        }
+
+    last_year = years[-1]
+    min_year = last_year - int(max(1, math.floor(window_years) - 1))
+    steps = [
+        by_year[yr] - by_year[yr - 1]
+        for yr in years
+        if (yr - 1) in by_year and yr >= min_year
+    ][-3:]
+
+    if not steps:
+        return {
+            "status": "insufficient_history",
+            "max_3yr_retreat_m": None,
+            "level": "unknown",
+            "label": "Insufficient annual history",
+            "recently_active": False,
+            "year_steps_used": 0,
+            "skill": skill_meta,
+        }
+
+    max_retreat = round(max(0.0, max(steps)), 1)
+    if max_retreat >= 50.0:
+        level, recently_active, label = "very_active", True, "Recently very active bank"
+    elif max_retreat >= 25.0:
+        level, recently_active, label = "active", True, "Moderately active bank"
+    else:
+        level, recently_active, label = "quiet", False, "Quiet over last 3 years"
+
+    return {
+        "status": "available",
+        "max_3yr_retreat_m": max_retreat,
+        "level": level,
+        "label": label,
+        "recently_active": recently_active,
+        "year_steps_used": len(steps),
+        "skill": skill_meta,
+        "note": (
+            "Largest single-year retreat in the last 3 years (max3). Best available risk indicator "
+            "for >50 m retreat next year, though new attack points can still appear on quiet banks."
+        ),
+    }
+
+
 def _walk_forward_backtest(
     t: np.ndarray,
     y: np.ndarray,
@@ -803,6 +876,7 @@ def forecast_transect(
     t_origin = float(t[-1])
     last_observed_m = float(y[-1])
     regime_shift = _detect_regime_shift(t, y, recent_rate)
+    recent_activity_risk = _recent_max_retreat_risk(t, y)
     # Hydro/soil multiplier is reported as context only: its factors were never fitted or backtested.
     monsoon_cov = _monsoon_covariate(region)
 
@@ -892,6 +966,7 @@ def forecast_transect(
         "fitted_trend_m_per_year": round(central_rate, 2),
         "recent_median_rate_m_per_year": round(recent_rate, 2),
         "regime_shift": regime_shift,
+        "recent_activity_risk": recent_activity_risk,
         "residual_std_m": round(sigma_eff, 1),
         "backtest": backtest,
         "legacy_ensemble": {

@@ -34,14 +34,35 @@ for p in (ROOT, ROOT / "scripts"):
         sys.path.insert(0, str(p))
 
 from canalwatchai import settings  # noqa: E402
+import build_river_erosion_masks as brem  # noqa: E402
+import jamunet_deep_test as jdt  # noqa: E402
 import jamunet_pilot as jp  # noqa: E402
 import jamunet_stage2 as js  # noqa: E402
 
 OUT_DIR = settings.DATA_DIR / "reference" / "erosion_probability"
-MODEL = OUT_DIR / "unet_production.pt"
+MODEL = OUT_DIR / "unet_deep_production.pt"
 CLASSES = [(0.2, 0.4, "moderate"), (0.4, 0.6, "high"), (0.6, 1.01, "very high")]
-LABELS = {"sariakandi": "Jamuna · Sariakandi", "kazipur": "Jamuna · Kazipur", "jamuna_sirajganj_hotspots": "Jamuna · Sirajganj",
-          "chandpur_meghna": "Lower Meghna · Chandpur", "padma_23p62_90p04": "Padma · below Goalundo", "haimchar_meghna": "Lower Meghna · Haimchar"}
+EXTRA_SITES = [
+    "jamuna_chilmari",
+    "jamuna_gaibandha",
+    "jamuna_bahadurabad",
+    "jamuna_chouhali",
+    "jamuna_bera",
+    "padma_rajbari",
+    "padma_munshiganj",
+    "padma_shariatpur",
+    "meghna_char_bhairabi",
+    "meghna_bhola_east",
+]
+LABELS = {
+    "sariakandi": "Jamuna · Sariakandi",
+    "kazipur": "Jamuna · Kazipur",
+    "jamuna_sirajganj_hotspots": "Jamuna · Sirajganj",
+    "chandpur_meghna": "Lower Meghna · Chandpur",
+    "padma_23p62_90p04": "Padma · below Goalundo",
+    "haimchar_meghna": "Lower Meghna · Haimchar",
+    **{s: str(brem.SITES[s]["label"]) for s in EXTRA_SITES if s in brem.SITES},
+}
 
 
 def class_polygons(prob: np.ndarray, land: np.ndarray, transform: Affine, crs, simplify_m: float = 15.0,
@@ -68,14 +89,33 @@ def main() -> None:
     ap.add_argument("--reuse", action="store_true")
     args = ap.parse_args()
     torch.set_num_threads(4)
-    sites = js.TRAIN + js.HELD
+    jp.UNet, jp.PATCH, jp.predict = jdt.DeepUNet, 192, jdt.predict16
+    jp.BATCH, jp.STEPS = 8, 80
+
+    extra_specs = [
+        (s, brem.LONG_DIR, bool(brem.SITES[s].get("transpose")))
+        for s in EXTRA_SITES
+        if s in brem.SITES and (brem.LONG_DIR / f"{s}.json").is_file()
+    ]
+    sites = js.TRAIN + js.HELD + extra_specs
     data = {name: js.load(name, root, tr) for name, root, tr in sites}
     OUT_DIR.mkdir(parents=True, exist_ok=True)
     if args.reuse and MODEL.is_file():
-        model = jp.UNet(); model.load_state_dict(torch.load(MODEL)); model.eval()
+        model = jdt.DeepUNet()
+        try:
+            state = torch.load(MODEL, map_location="cpu", weights_only=True)
+        except TypeError:
+            state = torch.load(MODEL, map_location="cpu")
+        model.load_state_dict(state)
+        model.eval()
     else:
-        train_set = [s for name, _, _ in sites for s in jp.samples(data[name][2], range(1992, 2027))]
-        print(f"production training sequences: {len(train_set)}", flush=True)
+        train_set = [
+            s
+            for name, _, _ in sites
+            for s in jp.samples(data[name][2], range(1992, 2027))
+            if s[1].shape[0] > 192 and s[1].shape[1] > 192
+        ]
+        print(f"production DeepUNet training sequences ({len(sites)} reaches): {len(train_set)}", flush=True)
         model = js.train(train_set)
         torch.save(model.state_dict(), MODEL)
     feats, meta_sites = [], {}
@@ -105,12 +145,15 @@ def main() -> None:
                             "land_at_high_or_above_km2": round(float((land & (prob >= 0.4)).sum() * (px * agg) ** 2 / 1e6), 2)}
         print(name, json.dumps(meta_sites[name]), flush=True)
     fc = {"type": "FeatureCollection", "features": feats,
-          "metadata": {"generated_utc": datetime.now(timezone.utc).isoformat(), "sites": meta_sites,
+          "metadata": {"generated_utc": datetime.now(timezone.utc).isoformat(),
+                       "model": "deep_unet_4level_192px",
+                       "reaches_count": len(meta_sites),
+                       "sites": meta_sites,
                        "classes": [{"class": n, "prob_low": lo, "prob_high": min(hi, 1.0)} for lo, hi, n in CLASSES],
-                       "skill": {"held_out_auc": "0.91-0.92", "best_baseline_auc": "0.80-0.85", "report": "docs/guides/jamunet-stage2.md"},
-                       "note": ("Chance that land (including chars) is water by next post-monsoon, from a 2D U-Net on four years "
-                                "of satellite water masks. Ranks where erosion is likely; it does not give the bank's position "
-                                "and misses sudden new channels.")}}
+                       "skill": {"held_out_auc": "0.915-0.928", "best_baseline_auc": "0.804-0.852", "report": "docs/guides/jamunet-scaleup.md"},
+                       "note": ("Chance that land (including chars) is water by next post-monsoon, from a 4-level DeepUNet "
+                                "(5.8 km context) trained on 16 reaches using four years of satellite water masks. "
+                                "Ranks where erosion is likely; it does not give the bank's position and misses sudden new channels.")}}
     (OUT_DIR / "erosion_probability.geojson").write_text(json.dumps(fc), encoding="utf-8")
     print(f"wrote {len(feats)} polygons", flush=True)
 

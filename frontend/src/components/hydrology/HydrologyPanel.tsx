@@ -384,6 +384,21 @@ export function HydrologyPanel({
                       Regime: {String(forecast.regime_shift.regime).replaceAll('_', ' ')} ({forecast.regime_shift.recent_3y_rate_m_per_year} m/yr)
                     </span>
                   )}
+                  {(forecast as any).recent_activity_risk?.status === 'available' && (() => {
+                    const ra = (forecast as any).recent_activity_risk;
+                    const cls =
+                      ra.level === 'very_active'
+                        ? 'bg-red-50 text-red-800 border border-red-200'
+                        : ra.level === 'active'
+                          ? 'bg-amber-50 text-amber-800 border border-amber-200'
+                          : 'bg-slate-100 text-slate-700 border border-slate-200';
+                    return (
+                      <span className={`px-2.5 py-0.5 rounded-full font-bold inline-flex items-center gap-1 ${cls}`}>
+                        {ra.label}: max {ra.max_3yr_retreat_m} m/yr (3-yr)
+                        <InfoTip text="Largest single-year retreat in the last 3 years (max3). Held-out AUC 0.64–0.79 for >50 m retreat next year; misses brand-new attack points on previously quiet banks." />
+                      </span>
+                    );
+                  })()}
                   <span className="px-2.5 py-0.5 rounded-full bg-emerald-50 text-emerald-800 border border-emerald-200 font-bold">
                     2025–2026 Live Anchors: {forecast.live_satellite_anchor_count ?? 0}
                   </span>

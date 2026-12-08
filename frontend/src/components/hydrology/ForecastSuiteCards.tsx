@@ -131,6 +131,16 @@ export function ForecastSuiteCards({ region, activeModule }: ForecastSuiteCardsP
                   7d {Math.round(100 * flood.statistical_outlook.exceedance_probability['7d'])}%
                 </span>
               )}
+              {flood.statistical_outlook?.status === 'available' && flood.statistical_outlook?.forecast_rain_mm && (
+                <span
+                  className="px-2 py-0.5 rounded-full bg-indigo-50 text-indigo-800 border border-indigo-200 text-[10px] font-bold"
+                  title={Object.entries(flood.statistical_outlook.forecast_rain_mm)
+                    .map(([k, v]: [string, any]) => `${k.replace(/_/g, ' ').replace(/\b\w/g, (c) => c.toUpperCase())}: 7d ${v?.['7d'] ?? '—'} mm`)
+                    .join(' · ')}
+                >
+                  NE Flash-Flood Rain
+                </span>
+              )}
             </div>
           )}
         </div>
@@ -193,6 +203,20 @@ export function ForecastSuiteCards({ region, activeModule }: ForecastSuiteCardsP
                 </div>
               </div>
             </div>
+
+            {flood.statistical_outlook?.status === 'available' && flood.statistical_outlook?.forecast_rain_mm && (
+              <div className="px-3 py-2 rounded-xl bg-indigo-50/70 border border-indigo-200/80 text-xs text-indigo-950 flex flex-wrap items-center justify-between gap-2">
+                <span className="font-bold">Northeast Flash-Flood Hill Rain (7d forecast):</span>
+                <span className="font-mono text-[11px]">
+                  {Object.entries(flood.statistical_outlook.forecast_rain_mm)
+                    .map(([name, sums]: [string, any]) => {
+                      const label = name.replace(/_/g, ' ').replace(/\b\w/g, (c) => c.toUpperCase());
+                      return `${label} ${sums?.['7d'] ?? '—'} mm (3d: ${sums?.['3d'] ?? '—'} mm)`;
+                    })
+                    .join(' · ')}
+                </span>
+              </div>
+            )}
 
             {(flood.historical_thresholds?.rp2_m3s != null || flood.nearest_bwdb_station) && (
               <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5 text-xs">

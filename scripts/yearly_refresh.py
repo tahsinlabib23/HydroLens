@@ -38,7 +38,11 @@ OUT = settings.DATA_DIR / "refresh"
 LOG = OUT / "refresh.log"
 STATUS = OUT / "status.json"
 JAMUNA_PILOTS = ("sariakandi", "kazipur")
-RIVER_SITES = ("jamuna_sirajganj_hotspots", "chandpur_meghna", "padma_23p62_90p04", "haimchar_meghna", "teesta_26p05_89p11")
+RIVER_SITES = (
+    "jamuna_sirajganj_hotspots", "chandpur_meghna", "padma_23p62_90p04", "haimchar_meghna", "teesta_26p05_89p11",
+    "jamuna_chilmari", "jamuna_gaibandha", "jamuna_bahadurabad", "jamuna_chouhali", "jamuna_bera",
+    "padma_rajbari", "padma_munshiganj", "padma_shariatpur", "meghna_char_bhairabi", "meghna_bhola_east",
+)
 TIMEOUTS = {"radar": 3600, "masks": 4 * 3600, "erosion": 2 * 3600, "scoring": 3600}
 
 
@@ -89,7 +93,10 @@ def latest_mask_years() -> dict[str, int]:
 def step_radar(today: date, force: bool, dry: bool) -> dict:
     from canalwatchai import radar_bankline
     year = radar_bankline.season_year(today)
-    regions = [r for r, v in settings.REGIONS.items() if v.get("module") == "charlife"]
+    regions = [
+        r for r, v in settings.REGIONS.items()
+        if v.get("module") == "charlife" and v.get("aoi_source") != "northeast_flash_flood_pilot"
+    ]
     missing = [r for r in regions if radar_bankline.load_composite(r, year) is None]
     if not missing and not force:
         return {"status": "up_to_date", "season": year}
