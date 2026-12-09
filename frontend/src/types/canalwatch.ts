@@ -13,6 +13,7 @@ export type LayerKey =
   | 'real-erosion'
   | 'cegis-hotspots'
   | 'erosion-probability'
+  | 'canal-fill-risk'
   | 'admin-boundaries'
   | 'detail'
   | 'high-vv'

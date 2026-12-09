@@ -46,6 +46,7 @@ interface BangladeshMapProps {
   realErosion: GeoJSON.FeatureCollection | null;
   cegisHotspots: GeoJSON.FeatureCollection | null;
   erosionProb: GeoJSON.FeatureCollection | null;
+  canalFillRisk: GeoJSON.FeatureCollection | null;
   adminBoundaries: any;
   microzones: GeoJSON.FeatureCollection | null;
   observations: ObservationItem[];
@@ -73,6 +74,7 @@ export const BangladeshMap = forwardRef<BangladeshMapHandle, BangladeshMapProps>
     realErosion,
     cegisHotspots,
     erosionProb,
+    canalFillRisk,
     adminBoundaries,
     microzones,
     observations,
@@ -291,6 +293,37 @@ export const BangladeshMap = forwardRef<BangladeshMapHandle, BangladeshMapProps>
       map.removeLayer('erosion-probability');
     }
 
+    if (canalFillRisk?.features?.length) {
+      const fillRiskColor: Record<string, string> = {
+        moderate: '#f59e0b',
+        high: '#ea580c',
+        very_high: '#dc2626',
+      };
+      map.setLayer('canal-fill-risk', canalFillRisk, {
+        zIndex: 31,
+        style: (f: any) => {
+          const cls = String(f.properties?.risk_class || 'moderate');
+          const c = fillRiskColor[cls] || '#f59e0b';
+          return {
+            color: c,
+            weight: 1.0,
+            opacity: 0.92,
+            fillColor: c,
+            fillOpacity: cls === 'very_high' ? 0.6 : cls === 'high' ? 0.52 : 0.44,
+          };
+        },
+        tooltip: (f: any) =>
+          `12-mo fill/choke risk: ${f.properties?.mean_loss_prob_pct ?? '—'}% (${f.properties?.dominant_threat === 'vegetation_choking' ? 'veg choking' : 'earth/built fill'})`,
+        popup: (f: any) =>
+          `<strong>12-mo Canal Water Loss Hotspot</strong><br>` +
+          `Total risk: <strong>${f.properties?.mean_loss_prob_pct ?? '—'}%</strong> ` +
+          `(Fill: ${f.properties?.mean_fill_prob_pct ?? '—'}% · Veg choke: ${f.properties?.mean_choke_prob_pct ?? '—'}%)<br>` +
+          `Area: ${Math.round(Number(f.properties?.area_m2 || 0))} m² · Model: ${escapeHTML(String(f.properties?.model_active || 'gbdt'))}`,
+      });
+    } else {
+      map.removeLayer('canal-fill-risk');
+    }
+
     if (cegisHotspots?.features?.length) {
       map.setLayer('cegis-hotspots', cegisHotspots, {
         zIndex: 36,
@@ -327,7 +360,7 @@ export const BangladeshMap = forwardRef<BangladeshMapHandle, BangladeshMapProps>
     } else {
       map.removeLayer('microzones');
     }
-  }, [osmWaterways, osmWetlands, hydroRivers, hydroBasins, realErosion, cegisHotspots, erosionProb, adminBoundaries, microzones]);
+  }, [osmWaterways, osmWetlands, hydroRivers, hydroBasins, realErosion, cegisHotspots, erosionProb, canalFillRisk, adminBoundaries, microzones]);
 
   // Sync analysis GeoJSON + Top-3 Hotspot Callouts
   useEffect(() => {
@@ -355,8 +388,8 @@ export const BangladeshMap = forwardRef<BangladeshMapHandle, BangladeshMapProps>
       const action =
         selectable && analysisId && Number.isInteger(idx)
           ? `<br><button type="button" class="feature-history-trigger" data-event-analysis-id="${escapeHTML(
-              analysisId
-            )}" data-event-feature-index="${idx}">Plot 24-month spectral history</button>`
+            analysisId
+          )}" data-event-feature-index="${idx}">Plot 24-month spectral history</button>`
           : '';
       return `<strong>${escapeHTML(
         feature.properties?.class || 'Change candidate'
@@ -407,8 +440,8 @@ export const BangladeshMap = forwardRef<BangladeshMapHandle, BangladeshMapProps>
           const areaHa = Number.isFinite(Number(props.area_hectares))
             ? Number(props.area_hectares)
             : Number.isFinite(Number(props.area_m2))
-            ? Number(props.area_m2) / 10000
-            : null;
+              ? Number(props.area_m2) / 10000
+              : null;
           return { feature, center, areaHa, sortKey: areaHa ?? center?.bboxAreaDeg2 ?? 0 };
         })
         .filter((item) => item.center)

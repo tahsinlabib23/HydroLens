@@ -18,8 +18,9 @@ from typing import Any
 import numpy as np
 import rasterio
 from pyproj import Transformer
-from rasterio.features import rasterize
-from shapely.geometry import shape
+from rasterio.features import rasterize, shapes
+from rasterio.transform import Affine, rowcol
+from shapely.geometry import mapping, shape
 from shapely.ops import transform as transform_geometry
 from sqlalchemy import select
 
@@ -57,6 +58,7 @@ def _load_canal_gbdt():
         "feature_names": list(bundle["feature_names"]),
         "use_item3": bool(bundle.get("use_item3", False)),
         "use_item4": bool(bundle.get("use_item4", False)),
+        "use_item4b": bool(bundle.get("use_item4b", False)),
         "platt": bundle.get("platt") or mjson.get("platt") or {},
         "metrics": mjson,
     }
@@ -240,17 +242,19 @@ def _compute_corridor_and_ml(
                                 "sar_vh_norm": np.where(s_ok, np.clip((vh_a + 18.0) / 8.0, -3.0, 3.0), 0.0).astype(np.float32),
                                 "sar_avail": s_ok.astype(np.float32),
                             })
-                        if ml_entry.get("use_item4"):
+                        if ml_entry.get("use_item4") or ml_entry.get("use_item4b"):
                             rid_eff = str(region_id or latest_rec.get("region_id") or "")
                             ref_d = canal_fill_features._scene_date(str(latest_rec.get("after_item") or ""))
-                            slope_yr, hist_min, has_hist = canal_fill_features.historical_mndwi_trend(
-                                region_rows or [], rid_eff, ref_d, am, (h, w)
+                            trends = canal_fill_features.historical_spectral_trends(
+                                region_rows or [],
+                                rid_eff,
+                                ref_d,
+                                am,
+                                andbi if ml_entry.get("use_item4b") else None,
+                                andvi if ml_entry.get("use_item4b") else None,
+                                (h, w),
                             )
-                            grid_map.update({
-                                "mndwi_slope_yr": slope_yr,
-                                "hist_mndwi_min": hist_min,
-                                "has_hist": has_hist,
-                            })
+                            grid_map.update(trends)
                         X_tab = np.stack([grid_map[n][rr, cc] for n in ml_entry["feature_names"]], axis=1).astype(np.float32)
                         probs = ml_entry["model"].predict_proba(X_tab).astype(np.float32)
                     else:
@@ -278,12 +282,89 @@ def _compute_corridor_and_ml(
                         z = np.log(np.clip(pr, 1e-6, 1 - 1e-6) / np.clip(1 - pr, 1e-6, 1))
                         return 1.0 / (1.0 + np.exp(-np.clip(float(c["a"]) * z + float(c["b"]), -30, 30)))
 
+                    fill_p = _cal(probs[:, 1], "fill")
+                    choke_p = _cal(probs[:, 2], "choke")
+                    tot_p = np.clip(fill_p + choke_p, 0.0, 1.0)
+
                     out["ml_model_active"] = ml_entry["arch"]
-                    out["ml_fill_prob_pct"] = round(float(np.mean(_cal(probs[:, 1], "fill"))) * 100.0, 1)
-                    out["ml_choke_prob_pct"] = round(float(np.mean(_cal(probs[:, 2], "choke"))) * 100.0, 1)
+                    out["ml_fill_prob_pct"] = round(float(np.mean(fill_p)) * 100.0, 1)
+                    out["ml_choke_prob_pct"] = round(float(np.mean(choke_p)) * 100.0, 1)
                     out["ml_probabilities_calibrated"] = bool(platt)
                     out["ml_roc_auc"] = ml_entry["metrics"].get("encroachment_roc_auc")
                     out["ml_precision_at_10pct"] = ml_entry["metrics"].get("precision_at_top10_pct")
+
+                    # Polygonize highest-risk open canal water patches for map hotspot overlay
+                    pixel_area_m2 = abs(float(src.transform.a) * float(src.transform.e))
+                    tot_grid = np.zeros((h, w), dtype=np.float32)
+                    fill_grid = np.zeros((h, w), dtype=np.float32)
+                    choke_grid = np.zeros((h, w), dtype=np.float32)
+                    tot_grid[rr, cc] = tot_p
+                    fill_grid[rr, cc] = fill_p
+                    choke_grid[rr, cc] = choke_p
+
+                    tier_grid = np.zeros((h, w), dtype=np.uint8)
+                    tier_grid[rr, cc] = np.where(
+                        tot_p >= 0.45, 3, np.where(tot_p >= 0.30, 2, np.where(tot_p >= 0.18, 1, 0))
+                    ).astype(np.uint8)
+                    if int(np.count_nonzero(tier_grid > 0)) < 10 and tot_p.size >= 10:
+                        q90 = float(np.quantile(tot_p, 0.90))
+                        if q90 >= 0.10:
+                            tier_grid[rr, cc] = np.where(tot_p >= q90, 1, 0).astype(np.uint8)
+
+                    risk_features: list[dict[str, Any]] = []
+                    if np.any(tier_grid > 0):
+                        to_wgs = Transformer.from_crs(src.crs, "EPSG:4326", always_xy=True).transform
+                        tier_names = {3: "very_high", 2: "high", 1: "moderate"}
+                        for geom_dict, tier_val in shapes(tier_grid, mask=tier_grid > 0, transform=src.transform, connectivity=4):
+                            t_int = int(tier_val)
+                            if t_int not in tier_names:
+                                continue
+                            geom_local = shape(geom_dict)
+                            if geom_local.is_empty or float(geom_local.area) < 2.0 * pixel_area_m2:
+                                continue
+                            minx, miny, maxx, maxy = geom_local.bounds
+                            r_a, c_a = rowcol(src.transform, minx, maxy)
+                            r_b, c_b = rowcol(src.transform, maxx, miny)
+                            r0 = max(0, min(r_a, r_b))
+                            r1 = min(h, max(r_a, r_b) + 1)
+                            c0 = max(0, min(c_a, c_b))
+                            c1 = min(w, max(c_a, c_b) + 1)
+                            if r1 <= r0 or c1 <= c0:
+                                continue
+                            sub_tr = src.transform * Affine.translation(c0, r0)
+                            poly_mask = (
+                                rasterize([(geom_local, 1)], out_shape=(r1 - r0, c1 - c0), transform=sub_tr, fill=0, dtype=np.uint8, all_touched=True) > 0
+                            ) & (tier_grid[r0:r1, c0:c1] == t_int)
+                            if not np.any(poly_mask):
+                                continue
+                            m_loss = float(np.mean(tot_grid[r0:r1, c0:c1][poly_mask])) * 100.0
+                            m_fill = float(np.mean(fill_grid[r0:r1, c0:c1][poly_mask])) * 100.0
+                            m_choke = float(np.mean(choke_grid[r0:r1, c0:c1][poly_mask])) * 100.0
+                            area_m2 = float(geom_local.area)
+                            geom_wgs = transform_geometry(to_wgs, geom_local)
+                            risk_features.append({
+                                "type": "Feature",
+                                "geometry": mapping(geom_wgs),
+                                "properties": {
+                                    "risk_class": tier_names[t_int],
+                                    "mean_loss_prob_pct": round(m_loss, 1),
+                                    "mean_fill_prob_pct": round(m_fill, 1),
+                                    "mean_choke_prob_pct": round(m_choke, 1),
+                                    "dominant_threat": "earth_or_built_fill" if m_fill >= m_choke else "vegetation_choking",
+                                    "area_m2": round(area_m2, 1),
+                                    "model_active": ml_entry["arch"],
+                                },
+                            })
+                        risk_features.sort(
+                            key=lambda f: f["properties"]["mean_loss_prob_pct"] * math.sqrt(max(f["properties"]["area_m2"], 1.0)),
+                            reverse=True,
+                        )
+                        risk_features = risk_features[:80]
+                    out["forward_risk_hotspots_geojson"] = {
+                        "type": "FeatureCollection",
+                        "features": risk_features,
+                        "metadata": {"model": ml_entry["arch"], "feature_count": len(risk_features)},
+                    }
             return out
     except Exception:
         return {}
@@ -799,6 +880,7 @@ def forecast_region(region: dict[str, Any]) -> dict[str, Any]:
             ),
         },
         "top_hotspots": top_hotspots,
+        "forward_risk_hotspots_geojson": corridor_ml.get("forward_risk_hotspots_geojson"),
         "history_points": clean_series[-10:],
         "plain_summary": plain_summary,
         "caveat": (

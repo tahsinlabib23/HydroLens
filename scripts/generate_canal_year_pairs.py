@@ -54,6 +54,19 @@ TRAINING_SITES = {
     "jashore_west": (23.197, 89.100, "West Jashore canals (training site)"),
     "bogura_paschim": (24.817, 89.370, "Bogura Paschim Khal (training site)"),
     "mymensingh_south": (24.682, 90.427, "South Mymensingh canals (training site)"),
+    # Added for 30+ city/town generalization (Dec 2026)
+    "gazipur_tongi": (23.895, 90.402, "Tongi Khal / Gazipur canals (training site)"),
+    "gazipur_joydebpur": (23.998, 90.420, "Joydebpur / Gazipur canals (training site)"),
+    "sonargaon_khal": (23.655, 90.605, "Sonargaon canals · Narayanganj (training site)"),
+    "rajshahi_city": (24.374, 88.604, "Rajshahi city canals (training site)"),
+    "rangpur_shyamasundari": (25.746, 89.250, "Shyamasundari Canal · Rangpur (training site)"),
+    "dinajpur_city": (25.627, 88.633, "Dinajpur Ghagra Khal (training site)"),
+    "faridpur_kumar": (23.606, 89.840, "Kumar River / Faridpur town canals (training site)"),
+    "tangail_louhajang": (24.251, 89.917, "Louhajang Canal · Tangail (training site)"),
+    "brahmanbaria_titas": (23.960, 91.112, "Brahmanbaria Titas town khals (training site)"),
+    "noakhali_maijdee": (22.870, 91.097, "Noakhali Khal · Maijdee (training site)"),
+    "feni_city": (23.015, 91.397, "Feni town khals (training site)"),
+    "pabna_ichamati": (24.006, 89.240, "Ichamati Canal · Pabna (training site)"),
 }
 TRAINING_FILE = settings.DATA_DIR / "research" / "canal_fill_eval" / "training_sites.json"
 SCENE_DIR = settings.DATA_DIR / "research" / "canal_fill_eval" / "training_site_scenes"

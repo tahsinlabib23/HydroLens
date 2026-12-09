@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from datetime import date
 from pathlib import Path
 
 import numpy as np
@@ -99,3 +100,39 @@ def test_both_models_exist_on_disk_and_only_winner_is_active(tmp_path: Path, mon
     assert out["ml_probabilities_calibrated"] is True
     assert 0.0 <= float(out["ml_fill_prob_pct"]) <= 100.0
     assert 0.0 <= float(out["ml_choke_prob_pct"]) <= 100.0
+    fc = out["forward_risk_hotspots_geojson"]
+    assert isinstance(fc, dict) and fc["type"] == "FeatureCollection"
+
+
+def test_historical_spectral_trends_returns_finite_slopes(tmp_path: Path, monkeypatch) -> None:
+    h, w = 16, 16
+    bbox = [91.83, 22.32, 91.84, 22.33]
+    transform = from_bounds(*bbox, w, h)
+    monkeypatch.setattr(settings, "RESULTS_DIR", tmp_path)
+
+    rows = []
+    for name, dt_tag, m_val, b_val, v_val in (
+        ("r2023.tif", "20230115T043001", 0.40, -0.30, 0.05),
+        ("r2024.tif", "20240115T043001", 0.25, -0.15, 0.20),
+    ):
+        p = tmp_path / name
+        with rasterio.open(
+            p, "w", driver="GTiff", height=h, width=w, count=3, dtype="float32", crs="EPSG:4326", transform=transform
+        ) as dst:
+            for idx, (val, bname) in enumerate(((m_val, "after_mndwi"), (b_val, "after_ndbi"), (v_val, "after_ndvi")), start=1):
+                dst.write(np.full((h, w), val, dtype=np.float32), idx)
+                dst.set_band_description(idx, bname)
+        rows.append({"region_id": "test_site", "after_raster": name, "after_item": f"S2A_MSIL2A_{dt_tag}_T46QCL"})
+
+    cur_m = np.full((h, w), 0.10, dtype=np.float32)
+    cur_b = np.full((h, w), 0.00, dtype=np.float32)
+    cur_v = np.full((h, w), 0.35, dtype=np.float32)
+    res = cff.historical_spectral_trends(rows, "test_site", date(2025, 1, 15), cur_m, cur_b, cur_v, (h, w))
+    assert set(res.keys()) == {"mndwi_slope_yr", "ndbi_slope_yr", "ndvi_slope_yr", "hist_mndwi_min", "has_hist"}
+    for arr in res.values():
+        assert arr.shape == (h, w)
+        assert np.all(np.isfinite(arr))
+    assert float(res["has_hist"].mean()) == 1.0
+    assert float(res["mndwi_slope_yr"].mean()) < -0.10
+    assert float(res["ndbi_slope_yr"].mean()) > 0.10
+    assert float(res["ndvi_slope_yr"].mean()) > 0.10

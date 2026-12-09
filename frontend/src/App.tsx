@@ -37,6 +37,7 @@ const DEFAULT_LAYERS: Record<LayerKey, boolean> = {
   'real-erosion': false,
   'cegis-hotspots': false,
   'erosion-probability': false,
+  'canal-fill-risk': true,
   'admin-boundaries': false,
   detail: false,
   'high-vv': false,
@@ -74,6 +75,7 @@ export function App() {
   const [realErosion, setRealErosion] = useState<GeoJSON.FeatureCollection | null>(null);
   const [cegisHotspots, setCegisHotspots] = useState<GeoJSON.FeatureCollection | null>(null);
   const [erosionProb, setErosionProb] = useState<GeoJSON.FeatureCollection | null>(null);
+  const [canalFillRisk, setCanalFillRisk] = useState<GeoJSON.FeatureCollection | null>(null);
   const [adminBoundaries, setAdminBoundaries] = useState<any>(null);
   const [microzones, setMicrozones] = useState<GeoJSON.FeatureCollection | null>(null);
   const [observations, setObservations] = useState<ObservationItem[]>([]);
@@ -194,6 +196,25 @@ export function App() {
     if (!visibleLayers['erosion-probability'] || erosionProb) return;
     api.getErosionProbabilityGeoJson().then(setErosionProb).catch(() => setErosionProb(null));
   }, [visibleLayers, erosionProb]);
+
+  useEffect(() => {
+    if (!activeRegionId || activeModule !== 'canalwatch' || !visibleLayers['canal-fill-risk']) {
+      setCanalFillRisk(null);
+      return;
+    }
+    let cancelled = false;
+    api
+      .getCanalFillForecast(activeRegionId)
+      .then((d) => {
+        if (!cancelled) setCanalFillRisk(d?.forward_risk_hotspots_geojson ?? null);
+      })
+      .catch(() => {
+        if (!cancelled) setCanalFillRisk(null);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [activeRegionId, activeModule, visibleLayers]);
 
   // Load full analysis detail + GeoJSON + OSM Exposure when selectedAnalysisId changes
   useEffect(() => {
@@ -603,6 +624,7 @@ export function App() {
             realErosion={realErosion}
             cegisHotspots={cegisHotspots}
             erosionProb={erosionProb}
+            canalFillRisk={visibleLayers['canal-fill-risk'] ? canalFillRisk : null}
             adminBoundaries={adminBoundaries}
             microzones={microzones}
             observations={observations}

@@ -48,6 +48,7 @@ interface MapStageProps {
   realErosion: GeoJSON.FeatureCollection | null;
   cegisHotspots: GeoJSON.FeatureCollection | null;
   erosionProb: GeoJSON.FeatureCollection | null;
+  canalFillRisk: GeoJSON.FeatureCollection | null;
   adminBoundaries: any;
   microzones: GeoJSON.FeatureCollection | null;
   observations: ObservationItem[];
@@ -66,6 +67,7 @@ const QUICK_CHIPS: Array<{ key: LayerKey; label: string }> = [
   { key: 'water-loss', label: 'Lost Water (Red)' },
   { key: 'new-water', label: 'New Water (Blue)' },
   { key: 'ml-prob', label: 'AI Land Cover' },
+  { key: 'canal-fill-risk', label: '12-mo Fill Risk' },
   { key: 'osm-waterways', label: 'Canals & Khals' },
   { key: 'hydrorivers', label: 'Major River Lines' },
   { key: 'detail', label: 'Fill vs. Plants' },
@@ -86,6 +88,7 @@ const ALL_LAYER_LABELS: Array<{ key: LayerKey; label: string }> = [
   { key: 'real-erosion', label: 'River Bank Erosion Rate 2000–2019 (REAL)' },
   { key: 'cegis-hotspots', label: 'CEGIS Predicted Erosion Hotspots (Jamuna)' },
   { key: 'erosion-probability', label: 'Erosion Probability Next Year (AI, river reaches)' },
+  { key: 'canal-fill-risk', label: '12-mo Canal Fill Risk (AI hotspots)' },
   { key: 'admin-boundaries', label: 'Upazila & Union Borders' },
   { key: 'microzones', label: 'Local Watch Zones' },
 ];
@@ -112,6 +115,7 @@ export function MapStage({
   realErosion,
   cegisHotspots,
   erosionProb,
+  canalFillRisk,
   adminBoundaries,
   microzones,
   observations,
@@ -303,6 +307,7 @@ export function MapStage({
           realErosion={realErosion}
           cegisHotspots={cegisHotspots}
           erosionProb={erosionProb}
+          canalFillRisk={canalFillRisk}
           adminBoundaries={adminBoundaries}
           microzones={microzones}
           observations={observations}
@@ -425,6 +430,22 @@ export function MapStage({
                   {erosionProb ? `${erosionProb.features.length} areas across 6 river reaches (chars included). ` : 'Layer not available. '}
                   2D U-Net on four years of satellite water masks. On reaches it never saw it ranked next-year erosion at AUC 0.91–0.92
                   (simple baselines 0.80–0.85). Shows where erosion is likely, not the exact bank line; misses sudden new channels.
+                </div>
+              </div>
+            )}
+            {visibleLayers['canal-fill-risk'] && (
+              <div className="mt-2.5 p-2 rounded-lg bg-slate-50 border border-slate-200 text-[11px] text-slate-600 space-y-1">
+                <div className="font-bold text-slate-700">12-month persistent canal-water loss risk</div>
+                {[['#f59e0b', '18–30% (Moderate)'], ['#ea580c', '30–45% (High)'], ['#dc2626', '≥ 45% (Very High)']].map(([c, t]) => (
+                  <div key={t} className="flex items-center gap-2">
+                    <span className="inline-block w-4 h-3 rounded-sm" style={{ background: c, opacity: 0.8 }} />
+                    <span>{t}</span>
+                  </div>
+                ))}
+                <div>
+                  {canalFillRisk?.features?.length
+                    ? `${canalFillRisk.features.length} hotspot stretch(es) inside the 80 m OSM canal corridor.`
+                    : 'Shown on canal-module sites with paired Sentinel-2 scans.'}
                 </div>
               </div>
             )}

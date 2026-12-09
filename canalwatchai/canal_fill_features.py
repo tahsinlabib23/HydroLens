@@ -5,6 +5,7 @@ import math
 import re
 import sqlite3
 from datetime import date, datetime
+from pathlib import Path
 from typing import Any
 
 import numpy as np
@@ -52,6 +53,11 @@ ITEM4_FEATURES = [
     "mndwi_slope_yr",
     "hist_mndwi_min",
     "has_hist",
+]
+
+ITEM4B_FEATURES = [
+    "ndbi_slope_yr",
+    "ndvi_slope_yr",
 ]
 
 
@@ -122,19 +128,64 @@ def osm_proximity_grids(
     return _dist_norm(bldg_pts), _dist_norm(road_pts)
 
 
-def historical_mndwi_trend(
+def _ols_slope_over_time(
+    prior_arrays: list[np.ndarray],
+    prior_years: list[float],
+    cur_arr: np.ndarray | None = None,
+) -> tuple[np.ndarray, np.ndarray]:
+    """Compute vectorized per-pixel OLS slope (/yr) across priors (+ optional current), plus prior valid count."""
+    stack_priors = np.stack(prior_arrays, axis=0)
+    valid_priors = np.isfinite(stack_priors)
+    count_valid = np.sum(valid_priors, axis=0)
+
+    if cur_arr is not None:
+        cur_clean = np.where(np.isfinite(cur_arr), cur_arr, 0.0).astype(np.float32)
+        cur_valid = np.isfinite(cur_arr)
+        all_y = np.concatenate([stack_priors, cur_clean[None, ...]], axis=0)
+        all_m = np.concatenate([valid_priors, cur_valid[None, ...]], axis=0)
+        all_t = np.asarray(prior_years + [0.0], dtype=np.float32)[:, None, None]
+        enough = (count_valid >= 1) & cur_valid
+    else:
+        all_y = stack_priors
+        all_m = valid_priors
+        all_t = np.asarray(prior_years, dtype=np.float32)[:, None, None]
+        enough = count_valid >= 2
+
+    denom_cnt = np.maximum(np.sum(all_m, axis=0).astype(np.float32), 1.0)
+    t_mean = np.sum(np.where(all_m, all_t, 0.0), axis=0) / denom_cnt
+    y_mean = np.sum(np.where(all_m, all_y, 0.0), axis=0) / denom_cnt
+    dt = np.where(all_m, all_t - t_mean[None, ...], 0.0)
+    dy = np.where(all_m, all_y - y_mean[None, ...], 0.0)
+    s_tt = np.sum(dt * dt, axis=0)
+    s_ty = np.sum(dt * dy, axis=0)
+    slope = np.where(enough & (s_tt > 1e-4), s_ty / np.maximum(s_tt, 1e-4), 0.0)
+    return np.clip(slope, -0.5, 0.5).astype(np.float32), count_valid
+
+
+def historical_spectral_trends(
     region_rows: list[dict[str, Any]],
     region_id: str,
     ref_date: date | None,
     cur_mndwi: np.ndarray,
+    cur_ndbi: np.ndarray | None,
+    cur_ndvi: np.ndarray | None,
     shape_hw: tuple[int, int],
-) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
-    """Compute leak-free historical MNDWI slope (/yr), prior minimum MNDWI, and availability mask."""
+    *,
+    include_ndbi_ndvi: bool = True,
+) -> dict[str, np.ndarray]:
+    """Compute leak-free historical MNDWI/NDBI/NDVI slopes (/yr), prior min MNDWI, and availability."""
     h, w = shape_hw
-    cur = np.where(np.isfinite(cur_mndwi), cur_mndwi, 0.0).astype(np.float32)
+    cur_m = np.where(np.isfinite(cur_mndwi), cur_mndwi, 0.0).astype(np.float32)
     zeros = np.zeros((h, w), dtype=np.float32)
+    default_out = {
+        "mndwi_slope_yr": zeros,
+        "ndbi_slope_yr": zeros.copy(),
+        "ndvi_slope_yr": zeros.copy(),
+        "hist_mndwi_min": cur_m,
+        "has_hist": zeros.copy(),
+    }
     if ref_date is None:
-        return zeros, cur, zeros.copy()
+        return default_out
 
     candidates: list[tuple[date, Path]] = []
     seen_dates: set[date] = set()
@@ -153,62 +204,92 @@ def historical_mndwi_trend(
             candidates.append((d, p))
 
     if not candidates:
-        return zeros, cur, zeros.copy()
+        return default_out
 
     candidates.sort(key=lambda x: x[0])
-    # Up to 4 spaced historical rasters (always keep earliest)
     if len(candidates) > 4:
         idxs = np.linspace(0, len(candidates) - 1, 4, dtype=int).tolist()
         candidates = [candidates[i] for i in idxs]
 
-    prior_arrays: list[np.ndarray] = []
-    prior_years: list[float] = []
+    m_priors: list[np.ndarray] = []
+    m_years: list[float] = []
+    b_priors: list[np.ndarray] = []
+    b_years: list[float] = []
+    v_priors: list[np.ndarray] = []
+    v_years: list[float] = []
+
+    def _rd(src_ds, bidx_map: dict[str, int], key: str) -> np.ndarray | None:
+        if key not in bidx_map:
+            return None
+        arr = src_ds.read(bidx_map[key], masked=False).astype(np.float32)
+        return np.where(arr <= -9000.0, np.nan, arr)
+
     for d, p in candidates:
         try:
             with rasterio.open(p) as src:
                 if (src.height, src.width) != (h, w):
                     continue
                 bidx = {n: i + 1 for i, n in enumerate(src.descriptions or []) if n}
-                band_key = "after_mndwi" if "after_mndwi" in bidx else ("before_mndwi" if "before_mndwi" in bidx else None)
-                if band_key is None:
-                    continue
-                arr = src.read(bidx[band_key], masked=False).astype(np.float32)
-                arr = np.where(arr <= -9000.0, np.nan, arr)
-                prior_arrays.append(arr)
-                prior_years.append((d - ref_date).days / 365.25)  # negative years relative to ref_date
+                yr_rel = (d - ref_date).days / 365.25
+                m_key = "after_mndwi" if "after_mndwi" in bidx else ("before_mndwi" if "before_mndwi" in bidx else None)
+                if m_key is not None:
+                    arr_m = _rd(src, bidx, m_key)
+                    if arr_m is not None:
+                        m_priors.append(arr_m)
+                        m_years.append(yr_rel)
+                if include_ndbi_ndvi and "after_ndbi" in bidx:
+                    arr_b = _rd(src, bidx, "after_ndbi")
+                    if arr_b is not None:
+                        b_priors.append(arr_b)
+                        b_years.append(yr_rel)
+                if include_ndbi_ndvi and "after_ndvi" in bidx:
+                    arr_v = _rd(src, bidx, "after_ndvi")
+                    if arr_v is not None:
+                        v_priors.append(arr_v)
+                        v_years.append(yr_rel)
         except Exception:
             continue
 
-    if not prior_arrays:
-        return zeros, cur, zeros.copy()
+    if not m_priors:
+        return default_out
 
-    stack_priors = np.stack(prior_arrays, axis=0)  # (K, H, W)
-    valid_priors = np.isfinite(stack_priors)
-    count_valid = np.sum(valid_priors, axis=0)
-    has_hist = (count_valid >= 1).astype(np.float32)
+    m_stack = np.stack(m_priors, axis=0)
+    m_valid = np.isfinite(m_stack)
+    m_cnt = np.sum(m_valid, axis=0)
+    has_hist = (m_cnt >= 1).astype(np.float32)
+    safe_for_min = np.where(m_valid, m_stack, np.inf)
+    hist_mndwi_min = np.where(m_cnt >= 1, np.min(safe_for_min, axis=0), cur_m).astype(np.float32)
+    m_slope, _ = _ols_slope_over_time(m_priors, m_years, cur_mndwi)
 
-    # Prior minimum (safe for all-NaN pixels)
-    safe_for_min = np.where(valid_priors, stack_priors, np.inf)
-    min_raw = np.min(safe_for_min, axis=0)
-    hist_mndwi_min = np.where(count_valid >= 1, min_raw, cur).astype(np.float32)
+    if include_ndbi_ndvi and (len(b_priors) >= 2 or (b_priors and cur_ndbi is not None)):
+        b_slope = _ols_slope_over_time(b_priors, b_years, cur_ndbi)[0]
+    else:
+        b_slope = zeros.copy()
 
-    # Append t=0 (cur_mndwi) when valid for OLS slope calculation
-    cur_valid = np.isfinite(cur_mndwi)
-    all_y = np.concatenate([stack_priors, cur[None, ...]], axis=0)
-    all_m = np.concatenate([valid_priors, cur_valid[None, ...]], axis=0)
-    all_t = np.asarray(prior_years + [0.0], dtype=np.float32)[:, None, None]
+    if include_ndbi_ndvi and (len(v_priors) >= 2 or (v_priors and cur_ndvi is not None)):
+        v_slope = _ols_slope_over_time(v_priors, v_years, cur_ndvi)[0]
+    else:
+        v_slope = zeros.copy()
 
-    cnt = np.sum(all_m, axis=0).astype(np.float32)
-    denom_cnt = np.maximum(cnt, 1.0)
-    t_mean = np.sum(np.where(all_m, all_t, 0.0), axis=0) / denom_cnt
-    y_mean = np.sum(np.where(all_m, all_y, 0.0), axis=0) / denom_cnt
-    dt = np.where(all_m, all_t - t_mean[None, ...], 0.0)
-    dy = np.where(all_m, all_y - y_mean[None, ...], 0.0)
-    s_tt = np.sum(dt * dt, axis=0)
-    s_ty = np.sum(dt * dy, axis=0)
-    slope = np.where((count_valid >= 1) & cur_valid & (s_tt > 1e-4), s_ty / np.maximum(s_tt, 1e-4), 0.0)
-    slope = np.clip(slope, -0.5, 0.5).astype(np.float32)
-    return slope, hist_mndwi_min, has_hist
+    return {
+        "mndwi_slope_yr": m_slope,
+        "ndbi_slope_yr": b_slope,
+        "ndvi_slope_yr": v_slope,
+        "hist_mndwi_min": hist_mndwi_min,
+        "has_hist": has_hist,
+    }
+
+
+def historical_mndwi_trend(
+    region_rows: list[dict[str, Any]],
+    region_id: str,
+    ref_date: date | None,
+    cur_mndwi: np.ndarray,
+    shape_hw: tuple[int, int],
+) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+    """Compute leak-free historical MNDWI slope (/yr), prior minimum MNDWI, and availability mask."""
+    t = historical_spectral_trends(region_rows, region_id, ref_date, cur_mndwi, None, None, shape_hw)
+    return t["mndwi_slope_yr"], t["hist_mndwi_min"], t["has_hist"]
 
 
 def compute_multiscale_grids(
