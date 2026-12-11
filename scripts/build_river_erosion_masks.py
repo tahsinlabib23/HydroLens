@@ -66,6 +66,9 @@ SITES = {
                          "bbox": [90.16, 23.40, 90.38, 23.54], "transpose": True},
     "padma_shariatpur": {"label": "Padma · Naria / Shariatpur", "module": "charlife", "center": [23.34, 90.46],
                          "bbox": [90.36, 23.26, 90.56, 23.42], "transpose": True},
+    # Padma (Ganges) at Rajshahi city: flows roughly west-east (OSM riverbank 24.31-24.37 N); city on the north bank.
+    "padma_rajshahi": {"label": "Padma · Rajshahi", "module": "charlife", "center": [24.34, 88.60],
+                       "bbox": [88.50, 24.26, 88.70, 24.40], "transpose": True},
     "meghna_char_bhairabi": {"label": "Lower Meghna · Char Bhairabi", "module": "charlife", "center": [22.84, 90.63],
                              "bbox": [90.52, 22.74, 90.74, 22.95], "transpose": False},
     "meghna_bhola_east": {"label": "Lower Meghna · Bhola East", "module": "charlife", "center": [22.62, 90.77],

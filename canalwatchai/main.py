@@ -383,6 +383,15 @@ def real_erosion_geojson() -> dict[str, Any]:
     return result
 
 
+@app.get("/api/v1/reference/bank-risk/geojson")
+def bank_risk_geojson() -> dict[str, Any]:
+    from . import real_erosion
+    result = real_erosion.load_bank_risk()
+    if result is None:
+        raise HTTPException(404, "The bank-risk layer is not built: run scripts/build_bank_risk_strips.py.")
+    return result
+
+
 @app.get("/api/v1/reference/erosion-probability/geojson")
 def erosion_probability_geojson() -> dict[str, Any]:
     from . import real_erosion

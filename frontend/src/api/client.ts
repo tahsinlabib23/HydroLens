@@ -52,6 +52,7 @@ export const api = {
   getRealErosionGeoJson: () => fetchJson<GeoJSON.FeatureCollection>('/api/v1/reference/real-erosion/geojson'),
   getCegisHotspotsGeoJson: () => fetchJson<GeoJSON.FeatureCollection>('/api/v1/reference/cegis-hotspots/geojson'),
   getErosionProbabilityGeoJson: () => fetchJson<GeoJSON.FeatureCollection>('/api/v1/reference/erosion-probability/geojson'),
+  getBankRiskGeoJson: () => fetchJson<GeoJSON.FeatureCollection>('/api/v1/reference/bank-risk/geojson'),
   getHydroBasinsGeoJson: (regionId: string) =>
     fetchJson<GeoJSON.FeatureCollection>(`/api/v1/reference/hydrobasins/${encodeURIComponent(regionId)}/geojson`),
   getAdminBoundariesGeoJson: (regionId: string) =>

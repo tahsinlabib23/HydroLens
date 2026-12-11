@@ -71,8 +71,21 @@ MAX_GEOJSON_BYTES = int(os.getenv("MAX_GEOJSON_BYTES", str(10 * 1024 * 1024)))
 
 # Approximate pilot windows are operator-seeded areas of interest. They are
 # intended for discovery and analysis clipping, not parcel boundaries or navigation.
+# Band multipliers (z90, z50) on each transect's sigma, fitted per river on the 1988-2026 bank backtests
+# (scripts/bank_band_calibration.py; docs/guides/bank-band-calibration.md). Checked leave-one-reach-out:
+# 89-90 % of next-year edges fell inside the "90 %" band and about 50 % inside the "50 %" band.
+# The old single pair (1.79 / 0.36) covered only 83-88 % / 37-56 %.
+BANK_BAND_Z = {
+    "jamuna": (2.43, 0.53),
+    "meghna": (2.40, 0.52),
+    "padma": (2.14, 0.67),
+    "teesta": (2.25, 0.20),  # one reach: fitted in-sample
+}
+
 REGIONS = {
     "sariakandi": {
+        "river": "jamuna",
+        "bank_band_z": BANK_BAND_Z["jamuna"],
         "label": "Sariakandi · Jamuna",
         "module": "charlife",
         "district": "Bogura",
@@ -82,6 +95,8 @@ REGIONS = {
         "aoi_source": "operator_seeded_approximation",
     },
     "kazipur": {
+        "river": "jamuna",
+        "bank_band_z": BANK_BAND_Z["jamuna"],
         "label": "Kazipur · Jamuna",
         "module": "charlife",
         "district": "Sirajganj",
@@ -94,6 +109,8 @@ REGIONS = {
     # .data/reference/river_long_masks/<id>). Method per river: Meghna half-trend (beat no-change in all three decades),
     # Padma no-change + band (half-trend was 17% worse there).
     "chandpur_meghna": {
+        "river": "meghna",
+        "bank_band_z": BANK_BAND_Z["meghna"],
         "label": "Chandpur · Lower Meghna",
         "module": "charlife",
         "district": "Chandpur",
@@ -105,6 +122,8 @@ REGIONS = {
         "bank_mask_root": "river_long_masks",
     },
     "padma_23p62_90p04": {
+        "river": "padma",
+        "bank_band_z": BANK_BAND_Z["padma"],
         "label": "Padma · below Goalundo",
         "module": "charlife",
         "district": "Rajbari / Manikganj",
@@ -114,6 +133,51 @@ REGIONS = {
         "aoi_source": "research_reach_erosion_backtest",
         "bank_forecast_method": "no_change",
         "bank_mask_root": "river_long_masks",
+    },
+    "padma_rajshahi": {
+        "label": "Padma · Rajshahi",
+        "module": "charlife",
+        "district": "Rajshahi",
+        "upazila": "Rajshahi City / Paba",
+        "center": [24.34, 88.60],
+        "bbox": [88.50, 24.26, 88.70, 24.40],
+        "aoi_source": "research_reach_erosion_backtest",
+        "aoi_scope": "Padma (Ganges) along Rajshahi city; the city is on the north bank. 1988-2026 post-monsoon masks.",
+        "river": "padma",
+        "bank_band_z": BANK_BAND_Z["padma"],
+        "bank_forecast_method": "no_change",
+        "bank_mask_root": "river_long_masks",
+        "bank_forecast_note": (
+            "No-change forecast with a band from this transect's own year-to-year moves. At Rajshahi, extrapolating the "
+            "recent rate was worse than no change in the 1993-2026 backtest (23.3 vs 22.1 m, 156 transects; "
+            "docs/guides/padma-rajshahi.md)."
+        ),
+    },
+    "teesta_dalia": {
+        "river": "teesta",
+        "bank_band_z": BANK_BAND_Z["teesta"],
+        "label": "Teesta · Dalia (active belt)",
+        "module": "charlife",
+        "district": "Lalmonirhat / Nilphamari",
+        "upazila": "Hatibandha / Dimla",
+        "center": [26.05, 89.11],
+        "bbox": [89.04, 26.00, 89.18, 26.10],
+        "aoi_source": "research_reach_erosion_backtest",
+        "aoi_scope": (
+            "Teesta braid belt near the Dalia barrage. The bank tracked is the edge of the active belt "
+            "(water plus bare sand that was river in the last 10 years), not the dry-season water edge."
+        ),
+        "bank_forecast_method": "no_change",
+        "bank_mask_root": "river_long_masks",
+        "bank_edge": "active_belt",
+        # minimum 90% half-width: keeps sigma >= 25 m, the floor the per-river multipliers were fitted with
+        # (15 m alone covered only 81%); 57 m = 25.1 m x z90 2.25
+        "bank_band_floor_m": 57.0,
+        "bank_forecast_note": (
+            "No-change forecast with a band from this transect's own year-to-year moves. On the Teesta active-belt "
+            "edge, extrapolating the recent rate was 7% worse than no change in the 2003-2026 backtest (65 transects), "
+            "and typical yearly moves (5-10 m) are below the measurement noise (about 31 m): treat only large shifts as real."
+        ),
     },
     "sunamganj_surma": {
         "label": "Sunamganj · Surma (NE Flash-Flood)",

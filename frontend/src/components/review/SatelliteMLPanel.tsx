@@ -198,6 +198,12 @@ export function SatelliteMLPanel({
             <p className="text-xs text-slate-500 mt-0.5">
               Automatically classifies open water, bare earth/built fill, and vegetation blockage from 10 m satellite imagery. Outputs are early indicators—confirm on the ground.
             </p>
+            {(mlResult?.caveat?.startsWith('Radar') ? mlResult.caveat : modelStatus?.sar_label_caveat) && (
+              <p className="mt-2 text-[11px] leading-snug text-amber-900 bg-amber-50 border border-amber-200 rounded-lg px-2.5 py-1.5">
+                <strong>Radar model caveat:</strong>{' '}
+                {mlResult?.caveat?.startsWith('Radar') ? mlResult.caveat : modelStatus?.sar_label_caveat}
+              </p>
+            )}
             {modelStatus && (
               <div className="mt-2 flex flex-wrap gap-2 text-[11px]">
                 <span className="px-2 py-0.5 rounded-full bg-violet-50 text-violet-800 font-semibold border border-violet-200">

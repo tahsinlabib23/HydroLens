@@ -28,7 +28,8 @@ def _get_region(region_id: str) -> dict[str, Any]:
         raise HTTPException(404, f"Unknown monitoring area: {region_id}")
     region = row_dict(row)
     # per-river bank-forecast routing lives in settings, not the database row
-    for key in ("bank_forecast_method", "bank_mask_root"):
+    for key in ("bank_forecast_method", "bank_mask_root", "bank_edge", "bank_forecast_note",
+                "bank_band_floor_m", "bank_band_z", "river"):
         if key in settings.REGIONS.get(region_id, {}):
             region[key] = settings.REGIONS[region_id][key]
     return region

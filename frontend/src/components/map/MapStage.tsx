@@ -48,6 +48,7 @@ interface MapStageProps {
   realErosion: GeoJSON.FeatureCollection | null;
   cegisHotspots: GeoJSON.FeatureCollection | null;
   erosionProb: GeoJSON.FeatureCollection | null;
+  bankRisk: GeoJSON.FeatureCollection | null;
   canalFillRisk: GeoJSON.FeatureCollection | null;
   adminBoundaries: any;
   microzones: GeoJSON.FeatureCollection | null;
@@ -88,6 +89,7 @@ const ALL_LAYER_LABELS: Array<{ key: LayerKey; label: string }> = [
   { key: 'real-erosion', label: 'River Bank Erosion Rate 2000–2019 (REAL)' },
   { key: 'cegis-hotspots', label: 'CEGIS Predicted Erosion Hotspots (Jamuna)' },
   { key: 'erosion-probability', label: 'Erosion Probability Next Year (AI, river reaches)' },
+  { key: 'bank-risk', label: 'Bank Risk Strips (>50 m retreat chance, all outer banks)' },
   { key: 'canal-fill-risk', label: '12-mo Canal Fill Risk (AI hotspots)' },
   { key: 'admin-boundaries', label: 'Upazila & Union Borders' },
   { key: 'microzones', label: 'Local Watch Zones' },
@@ -115,6 +117,7 @@ export function MapStage({
   realErosion,
   cegisHotspots,
   erosionProb,
+  bankRisk,
   canalFillRisk,
   adminBoundaries,
   microzones,
@@ -307,6 +310,7 @@ export function MapStage({
           realErosion={realErosion}
           cegisHotspots={cegisHotspots}
           erosionProb={erosionProb}
+          bankRisk={bankRisk}
           canalFillRisk={canalFillRisk}
           adminBoundaries={adminBoundaries}
           microzones={microzones}
@@ -427,9 +431,26 @@ export function MapStage({
                   </div>
                 ))}
                 <div>
-                  {erosionProb ? `${erosionProb.features.length} areas across 6 river reaches (chars included). ` : 'Layer not available. '}
+                  {erosionProb ? `${erosionProb.features.length} areas across ${Object.keys((erosionProb as any).metadata?.sites || {}).length || 'several'} river reaches (chars included). ` : 'Layer not available. '}
                   2D U-Net on four years of satellite water masks. On reaches it never saw it ranked next-year erosion at AUC 0.91–0.92
                   (simple baselines 0.80–0.85). Shows where erosion is likely, not the exact bank line; misses sudden new channels.
+                </div>
+              </div>
+            )}
+            {visibleLayers['bank-risk'] && (
+              <div className="mt-2.5 p-2 rounded-lg bg-slate-50 border border-slate-200 text-[11px] text-slate-600 space-y-1">
+                <div className="font-bold text-slate-700">Chance each bank retreats more than 50 m by next post-monsoon</div>
+                {[['#16a34a', 'under 10%'], ['#facc15', '10–22%'], ['#f97316', '22–40%'], ['#dc2626', '40% or more']].map(([c, t]) => (
+                  <div key={t} className="flex items-center gap-2">
+                    <span className="inline-block w-5 h-1.5 rounded-sm" style={{ background: c }} />
+                    <span>{t}</span>
+                  </div>
+                ))}
+                <div>
+                  {bankRisk ? `${bankRisk.features.length} bank segments (250 m) across ${Object.keys((bankRisk as any).metadata?.sites || {}).length} reaches. ` : 'Layer not available. '}
+                  Combines the 2D U-Net, recent retreats and how much each bank usually moves. On held-out reaches: AUC 0.79,
+                  calibrated from 2% to 44% (base rate 17%). Click a segment for its 1-year band and the buildings inside it.
+                  Outer banks only; banks with no single clear edge in most years are left out.
                 </div>
               </div>
             )}

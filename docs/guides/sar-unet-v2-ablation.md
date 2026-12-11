@@ -15,3 +15,9 @@ Evaluated on cached `.data/cache/tiles_v4` SAR-valid tiles (**493 train / 100 va
 - **Pure SAR polarimetric ratios (Arm 1: VH/VV + dpRVI):** test mIoU 69.83%, vegetation_blockage IoU 48.75%.
 - **With drifted dry-season NDVI prior (Arm 2 honest monsoon eval):** test mIoU 76.80%, vegetation_blockage IoU 65.57%.
 - **Fallback when no dry-season NDVI prior exists (Arm 2 `available=0`):** test mIoU 67.53%, vegetation_blockage IoU 44.91%.
+
+## Caveat: what these scores measure
+- **Labels are ESA WorldCover 2021 land cover, not field-checked canal blockage.** "Vegetation blockage" = WorldCover tree, shrub, grass and herbaceous wetland (10/20/30/90/95); "unchanged land" = cropland (40); "bare fill/built" = built-up and bare (50/60); "open water" = 80.
+- **The optical prior partly supplies the answer.** WorldCover 2021 was mapped mainly from 2021 Sentinel-2, and the dry-season prior is 2021 Sentinel-2 NDVI/MNDWI. So most of the vegetation-IoU gain (47% → 71%) shows the model reproducing WorldCover's year-round vegetation vs dry cropland split, not detecting monsoon hyacinth or canal choking. The fallback row without the prior (≈45%) is the fairer number for radar-only skill.
+- **Mild tile overlap.** Tiles use stride 96 on 128 px windows with 2×2 block spatial splits, so neighbouring train and test tiles can share a 32 px strip at block edges. This flatters all versions slightly; it does not change the ranking.
+- **Before relying on blockage maps:** score them against hand labels or field polygons of actual choked canals.

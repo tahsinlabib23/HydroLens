@@ -46,6 +46,7 @@ interface BangladeshMapProps {
   realErosion: GeoJSON.FeatureCollection | null;
   cegisHotspots: GeoJSON.FeatureCollection | null;
   erosionProb: GeoJSON.FeatureCollection | null;
+  bankRisk: GeoJSON.FeatureCollection | null;
   canalFillRisk: GeoJSON.FeatureCollection | null;
   adminBoundaries: any;
   microzones: GeoJSON.FeatureCollection | null;
@@ -74,6 +75,7 @@ export const BangladeshMap = forwardRef<BangladeshMapHandle, BangladeshMapProps>
     realErosion,
     cegisHotspots,
     erosionProb,
+    bankRisk,
     canalFillRisk,
     adminBoundaries,
     microzones,
@@ -293,6 +295,34 @@ export const BangladeshMap = forwardRef<BangladeshMapHandle, BangladeshMapProps>
       map.removeLayer('erosion-probability');
     }
 
+    if (bankRisk?.features?.length) {
+      const riskColor: Record<string, string> = { low: '#16a34a', moderate: '#facc15', high: '#f97316', very_high: '#dc2626' };
+      const riskLabel: Record<string, string> = { low: 'Low', moderate: 'Moderate', high: 'High', very_high: 'Very high' };
+      map.setLayer('bank-risk', bankRisk, {
+        zIndex: 36,
+        style: (f: any) => ({
+          color: riskColor[f.properties?.level] || '#94a3b8',
+          weight: f.properties?.level === 'very_high' ? 6 : f.properties?.level === 'high' ? 5 : 4,
+          opacity: 0.95,
+          lineCap: 'round',
+        }),
+        tooltip: (f: any) =>
+          `${f.properties?.reach || 'River bank'} · ${f.properties?.p_retreat_gt50m_pct ?? '?'}% chance of >50 m retreat next year`,
+        popup: (f: any) => {
+          const p = f.properties || {};
+          return (
+            `<strong>${escapeHTML(p.reach || 'River bank')} · ${escapeHTML(p.bank || '')} bank</strong><br>` +
+            `Bank risk: <strong>${escapeHTML(riskLabel[p.level] || p.level)} · ${p.p_retreat_gt50m_pct ?? '?'}%</strong> chance of retreating more than 50 m by next post-monsoon<br>` +
+            `1-year shift: ${p.shift_1y_m} m (${escapeHTML(p.method === 'no_change' ? 'no-change forecast' : 'half-trend')}), 90% band ±${Math.round(p.band90_half_m)} m<br>` +
+            `Inside the band: <strong>${p.buildings_in_band}</strong> buildings, ~${p.residents_in_band} residents, ${p.schools_in_band} schools<br>` +
+            `<small>Largest retreat in last 3 years: ${p.max_3yr_retreat_m} m · U-Net: ${Math.round((p.unet_strip_probability ?? 0) * 100)}% · last image ${p.last_year} · held-out AUC 0.79 · screening only</small>`
+          );
+        },
+      });
+    } else {
+      map.removeLayer('bank-risk');
+    }
+
     if (canalFillRisk?.features?.length) {
       const fillRiskColor: Record<string, string> = {
         moderate: '#f59e0b',
@@ -360,7 +390,7 @@ export const BangladeshMap = forwardRef<BangladeshMapHandle, BangladeshMapProps>
     } else {
       map.removeLayer('microzones');
     }
-  }, [osmWaterways, osmWetlands, hydroRivers, hydroBasins, realErosion, cegisHotspots, erosionProb, canalFillRisk, adminBoundaries, microzones]);
+  }, [osmWaterways, osmWetlands, hydroRivers, hydroBasins, realErosion, cegisHotspots, erosionProb, bankRisk, canalFillRisk, adminBoundaries, microzones]);
 
   // Sync analysis GeoJSON + Top-3 Hotspot Callouts
   useEffect(() => {
@@ -518,7 +548,7 @@ export const BangladeshMap = forwardRef<BangladeshMapHandle, BangladeshMapProps>
     (Object.keys(visibleLayers) as LayerKey[]).forEach((k) => {
       map.setLayerVisible(k, Boolean(visibleLayers[k]));
     });
-  }, [visibleLayers, analysisGeoJson, mlGeoJson, osmWaterways, hydroRivers, realErosion, cegisHotspots, erosionProb]);
+  }, [visibleLayers, analysisGeoJson, mlGeoJson, osmWaterways, hydroRivers, realErosion, cegisHotspots, erosionProb, bankRisk]);
 
   useImperativeHandle(ref, () => ({
     zoomIn: () => mapRef.current?.zoomIn(),

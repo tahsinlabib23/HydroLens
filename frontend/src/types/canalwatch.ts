@@ -13,6 +13,7 @@ export type LayerKey =
   | 'real-erosion'
   | 'cegis-hotspots'
   | 'erosion-probability'
+  | 'bank-risk'
   | 'canal-fill-risk'
   | 'admin-boundaries'
   | 'detail'
@@ -63,6 +64,8 @@ export interface MLPredictionResponse {
   architecture?: string;
   device?: string;
   notice?: string;
+  caveat?: string;
+  checkpoint?: string;
   summary?: Record<string, any>;
   geojson?: GeoJSON.FeatureCollection;
   features?: GeoJSON.Feature[];

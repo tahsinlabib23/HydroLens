@@ -23,3 +23,9 @@ Paired real Feb–Mar dry Sentinel-2 + Feb–Mar dry Sentinel-1 + Jul–Sep peak
 ## Promoted Checkpoints
 - **Optical-prior SAR checkpoint:** `unet_sar_monsoon_v3.pt` (`stage4_item5_12ch_base32`, test mIoU 77.40%, veg IoU 71.38%)
 - **Pure-SAR fallback checkpoint:** `unet_sar_monsoon_pure_v2.pt` (`stage4_7ch_cross_season`)
+
+## Caveat: what these scores measure
+- **Labels are ESA WorldCover 2021 land cover, not field-checked canal blockage.** "Vegetation blockage" = WorldCover tree, shrub, grass and herbaceous wetland (10/20/30/90/95); "unchanged land" = cropland (40); "bare fill/built" = built-up and bare (50/60); "open water" = 80.
+- **The optical prior partly supplies the answer.** WorldCover 2021 was mapped mainly from 2021 Sentinel-2, and the dry-season prior is 2021 Sentinel-2 NDVI/MNDWI. So most of the vegetation-IoU gain (47% → 71%) shows the model reproducing WorldCover's year-round vegetation vs dry cropland split, not detecting monsoon hyacinth or canal choking. The fallback row without the prior (≈45%) is the fairer number for radar-only skill.
+- **Mild tile overlap.** Tiles use stride 96 on 128 px windows with 2×2 block spatial splits, so neighbouring train and test tiles can share a 32 px strip at block edges. This flatters all versions slightly; it does not change the ranking.
+- **Before relying on blockage maps:** score them against hand labels or field polygons of actual choked canals.

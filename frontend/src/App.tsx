@@ -37,6 +37,7 @@ const DEFAULT_LAYERS: Record<LayerKey, boolean> = {
   'real-erosion': false,
   'cegis-hotspots': false,
   'erosion-probability': false,
+  'bank-risk': false,
   'canal-fill-risk': true,
   'admin-boundaries': false,
   detail: false,
@@ -75,6 +76,7 @@ export function App() {
   const [realErosion, setRealErosion] = useState<GeoJSON.FeatureCollection | null>(null);
   const [cegisHotspots, setCegisHotspots] = useState<GeoJSON.FeatureCollection | null>(null);
   const [erosionProb, setErosionProb] = useState<GeoJSON.FeatureCollection | null>(null);
+  const [bankRisk, setBankRisk] = useState<GeoJSON.FeatureCollection | null>(null);
   const [canalFillRisk, setCanalFillRisk] = useState<GeoJSON.FeatureCollection | null>(null);
   const [adminBoundaries, setAdminBoundaries] = useState<any>(null);
   const [microzones, setMicrozones] = useState<GeoJSON.FeatureCollection | null>(null);
@@ -196,6 +198,11 @@ export function App() {
     if (!visibleLayers['erosion-probability'] || erosionProb) return;
     api.getErosionProbabilityGeoJson().then(setErosionProb).catch(() => setErosionProb(null));
   }, [visibleLayers, erosionProb]);
+
+  useEffect(() => {
+    if (!visibleLayers['bank-risk'] || bankRisk) return;
+    api.getBankRiskGeoJson().then(setBankRisk).catch(() => setBankRisk(null));
+  }, [visibleLayers, bankRisk]);
 
   useEffect(() => {
     if (!activeRegionId || activeModule !== 'canalwatch' || !visibleLayers['canal-fill-risk']) {
@@ -624,6 +631,7 @@ export function App() {
             realErosion={realErosion}
             cegisHotspots={cegisHotspots}
             erosionProb={erosionProb}
+            bankRisk={bankRisk}
             canalFillRisk={visibleLayers['canal-fill-risk'] ? canalFillRisk : null}
             adminBoundaries={adminBoundaries}
             microzones={microzones}

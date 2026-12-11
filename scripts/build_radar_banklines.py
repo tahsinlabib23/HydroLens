@@ -28,6 +28,7 @@ def main() -> None:
     ids = args.region or [
         rid for rid, r in settings.REGIONS.items()
         if r.get("module") == "charlife" and r.get("aoi_source") != "northeast_flash_flood_pilot"
+        and r.get("bank_edge") != "active_belt"
     ]
     for rid in ids:
         region = {"id": rid, **settings.REGIONS[rid]}

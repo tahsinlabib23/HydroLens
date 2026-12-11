@@ -26,6 +26,15 @@ UNET_SAR_V3_CKPT = MODELS_DIR / "unet_sar_monsoon_v3.pt"
 UNET_SAR_V2_CKPT = MODELS_DIR / "unet_sar_monsoon_v2.pt"
 UNET_SAR_PURE_V2_CKPT = MODELS_DIR / "unet_sar_monsoon_pure_v2.pt"
 UNET_SAR_V1_CKPT = MODELS_DIR / "unet_sar_monsoon_v1.pt"
+
+SAR_LABEL_CAVEAT = (
+    "Radar (SAR) U-Net scores are measured against ESA WorldCover 2021 land-cover classes, not field-checked "
+    "canal blockage: 'vegetation blockage' is WorldCover tree/shrub/grass/wetland and 'unchanged land' is cropland. "
+    "WorldCover was itself mapped mainly from 2021 Sentinel-2, so the dry-season Sentinel-2 NDVI/MNDWI inputs partly "
+    "supply the answer; most of the vegetation-IoU gain (47% to 71%) reflects matching WorldCover land cover, not "
+    "detecting monsoon hyacinth or choking. Train and test tiles also overlap by 32 px at block edges. "
+    "Judge blockage skill on hand labels or field polygons before relying on it."
+)
 UNET_ESA_V4_CKPT = MODELS_DIR / "unet_esa_worldcover_v4.pt"
 UNET_ESA_V3_CKPT = MODELS_DIR / "unet_esa_worldcover_v3.pt"
 UNET_ESA_V2_CKPT = MODELS_DIR / "unet_esa_worldcover_v2.pt"
@@ -222,6 +231,7 @@ def model_status(region_id: str | None = None) -> dict[str, Any]:
         "unet_metrics": unet_metrics,
         "sar_unet_checkpoint": sar_ckpt.name if sar_ckpt else None,
         "sar_unet_metrics": sar_metrics,
+        "sar_label_caveat": SAR_LABEL_CAVEAT if sar_ckpt else None,
         "sar_pure_fallback_checkpoint": (
             UNET_SAR_PURE_V2_CKPT.name if UNET_SAR_PURE_V2_CKPT.is_file() else None
         ),
@@ -958,7 +968,9 @@ def predict_analysis(
         "geojson": {"type": "FeatureCollection", "features": features},
         "cached": False,
         "caveat": (
-            "12-channel PyTorch U-Net inference (pre-trained on ESA WorldCover 10 m 2021 CC BY 4.0); "
+            SAR_LABEL_CAVEAT
+            if used_unet and "sar_monsoon" in str(model_info.get("checkpoint") or "")
+            else "12-channel PyTorch U-Net inference (pre-trained on ESA WorldCover 10 m 2021 CC BY 4.0); "
             "fine-tune and verify with 2026 field_verified labels before operational or legal decisions."
             if used_unet
             else (

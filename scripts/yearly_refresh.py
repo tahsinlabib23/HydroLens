@@ -39,7 +39,7 @@ LOG = OUT / "refresh.log"
 STATUS = OUT / "status.json"
 JAMUNA_PILOTS = ("sariakandi", "kazipur")
 RIVER_SITES = (
-    "jamuna_sirajganj_hotspots", "chandpur_meghna", "padma_23p62_90p04", "haimchar_meghna", "teesta_26p05_89p11",
+    "jamuna_sirajganj_hotspots", "chandpur_meghna", "padma_23p62_90p04", "haimchar_meghna", "teesta_26p05_89p11", "padma_rajshahi",
     "jamuna_chilmari", "jamuna_gaibandha", "jamuna_bahadurabad", "jamuna_chouhali", "jamuna_bera",
     "padma_rajbari", "padma_munshiganj", "padma_shariatpur", "meghna_char_bhairabi", "meghna_bhola_east",
 )
@@ -96,6 +96,7 @@ def step_radar(today: date, force: bool, dry: bool) -> dict:
     regions = [
         r for r, v in settings.REGIONS.items()
         if v.get("module") == "charlife" and v.get("aoi_source") != "northeast_flash_flood_pilot"
+        and v.get("bank_edge") != "active_belt"
     ]
     missing = [r for r in regions if radar_bankline.load_composite(r, year) is None]
     if not missing and not force:
@@ -145,6 +146,9 @@ def step_masks(today: date, force: bool, dry: bool) -> dict:
         ok, tail = run([PY, "-u", "-c", MASKS_CODE, str(season), kind, site], TIMEOUTS["masks"])
         got = latest_mask_years().get(site, 0) >= season
         results[site] = "added" if got else ("no_clear_scene_yet" if ok else f"failed: {tail[-300:]}")
+    if results.get("teesta_26p05_89p11") == "added":  # the Teesta app region uses active-belt masks built from these scenes
+        ok, tail = run([PY, "-u", "scripts/build_teesta_active_belt.py"], TIMEOUTS["masks"])
+        results["teesta_dalia (active belt)"] = "rebuilt" if ok else f"failed: {tail[-300:]}"
     failed = [s for s, r in results.items() if r.startswith("failed")]
     return {"status": "failed" if failed else "ok", "season": season, "sites": results}
 
@@ -166,6 +170,13 @@ def step_erosion(today: date, force: bool, dry: bool) -> dict:
     ok, tail = run([PY, "-u", "scripts/build_erosion_probability.py"], TIMEOUTS["erosion"])
     if not ok:  # fall back to the saved model so the map still updates
         ok, tail = run([PY, "-u", "scripts/build_erosion_probability.py", "--reuse"], TIMEOUTS["erosion"])
+    if ok:  # the bank-risk strips read the new probability rasters and masks
+        # score last season's frozen strip forecasts on the new masks first, then freeze this season's
+        ok_s, tail_s = run([PY, "-u", "scripts/score_bank_forecasts.py"], TIMEOUTS["erosion"])
+        tail = f"{tail}\nbank-forecast scoring: {'ok' if ok_s else 'failed'} {tail_s[-300:]}"
+        ok_r, tail_r = run([PY, "-u", "scripts/build_bank_risk_strips.py"], TIMEOUTS["erosion"])
+        tail = f"{tail}\nbank-risk strips: {'ok' if ok_r else 'failed'} {tail_r[-300:]}"
+        ok = ok and ok_r
     return {"status": "ok" if ok else "failed", "newer_masks": newer, "detail": tail}
 
 

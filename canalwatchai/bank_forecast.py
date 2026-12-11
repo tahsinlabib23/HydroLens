@@ -740,6 +740,83 @@ def _position_to_wgs84(
     return [round(float(lon), 6), round(float(lat), 6)]
 
 
+
+# Combined bank-risk score: P(edge retreats > 50 m by next post-monsoon). Logistic fitted on 1,780 cases
+# (15 Jamuna / Meghna / Padma reaches, targets 2015-2026) in scripts/bank_risk_score.py; leave-one-reach-out
+# AUC 0.785 and Brier 0.123, against 0.719 / 0.135 for the normal-band probability and 0.141 for the river
+# base rate; reliable from 2 % to 44 % (docs/guides/bank-risk-score.md).
+RISK_MODEL = {
+    "coef": (0.08781, 0.65172, -0.1167, 0.80532, 0.05461, -0.98633),  # log1p(max3), logit(unet_p), signed log1p(rate),
+    "intercept": -4.94745,                                           # log1p(mean yearly move), is_meghna, is_padma
+    "strip_m": 100.0,
+}
+RISK_RIVERS = ("jamuna", "meghna", "padma")
+RISK_DIR = settings.DATA_DIR / "reference" / "erosion_probability"
+
+
+def combined_risk_probability(max3_m: float | None, unet_p: float, rate: float, mean_move: float, river: str) -> float:
+    """P(retreat > 50 m by next post-monsoon) from the fitted logistic (shared by forecasts and the bank-risk map)."""
+    up = min(max(unet_p, 1e-3), 1 - 1e-3)
+    x = (math.log1p(max(0.0, max3_m or 0.0)), math.log(up / (1 - up)),
+         math.copysign(math.log1p(abs(rate)), rate), math.log1p(max(0.0, mean_move)),
+         float(river == "meghna"), float(river == "padma"))
+    z = RISK_MODEL["intercept"] + sum(c * v for c, v in zip(RISK_MODEL["coef"], x))
+    return 1.0 / (1.0 + math.exp(-z))
+
+
+def risk_level(p: float) -> str:
+    return "very_high" if p >= 0.40 else "high" if p >= 0.22 else "moderate" if p >= 0.10 else "low"
+
+
+def _unet_strip_probability(region_id: str, coordinates: list[list[float]], last_m: float, transect_len: float) -> float | None:
+    """Max U-Net P(water next season) on land in the 100 m strip behind the last bank (landward = larger position)."""
+    path = RISK_DIR / f"prob_{region_id}.tif"
+    if not path.is_file():
+        return None
+    pts = [_position_to_wgs84(coordinates, min(transect_len, last_m + d), transect_len)
+           for d in np.arange(0.0, RISK_MODEL["strip_m"] + 1.0, 10.0)]
+    with rasterio.open(path) as src:
+        tx = Transformer.from_crs("EPSG:4326", src.crs, always_xy=True)
+        xs, ys = tx.transform([p[0] for p in pts], [p[1] for p in pts])
+        vals = [v for v in src.sample(list(zip(xs, ys)), indexes=[1, 2])]
+    prob = np.array([v[0] for v in vals], dtype=float)
+    water = np.array([v[1] for v in vals], dtype=float)
+    ok = np.isfinite(prob)
+    if not ok.any():
+        return None
+    land = ok & np.isfinite(water) & (water < 0.5)
+    return float(prob[land].max() if land.any() else prob[ok].max())
+
+
+def _combined_bank_risk(region: dict[str, Any], coordinates: list[list[float]], t: np.ndarray, y: np.ndarray,
+                        recent_rate: float, max3_m: float | None, transect_len: float) -> dict[str, Any]:
+    river = region.get("river")
+    if river not in RISK_RIVERS:
+        return {"status": "not_available", "notice": "The combined risk score is fitted for the Jamuna, Meghna and Padma only."}
+    unet_p = _unet_strip_probability(str(region["id"]), coordinates, float(y[-1]), transect_len)
+    if unet_p is None:
+        return {"status": "not_available", "notice": "No 2D erosion-probability raster covers this transect."}
+    by_year: dict[int, float] = {}
+    for ti, yi in zip(t.tolist(), y.tolist()):
+        by_year[int(math.floor(ti))] = float(yi)  # one edge per year, as in the backtest
+    yrs = sorted(by_year)[-15:]
+    moves = [abs(by_year[b] - by_year[a]) for a, b in zip(yrs, yrs[1:])]
+    mean_move = float(np.mean(moves)) if moves else 0.0
+    p = combined_risk_probability(max3_m, unet_p, recent_rate, mean_move, str(river))
+    level = risk_level(p)
+    return {
+        "status": "available",
+        "p_retreat_gt50m_pct": round(100 * p, 1),
+        "level": level,
+        "inputs": {"max_3yr_retreat_m": max3_m, "unet_strip_probability": round(unet_p, 3),
+                   "recent_rate_m_per_year": round(recent_rate, 1), "mean_yearly_move_m": round(mean_move, 1)},
+        "skill": {"held_out_auc": 0.785, "brier": 0.123, "base_rate_brier": 0.141, "normal_band_auc": 0.719,
+                  "top20_hit_rate_pct": 41, "base_rate_pct": 17, "reference": "docs/guides/bank-risk-score.md"},
+        "note": ("Chance this bank retreats more than 50 m by next post-monsoon, combining the 2D U-Net, the largest "
+                 "recent retreat, the recent rate and how much the bank usually moves. Calibrated on held-out reaches."),
+    }
+
+
 def forecast_transect(
     region: dict[str, Any],
     coordinates: list[list[float]],
@@ -873,10 +950,20 @@ def forecast_transect(
             # robust spread: 1.4826 x median absolute move, so one mis-tracked year doesn't blow up the band
             sigma_eff = max(15.0, 1.4826 * float(np.median(steps)))
     sigma_eff = max(sigma_eff, 15.0)
+    # per-river floor so the 90% band (1.645 sigma) is never narrower than the backtested minimum half-width
+    z90, z50 = region.get("bank_band_z") or (BAND_Z90, BAND_Z50)
+    band_floor = region.get("bank_band_floor_m")
+    if band_floor:
+        sigma_eff = max(sigma_eff, float(band_floor) / float(z90))
     t_origin = float(t[-1])
     last_observed_m = float(y[-1])
     regime_shift = _detect_regime_shift(t, y, recent_rate)
     recent_activity_risk = _recent_max_retreat_risk(t, y)
+    try:
+        combined_risk = _combined_bank_risk(region, coordinates, t, y, recent_rate,
+                                            recent_activity_risk.get("max_3yr_retreat_m"), transect_len)
+    except Exception as exc:  # optional layer: never break the forecast
+        combined_risk = {"status": "error", "notice": type(exc).__name__}
     # Hydro/soil multiplier is reported as context only: its factors were never fitted or backtested.
     monsoon_cov = _monsoon_covariate(region)
 
@@ -892,8 +979,8 @@ def forecast_transect(
 
         scale = math.sqrt(max(dt_years, 0.25))
         sigma_h = sigma_eff * scale
-        half_50 = BAND_Z50 * sigma_h
-        half_90 = BAND_Z90 * sigma_h
+        half_50 = float(z50) * sigma_h
+        half_90 = float(z90) * sigma_h
         low_90 = max(0.0, pred_clamped - half_90)
         high_90 = min(transect_len, pred_clamped + half_90)
         low_50 = max(0.0, pred_clamped - half_50)
@@ -937,7 +1024,11 @@ def forecast_transect(
 
     try:
         from . import radar_bankline
-        radar_update = radar_bankline.update_for_transect(region, coordinates, last_observed_m, t_origin)
+        if region.get("bank_edge") == "active_belt":  # radar tracks water, not the sand-belt edge
+            radar_update = {"status": "not_applicable",
+                            "notice": "Radar bankline tracks the water edge; this river's forecast uses the active-belt edge."}
+        else:
+            radar_update = radar_bankline.update_for_transect(region, coordinates, last_observed_m, t_origin)
     except Exception as exc:  # never let the optional radar update break the forecast
         radar_update = {"status": "error", "notice": type(exc).__name__}
     if radar_update.get("status") == "available":
@@ -955,6 +1046,7 @@ def forecast_transect(
             ("Half-trend baseline: last observed edge + 0.5 × recent median pairwise rate "
              f"({rate_basis}); selected by the bankline backtests for this river")
             if method == "half_trend" else
+            region.get("bank_forecast_note") or
             ("No-change forecast with a band from this transect's own year-to-year moves: on this reach extrapolating "
              f"the recent rate ({round(recent_rate, 1)} m/yr) was 17% worse than no change in the 1988-2026 backtest")
         ),
@@ -967,6 +1059,7 @@ def forecast_transect(
         "recent_median_rate_m_per_year": round(recent_rate, 2),
         "regime_shift": regime_shift,
         "recent_activity_risk": recent_activity_risk,
+        "combined_risk": combined_risk,
         "residual_std_m": round(sigma_eff, 1),
         "backtest": backtest,
         "legacy_ensemble": {

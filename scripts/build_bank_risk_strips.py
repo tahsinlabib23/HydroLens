@@ -1,0 +1,252 @@
+"""Whole-reach bank-risk strips: automatic transects every 250 m along both outer banks of each river reach.
+
+For every Jamuna / Meghna / Padma reach with a 2D erosion-probability raster:
+  1. River corridor from the latest post-monsoon mask (water closed and hole-filled, largest piece), so chars
+     inside the river are ignored and only the two outer banks are used.
+  2. Every 250 m across the river, one transect per bank, drawn water-to-land: 200 m into the water, 450 m onto land
+     (the backtest's transect).
+  3. Each transect's bank is measured on the last 15 years of masks with the backtest's rule (a year counts only when
+     there is exactly one clear edge), because the risk score and bands were fitted on such series.
+  4. Same outputs as an app forecast: river method (half-trend or no change), calibrated 90 % band, the combined
+     P(retreat > 50 m) (bank_forecast.combined_risk_probability) and OSM buildings / residents between the bank and
+     the far edge of the 1-year 90 % band.
+  5. Consecutive bank points on the same bank are joined into coloured line segments.
+
+Output: .data/reference/bank_risk/bank_risk_strips.geojson (served at /api/v1/reference/bank-risk/geojson).
+Run after build_erosion_probability.py (the yearly refresh does this).
+"""
+from __future__ import annotations
+
+import argparse
+import json
+import math
+import sys
+from datetime import datetime, timezone
+from pathlib import Path
+
+import numpy as np
+import rasterio
+from rasterio.warp import transform as warp_transform
+from scipy import ndimage
+
+ROOT = Path(__file__).resolve().parents[1]
+for p in (ROOT, ROOT / "scripts"):
+    if str(p) not in sys.path:
+        sys.path.insert(0, str(p))
+
+from canalwatchai import bank_forecast as bf, bank_shift, exposure, settings  # noqa: E402
+from backtest_jamuna_banklines import LAND_SEARCH_M, WATER_SEARCH_M  # noqa: E402
+import backtest_jamuna_long as bjl  # noqa: E402
+import bank_band_calibration as bbc  # noqa: E402
+import build_river_erosion_masks as brm  # noqa: E402
+
+OUT = settings.DATA_DIR / "reference" / "bank_risk" / "bank_risk_strips.geojson"
+LOG_DIR = settings.DATA_DIR / "research" / "bank_forecast_log"   # frozen per-season forecasts, scored a year later
+SPACING_M = 250.0
+HISTORY_YEARS = 15
+MAX_JOIN_M = 600.0
+LABELS = {
+    "sariakandi": "Jamuna · Sariakandi", "kazipur": "Jamuna · Kazipur",
+    "jamuna_sirajganj_hotspots": "Jamuna · Sirajganj", "jamuna_chilmari": "Jamuna · Chilmari",
+    "jamuna_gaibandha": "Jamuna · Fulchhari / Gaibandha", "jamuna_bahadurabad": "Jamuna · Bahadurabad",
+    "jamuna_chouhali": "Jamuna · Chouhali", "jamuna_bera": "Jamuna · Bera / Nagarbari",
+    "chandpur_meghna": "Lower Meghna · Chandpur", "haimchar_meghna": "Lower Meghna · Haimchar",
+    "meghna_char_bhairabi": "Lower Meghna · Char Bhairabi", "meghna_bhola_east": "Lower Meghna · Bhola East",
+    "padma_23p62_90p04": "Padma · below Goalundo", "padma_rajbari": "Padma · Rajbari / Goalundo",
+    "padma_munshiganj": "Padma · Louhajang / Munshiganj", "padma_shariatpur": "Padma · Naria / Shariatpur",
+    "padma_rajshahi": "Padma · Rajshahi",
+}
+
+
+def corridor(mask: np.ndarray, px: float) -> np.ndarray:
+    water = mask == 2
+    it = max(1, int(round(200.0 / px)))  # bridge chars and side channels up to ~400 m
+    closed = ndimage.binary_fill_holes(ndimage.binary_closing(water, iterations=it))
+    lab, n = ndimage.label(closed)
+    if n == 0:
+        return closed
+    sizes = ndimage.sum(closed, lab, index=np.arange(1, n + 1))
+    return lab == (1 + int(np.argmax(sizes)))
+
+
+def track(profiles: list[tuple[float, np.ndarray]], distances: np.ndarray) -> tuple[list[float], list[float]]:
+    """Backtest rule: a year counts only when the transect crosses exactly one clear edge. The risk score and the
+    band multipliers were fitted on series measured this way, so the map must use it too (looser edge tracking
+    on automatic transects jumps between side channels and wet fields and inflates every input)."""
+    t_out, y_out = [], []
+    for t, codes in profiles:
+        status, p = bank_shift._edge_position(codes, distances, water_codes=(2,), observed_codes=(1, 2))
+        if status == "measured" and p is not None:
+            t_out.append(t)
+            y_out.append(float(p))
+    return t_out, y_out
+
+
+def site_features(site: str, root: Path, river: str, method: str, as_of: int | None = None) -> tuple[list[dict], list[dict]]:
+    """Returns (map segments, per-transect forecast rows for the log). as_of: use only masks up to that season
+    (a hindcast; the U-Net raster is for the current season, so no risk probability then)."""
+    transpose = bool(brm.SITES.get(site, {}).get("transpose"))
+    scenes = dict(bjl.read_scenes(root, site))
+    years = sorted(y for y in scenes if as_of is None or y <= as_of)[-HISTORY_YEARS:]
+    masks = {}
+    for yr in years:
+        with rasterio.open(scenes[yr].path) as src:
+            a = src.read(1)
+            masks[yr] = a.T.copy() if transpose else a
+            px, tf, crs = src.transform.a, src.transform, src.crs
+    latest = masks[years[-1]]
+    corr = corridor(latest, px)
+    H, W = latest.shape
+    step = max(1, int(round(SPACING_M / px)))
+    n_water = int(math.ceil(WATER_SEARCH_M / px))
+    n = n_water + int(math.ceil(LAND_SEARCH_M / px))
+    distances = np.arange(n, dtype=float) * px
+    z90, _ = settings.BANK_BAND_Z[river]
+    floor = settings.REGIONS.get(site, {}).get("bank_band_floor_m")
+    points = []
+    for row in range(step // 2, H, step):
+        cols = np.flatnonzero(corr[row])
+        if cols.size == 0:
+            continue
+        for bank, edge in (("west", int(cols[0])), ("east", int(cols[-1]))):
+            if edge <= 2 or edge >= W - 3:
+                continue  # bank outside the box
+            d = 1 if bank == "west" else -1          # direction from land into water
+            water_c = edge + d * (n_water - 1)
+            idx = water_c - d * np.arange(n)          # water -> land
+            inside = (idx >= 0) & (idx < W)
+            if inside.sum() < n * 0.6:
+                continue
+            profiles = []
+            for yr in years:
+                codes = np.zeros(n, dtype=np.uint8)
+                codes[inside] = masks[yr][row, idx[inside]]
+                ob = scenes[yr].observed_on
+                profiles.append((ob.year + (ob.timetuple().tm_yday - 0.5) / 365.25, codes))
+            t_list, y_list = track(profiles, distances)
+            if len(t_list) < 4:
+                continue
+            t = np.asarray(t_list); y = np.asarray(y_list)
+            rate, _ = bf._recent_median_rate(t, y)
+            risk = bf._recent_max_retreat_risk(t, y)
+            max3 = risk.get("max_3yr_retreat_m")
+            sigma = bbc.app_sigma(t, y, method, floor)
+            sigma = max(sigma, (floor or 0) / z90)
+            central = y[-1] + (bf.HALF_TREND_FACTOR * rate if method == "half_trend" else 0.0)
+            # geometry (array row/col -> raster row/col -> lon/lat)
+            ends = [(row, int(np.clip(water_c, 0, W - 1))), (row, int(np.clip(idx[-1], 0, W - 1)))]
+            rc = [(c, r) for r, c in ends] if transpose else ends
+            xs, ys = zip(*[rasterio.transform.xy(tf, r, c) for r, c in rc])
+            lon, lat = warp_transform(crs, "EPSG:4326", list(xs), list(ys))
+            coords = [[lon[0], lat[0]], [lon[1], lat[1]]]
+            L = float(distances[-1])
+            unet_p = None if as_of is not None else bf._unet_strip_probability(site, coords, float(y[-1]), L)
+            by_year = {int(math.floor(a)): b for a, b in zip(t.tolist(), y.tolist())}
+            yy = sorted(by_year)
+            mean_move = float(np.mean([abs(by_year[b] - by_year[a]) for a, b in zip(yy, yy[1:])])) if len(yy) > 1 else 0.0
+            p = bf.combined_risk_probability(max3, unet_p, rate, mean_move, river) if unet_p is not None else None
+            bank_pt = bf._position_to_wgs84(coords, float(y[-1]), L)
+            reach_pt = bf._position_to_wgs84(coords, float(min(L, max(y[-1], central + z90 * sigma))), L)
+            points.append({"bank": bank, "row": row, "bank_pt": bank_pt, "reach_pt": reach_pt, "p": p,
+                           "rate": rate, "max3": max3, "unet_p": unet_p, "mean_move": mean_move,
+                           "shift_1y": float(central - y[-1]), "half90": float(z90 * sigma),
+                           "last_year": int(math.floor(t[-1])), "n_years": len(t_list),
+                           "log": {"site": site, "river": river, "method": method, "bank": bank,
+                                   "issue_season": int(years[-1]), "target_season": int(years[-1]) + 1,
+                                   "row": int(row), "water_col": int(water_c), "direction": int(d), "n": int(n),
+                                   "transpose": transpose, "last_edge_season": int(math.floor(t[-1])),
+                                   "last_m": round(float(y[-1]), 1), "central_m": round(float(central), 1),
+                                   "half90_m": round(float(z90 * sigma), 1),
+                                   "p_retreat_gt50": round(p, 4) if p is not None else None,
+                                   "bank_point": [round(v, 6) for v in bank_pt]}})
+    # join consecutive points on the same bank into segments; exposure in the band strip behind each segment
+    feats = []
+    for bank in ("west", "east"):
+        pts = sorted((q for q in points if q["bank"] == bank), key=lambda q: q["row"])
+        for a, b in zip(pts, pts[1:]):
+            if exposure._haversine_m(a["bank_pt"][1], a["bank_pt"][0], b["bank_pt"][1], b["bank_pt"][0]) > MAX_JOIN_M:
+                continue  # bank jumped (side channel, gap in the mask): don't draw a segment across it
+            ps = [q["p"] for q in (a, b) if q["p"] is not None]
+            p = max(ps) if ps else None
+            strip = {"type": "Polygon", "coordinates": [[a["bank_pt"], b["bank_pt"], b["reach_pt"], a["reach_pt"], a["bank_pt"]]]}
+            try:
+                ex = exposure.query_exposure_geometry(strip, buffer_m=0)
+            except Exception:
+                ex = {}
+            feats.append({"type": "Feature",
+                          "geometry": {"type": "LineString", "coordinates": [a["bank_pt"], b["bank_pt"]]},
+                          "properties": {
+                              "site": site, "reach": LABELS.get(site, site), "river": river, "bank": bank,
+                              "p_retreat_gt50m_pct": round(100 * p, 1) if p is not None else None,
+                              "level": bf.risk_level(p) if p is not None else "unknown",
+                              "method": method,
+                              "shift_1y_m": round((a["shift_1y"] + b["shift_1y"]) / 2, 1),
+                              "band90_half_m": round(max(a["half90"], b["half90"]), 1),
+                              "recent_rate_m_per_year": round((a["rate"] + b["rate"]) / 2, 1),
+                              "max_3yr_retreat_m": max((q["max3"] or 0) for q in (a, b)),
+                              "unet_strip_probability": round(max((q["unet_p"] or 0) for q in (a, b)), 3),
+                              "last_year": max(a["last_year"], b["last_year"]),
+                              "buildings_in_band": int(ex.get("buildings") or 0),
+                              "residents_in_band": int(ex.get("estimated_residents") or 0),
+                              "schools_in_band": int(ex.get("schools") or 0),
+                          }})
+    return feats, [q["log"] for q in points]
+
+
+def main() -> None:
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("--site", action="append")
+    ap.add_argument("--as-of", type=int, help="Hindcast: use masks up to this season only; writes a hindcast log, not the map layer.")
+    args = ap.parse_args()
+    feats, meta, log_rows = [], {}, []
+    for site, root, river, method in bbc.REACHES:
+        if river == "teesta" or (args.site and site not in args.site):
+            continue
+        if not (bf.RISK_DIR / f"prob_{site}.tif").is_file() or not (root / f"{site}.json").is_file():
+            print(f"skip {site}: no probability raster or masks", flush=True)
+            continue
+        f, rows = site_features(site, root, river, method, args.as_of)
+        feats += f
+        log_rows += rows
+        lv = [x["properties"]["level"] for x in f]
+        meta[site] = {"segments": len(f), **{k: lv.count(k) for k in ("low", "moderate", "high", "very_high")},
+                      "buildings_in_band": sum(x["properties"]["buildings_in_band"] for x in f)}
+        print(site, meta[site], flush=True)
+    LOG_DIR.mkdir(parents=True, exist_ok=True)
+    season = max((r["issue_season"] for r in log_rows), default=None)
+    log_doc = {"generated_utc": datetime.now(timezone.utc).isoformat(), "issue_season": season,
+               "kind": "hindcast" if args.as_of else "issued", "spacing_m": SPACING_M, "forecasts": log_rows}
+    if args.as_of:
+        (LOG_DIR / f"hindcast_{args.as_of}.json").write_text(json.dumps(log_doc), encoding="utf-8")
+        print(f"hindcast as of {args.as_of}: {len(log_rows)} transect forecasts -> {LOG_DIR}", flush=True)
+        return
+    issued = LOG_DIR / f"issued_{season}.json"
+    if season is not None:
+        # frozen: rows already logged for a season are never changed; reaches new to the log are appended
+        if issued.exists():
+            old = json.loads(issued.read_text(encoding="utf-8"))
+            have = {r["site"] for r in old["forecasts"]}
+            new_rows = [r for r in log_rows if r["site"] not in have and r["issue_season"] == season]
+            if new_rows:
+                old["forecasts"] += new_rows
+                old.setdefault("appended", []).append({"utc": log_doc["generated_utc"],
+                                                       "sites": sorted({r["site"] for r in new_rows})})
+                issued.write_text(json.dumps(old), encoding="utf-8")
+                print(f"appended {len(new_rows)} forecasts for new reaches to {issued.name}", flush=True)
+        else:
+            log_doc["forecasts"] = [r for r in log_rows if r["issue_season"] == season]
+            issued.write_text(json.dumps(log_doc), encoding="utf-8")
+            print(f"logged {len(log_doc['forecasts'])} transect forecasts for season {season} -> {issued}", flush=True)
+    OUT.parent.mkdir(parents=True, exist_ok=True)
+    OUT.write_text(json.dumps({"type": "FeatureCollection", "features": feats, "metadata": {
+        "generated_utc": datetime.now(timezone.utc).isoformat(), "sites": meta, "spacing_m": SPACING_M,
+        "levels": {"low": "< 10 %", "moderate": "10-22 %", "high": "22-40 %", "very_high": ">= 40 %"},
+        "skill": {"held_out_auc": 0.785, "base_rate_pct": 17, "reference": "docs/guides/bank-risk-score.md"},
+        "note": ("Chance each outer-bank segment retreats more than 50 m by next post-monsoon (calibrated on held-out "
+                 "reaches), with the 1-year 90 % band and OSM buildings between today's bank and the band's far edge. "
+                 "Automatic transects every 250 m; chars inside the river are not scored.")}}), encoding="utf-8")
+    print(f"wrote {len(feats)} segments -> {OUT}", flush=True)
+
+
+if __name__ == "__main__":
+    main()

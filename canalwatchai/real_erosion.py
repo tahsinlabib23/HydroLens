@@ -55,6 +55,7 @@ HOTSPOTS_ATTRIBUTION = "CEGIS erosion prediction for BWDB (2018/2019), via Freih
 
 
 EROSION_PROB_PATH = settings.DATA_DIR / "reference" / "erosion_probability" / "erosion_probability.geojson"
+BANK_RISK_PATH = settings.DATA_DIR / "reference" / "bank_risk" / "bank_risk_strips.geojson"
 
 
 def load_erosion_probability() -> dict[str, Any] | None:
@@ -62,6 +63,13 @@ def load_erosion_probability() -> dict[str, Any] | None:
     if not EROSION_PROB_PATH.is_file():
         return None
     return json.loads(EROSION_PROB_PATH.read_text(encoding="utf-8"))
+
+
+def load_bank_risk() -> dict[str, Any] | None:
+    """Whole-reach bank-risk strips (scripts/build_bank_risk_strips.py)."""
+    if not BANK_RISK_PATH.is_file():
+        return None
+    return json.loads(BANK_RISK_PATH.read_text(encoding="utf-8"))
 
 
 def load_hotspots() -> dict[str, Any] | None:

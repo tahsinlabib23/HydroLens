@@ -93,3 +93,20 @@ def test_recent_max_retreat_risk_quiet_or_accreting():
     assert out["level"] == "quiet"
     assert out["recently_active"] is False
     assert out["max_3yr_retreat_m"] == 0.0
+
+
+def test_combined_bank_risk_monotone_and_river_gated(monkeypatch):
+    import numpy as np
+    from canalwatchai import bank_forecast as bf
+
+    t = np.arange(2012.95, 2027.0, 1.0)
+    quiet = np.full(t.size, 500.0)
+    active = 500.0 + np.cumsum(np.r_[0, np.full(t.size - 1, 80.0)])
+    region = {"id": "x", "river": "jamuna"}
+    monkeypatch.setattr(bf, "_unet_strip_probability", lambda *a: 0.6)
+    lo = bf._combined_bank_risk(region, [[0, 0], [0, 1]], t, quiet, 0.0, 0.0, 5000.0)
+    hi = bf._combined_bank_risk(region, [[0, 0], [0, 1]], t, active, 80.0, 80.0, 5000.0)
+    assert lo["status"] == hi["status"] == "available"
+    assert hi["p_retreat_gt50m_pct"] > lo["p_retreat_gt50m_pct"]
+    assert 0 < lo["p_retreat_gt50m_pct"] < 100
+    assert bf._combined_bank_risk({"id": "x", "river": "teesta"}, [[0, 0], [0, 1]], t, quiet, 0.0, 0.0, 5000.0)["status"] == "not_available"

@@ -23,5 +23,12 @@ The half-trend model (last edge + 0.5 × recent median rate) was chosen on the J
 ## Turned on in the app (6 Dec 2026)
 
 - **Chandpur · Lower Meghna** (`chandpur_meghna`) and **Padma · below Goalundo** (`padma_23p62_90p04`) are now app regions with bank-shift forecasts, using the same 1988–2026 masks (the last 15 years) in `.data/reference/river_long_masks/`.
-- **Routing per river** (`bank_forecast_method` in `canalwatchai/settings.py`): Jamuna and Meghna use half-trend. The Padma uses no change, with a 90% band from the transect's own year-to-year moves (robust spread: 1.48 × median move, minimum 15 m). The Teesta stays off.
+- **Routing per river** (`bank_forecast_method` in `canalwatchai/settings.py`): Jamuna and Meghna use half-trend. The Padma uses no change, with a 90% band from the transect's own year-to-year moves (robust spread: 1.48 × median move, minimum 15 m). The Teesta stays off (see the 11 Dec update below).
 - Transects on these braided reaches track the bank edge nearest the previous year's (at most 300 m per year). With no prior bank, they start from the edge nearest the middle of the drawn transect, so draw transects across the bank.
+
+## Teesta turned on (11 Dec 2026)
+
+The Teesta is now an app region (`teesta_dalia`) using the **active-belt edge** instead of the water edge. That edge is water plus bare sand the river occupied in the last 10 years. Testable transects rose from 2 to 65 (246 cases). No change beat half-trend (28.4 vs 30.5 m; half-trend worse, 95 % CI +0.4 to +3.9 m), so the Teesta uses no change with a calibrated band (minimum 45 m half-width, 90 % coverage). Yearly moves (5–10 m) are below the measurement noise (about 31 m). Details: [teesta-active-belt.md](teesta-active-belt.md).
+
+## Padma at Rajshahi added (11 Dec 2026)
+New app region `padma_rajshahi`. No change beat half-trend there too (22.1 vs 23.3 m, 156 transects), so it uses no change with the Padma band. Details: [padma-rajshahi.md](padma-rajshahi.md).

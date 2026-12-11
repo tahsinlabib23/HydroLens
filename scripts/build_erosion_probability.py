@@ -51,6 +51,7 @@ EXTRA_SITES = [
     "padma_rajbari",
     "padma_munshiganj",
     "padma_shariatpur",
+    "padma_rajshahi",  # predicted with the production model; never in its training data
     "meghna_char_bhairabi",
     "meghna_bhola_east",
 ]
@@ -136,6 +137,15 @@ def main() -> None:
         if transpose:  # back to the raster's own orientation
             prob, land = prob.T, land.T
         ctf = tf * Affine.scale(agg)
+        # raw probability + last-year water fraction, read by the app's per-transect bank risk score
+        last_wf = x[-1].T if transpose else x[-1]
+        prof = {"driver": "GTiff", "dtype": "float32", "count": 2, "height": prob.shape[0], "width": prob.shape[1],
+                "crs": crs, "transform": ctf, "nodata": float("nan"), "compress": "DEFLATE"}
+        with rasterio.open(OUT_DIR / f"prob_{name}.tif", "w", **prof) as dst:
+            dst.write(prob.astype("float32"), 1)
+            dst.write(last_wf.astype("float32"), 2)
+            dst.set_band_description(1, "p_water_next_season")
+            dst.set_band_description(2, "water_fraction_last_season")
         site_feats = class_polygons(prob, land, ctf, crs)
         for f in site_feats:
             f["properties"].update({"reach": LABELS.get(name, name), "site": name, "forecast_year": latest + 1,
