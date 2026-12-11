@@ -412,7 +412,7 @@ export function HydrologyPanel({
                     return (
                       <span className={`px-2.5 py-0.5 rounded-full font-bold inline-flex items-center gap-1 ${cls}`}>
                         Bank risk: {cr.p_retreat_gt50m_pct}% chance of &gt;50 m retreat next year
-                        <InfoTip text={`Combines the 2D U-Net, the largest recent retreat, the recent rate and the bank's usual yearly move. Held-out reaches 2015–2026: AUC ${cr.skill?.held_out_auc}, calibrated from 2% to 44% (base rate ${cr.skill?.base_rate_pct}%). The 20% riskiest banks retreated >50 m ${cr.skill?.top20_hit_rate_pct}% of the time.`} />
+                        <InfoTip text={`Combines the 2D U-Net, the largest recent retreat, the recent rate and the bank's usual yearly move. ${cr.skill?.weak ? `Teesta active-belt edges, held out by block: AUC ${cr.skill?.held_out_auc}, only slightly better than the base rate (${cr.skill?.base_rate_pct}%), so treat it as a rough guide.` : `Held-out reaches 2015–2026 (outer banks, braided banks and chars; v3 also weighs how still the bank has been lately): AUC ${cr.skill?.held_out_auc}, calibrated from 2% to 55% (base rate ${cr.skill?.base_rate_pct}%). The 20% riskiest banks retreated >50 m ${cr.skill?.top20_hit_rate_pct}% of the time.`}${cr.braided ? ' This transect has no single clear edge most years (braided), so it uses tracked edges and a wider band.' : ''}${cr.stopped ? ` The bank has stayed within ${cr.inputs?.recent_span_m} m for 4 years (protected or stable), which lowers the score.` : ''}`} />
                       </span>
                     );
                   })()}

@@ -44,3 +44,7 @@ As expected from the base rates, high and very high banks are concentrated on th
 
 ## Update: Padma at Rajshahi added (11 Dec 2026)
 The layer now covers 17 reaches with 1,215 segments. The Rajshahi reach adds 82 segments (63 low, 16 moderate, 3 high) with 1,504 buildings inside the 1-year band. On that never-seen reach the risk score ranked well (AUC 0.84) but under-predicted the level: 8 % predicted against 15 % observed. See [padma-rajshahi.md](padma-rajshahi.md).
+
+## Update: v2
+
+See `bank-risk-v2.md`. The score was refitted with braided banks, chars and Rajshahi (held-out AUC 0.81, calibrated per kind), and the Teesta got its own weak score. Braided and char edges get wider bands. Sariakandi and Kazipur now forecast from the calibrated December series only.

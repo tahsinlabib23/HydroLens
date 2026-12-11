@@ -42,3 +42,7 @@ The combined score is the best on AUC, Brier and top-20 % hit rate. Its Brier is
 - **Different data in the app.** It was fitted on December long-mask edges. In the app, Sariakandi and Kazipur also mix in JRC monthly and Sentinel-2 seasonal edges. Their features are reduced to one edge per year, but the inputs are not identical.
 - **It ranks banks; it does not place them.** It says which banks are likely to move a lot, not where the bank will be (that is the band).
 - **It misses new attack points.** Banks that have been quiet and then start eroding suddenly are hard for every score tested, since all of them lean on recent movement.
+
+## Update: v2
+
+See `bank-risk-v2.md`. The score was refitted with braided banks, chars and Rajshahi (held-out AUC 0.81, calibrated per kind), and the Teesta got its own weak score. Braided and char edges get wider bands. Sariakandi and Kazipur now forecast from the calibrated December series only.

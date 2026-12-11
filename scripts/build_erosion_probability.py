@@ -55,6 +55,9 @@ EXTRA_SITES = [
     "meghna_char_bhairabi",
     "meghna_bhola_east",
 ]
+# Raster only (for the bank-risk score), never in the U-Net's training data and not drawn as polygons: the Teesta's
+# masks are active-belt masks (sand + water), so its "erosion" probability means the belt reaching that land.
+PREDICT_ONLY = ["teesta_dalia"]
 LABELS = {
     "sariakandi": "Jamuna · Sariakandi",
     "kazipur": "Jamuna · Kazipur",
@@ -98,7 +101,9 @@ def main() -> None:
         for s in EXTRA_SITES
         if s in brem.SITES and (brem.LONG_DIR / f"{s}.json").is_file()
     ]
-    sites = js.TRAIN + js.HELD + extra_specs
+    predict_only = [(s, brem.LONG_DIR, bool(brem.SITES.get(s, {}).get("transpose")))
+                    for s in PREDICT_ONLY if (brem.LONG_DIR / f"{s}.json").is_file()]
+    sites = js.TRAIN + js.HELD + extra_specs + predict_only
     data = {name: js.load(name, root, tr) for name, root, tr in sites}
     OUT_DIR.mkdir(parents=True, exist_ok=True)
     if args.reuse and MODEL.is_file():
@@ -113,6 +118,7 @@ def main() -> None:
         train_set = [
             s
             for name, _, _ in sites
+            if name not in PREDICT_ONLY
             for s in jp.samples(data[name][2], range(1992, 2027))
             if s[1].shape[0] > 192 and s[1].shape[1] > 192
         ]
@@ -146,6 +152,9 @@ def main() -> None:
             dst.write(last_wf.astype("float32"), 2)
             dst.set_band_description(1, "p_water_next_season")
             dst.set_band_description(2, "water_fraction_last_season")
+        if name in PREDICT_ONLY:
+            print(name, "raster only", flush=True)
+            continue
         site_feats = class_polygons(prob, land, ctf, crs)
         for f in site_feats:
             f["properties"].update({"reach": LABELS.get(name, name), "site": name, "forecast_year": latest + 1,

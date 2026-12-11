@@ -141,6 +141,7 @@ def _sample_multiyr_sentinel2_masks(
     reference_m: float | None = None,
     midpoint_reference: bool = False,
     min_year: int = 0,
+    files: list[Path] | None = None,
 ) -> list[dict[str, Any]]:
     """Sample precomputed water-mask GeoTIFFs (default: 2018–2026 Sentinel-2 seasonal masks) along the transect.
 
@@ -151,7 +152,10 @@ def _sample_multiyr_sentinel2_masks(
     mask_dir = mask_dir or settings.DATA_DIR / "reference" / "sentinel2_multiyr" / region_id
     if not mask_dir.is_dir():
         return []
-    files = sorted(f for f in mask_dir.glob("*_water.tif") if f.name[:4].isdigit() and int(f.name[:4]) >= min_year)
+    if files is None:
+        files = sorted(f for f in mask_dir.glob("*_water.tif") if f.name[:4].isdigit() and int(f.name[:4]) >= min_year)
+    else:
+        files = [f for f in files if f.is_file() and int(f.name[:4]) >= min_year]
     if not files:
         return []
 
@@ -718,6 +722,33 @@ def _walk_forward_backtest(
     }
 
 
+def _long_mask_dir(region: dict[str, Any]) -> Path | None:
+    """1988-2026 post-monsoon masks the backtests and calibrations used (Jamuna pilots: jamuna_long_masks)."""
+    root = region.get("bank_mask_root") or "jamuna_long_masks"
+    d = settings.DATA_DIR / "reference" / str(root) / str(region.get("id"))
+    return d if d.is_dir() else None
+
+
+def _calibrated_scene_files(long_dir: Path) -> list[Path] | None:
+    """One post-monsoon scene per season year, closest to 15 December (within 45 days), from the manifest:
+    the selection rule of backtest_jamuna_long.read_scenes (its flicker QA rejected no scene after 2008)."""
+    manifest = long_dir.parent / f"{long_dir.name}.json"
+    if not manifest.is_file():
+        return None
+    import json
+    from datetime import date
+    best: dict[int, tuple[int, Path]] = {}
+    for rec in json.loads(manifest.read_text(encoding="utf-8")).get("observations", []):
+        if rec.get("season") != "post_monsoon":
+            continue
+        d, year = date.fromisoformat(rec["date"]), int(rec["year"])
+        gap = abs((d - date(year, 12, 15)).days)
+        path = long_dir / f"{rec['date']}_water.tif"
+        if gap <= 45 and path.is_file() and (year not in best or gap < best[year][0]):
+            best[year] = (gap, path)
+    return [best[y][1] for y in sorted(best)]
+
+
 def _position_to_wgs84(
     coordinates: list[list[float]],
     distance_m: float,
@@ -745,22 +776,55 @@ def _position_to_wgs84(
 # (15 Jamuna / Meghna / Padma reaches, targets 2015-2026) in scripts/bank_risk_score.py; leave-one-reach-out
 # AUC 0.785 and Brier 0.123, against 0.719 / 0.135 for the normal-band probability and 0.141 for the river
 # base rate; reliable from 2 % to 44 % (docs/guides/bank-risk-score.md).
-RISK_MODEL = {
-    "coef": (0.08781, 0.65172, -0.1167, 0.80532, 0.05461, -0.98633),  # log1p(max3), logit(unet_p), signed log1p(rate),
-    "intercept": -4.94745,                                           # log1p(mean yearly move), is_meghna, is_padma
-    "strip_m": 100.0,
+# v2 (scripts/bank_risk_extend.py): refitted on outer banks, braided banks and chars of 17 reaches incl. Rajshahi.
+# Held-out by reach: AUC 0.814, Brier 0.131 vs base rate 0.157; calibrated per kind (bank / braided / char).
+RISK_MODEL_V2 = {
+    "coef": (0.00239, 0.67922, -0.08612, 0.76959, -0.50319, -0.50753, 0.10763, 0.43986),
+    # log1p(max3), logit(unet_p), signed log1p(rate), log1p(mean yearly move), is_meghna, is_padma, is_braided, is_char
+    "intercept": -4.24803,
 }
-RISK_RIVERS = ("jamuna", "meghna", "padma")
+# v3 (scripts/bank_protection_check.py): v2 + log1p(range of the last 4 yearly edges). Banks that have stopped (BWDB
+# protection or natural) no longer inherit risk from how much they moved 10 years ago: on banks still within 30 m,
+# v2 predicted 6.2 % vs 2.1 % observed and flagged 60 cases high (10 % retreated); v3 predicts 3.6 % and flags 5.
+# Held-out by reach overall: Brier 0.1299 vs 0.1314, AUC 0.822 vs 0.814 (docs/guides/bank-protection.md).
+RISK_MODEL = {
+    "coef": (-0.01829, 0.60049, -0.08732, 0.28402, -0.44265, -0.48798, 0.02893, 0.41579, 0.55415),
+    "intercept": -4.80572,
+    "strip_m": 100.0,
+    # Teesta (active-belt edges): own logistic, leave-one-block-out AUC 0.70, Brier 0.117 vs base rate 0.121 (weak);
+    # adding the recent span made it worse there, so the Teesta keeps its v2 features
+    "teesta": {"coef": (-0.01571, 0.31152, -0.27928, 0.49358, 0.0317, 1.36302), "intercept": -4.18784},
+}
+STOPPED_SPAN_M = 30.0   # last 4 yearly edges within this range: shown as "bank has stopped" on the map
+RISK_RIVERS = ("jamuna", "meghna", "padma", "teesta")
 RISK_DIR = settings.DATA_DIR / "reference" / "erosion_probability"
 
 
-def combined_risk_probability(max3_m: float | None, unet_p: float, rate: float, mean_move: float, river: str) -> float:
-    """P(retreat > 50 m by next post-monsoon) from the fitted logistic (shared by forecasts and the bank-risk map)."""
+def recent_span(y: list[float] | np.ndarray) -> float | None:
+    """Range of the last 4 yearly edge positions (needs >= 4 edges)."""
+    y = list(y)
+    return float(max(y[-4:]) - min(y[-4:])) if len(y) >= 4 else None
+
+
+def combined_risk_probability(max3_m: float | None, unet_p: float, rate: float, mean_move: float, river: str,
+                              braided: bool = False, char: bool = False, recent_span_m: float | None = None) -> float:
+    """P(retreat > 50 m by next post-monsoon) from the fitted logistic (shared by forecasts and the bank-risk map).
+    braided: the latest mask has several water/land edges on this transect; char: the edge of a char (island);
+    recent_span_m: range of the last 4 yearly edges (v3; without it the v2 coefficients are used)."""
     up = min(max(unet_p, 1e-3), 1 - 1e-3)
-    x = (math.log1p(max(0.0, max3_m or 0.0)), math.log(up / (1 - up)),
-         math.copysign(math.log1p(abs(rate)), rate), math.log1p(max(0.0, mean_move)),
-         float(river == "meghna"), float(river == "padma"))
-    z = RISK_MODEL["intercept"] + sum(c * v for c, v in zip(RISK_MODEL["coef"], x))
+    base = (math.log1p(max(0.0, max3_m or 0.0)), math.log(up / (1 - up)),
+            math.copysign(math.log1p(abs(rate)), rate), math.log1p(max(0.0, mean_move)))
+    if river == "teesta":
+        m = RISK_MODEL["teesta"]
+        x = base + (float(braided), float(char))
+    else:
+        x = base + (float(river == "meghna"), float(river == "padma"), float(braided), float(char))
+        if recent_span_m is None:
+            m = RISK_MODEL_V2
+        else:
+            m = RISK_MODEL
+            x = x + (math.log1p(max(0.0, recent_span_m)),)
+    z = m["intercept"] + sum(c * v for c, v in zip(m["coef"], x))
     return 1.0 / (1.0 + math.exp(-z))
 
 
@@ -789,10 +853,12 @@ def _unet_strip_probability(region_id: str, coordinates: list[list[float]], last
 
 
 def _combined_bank_risk(region: dict[str, Any], coordinates: list[list[float]], t: np.ndarray, y: np.ndarray,
-                        recent_rate: float, max3_m: float | None, transect_len: float) -> dict[str, Any]:
+                        recent_rate: float, max3_m: float | None, transect_len: float,
+                        braided: bool = False) -> dict[str, Any]:
     river = region.get("river")
     if river not in RISK_RIVERS:
-        return {"status": "not_available", "notice": "The combined risk score is fitted for the Jamuna, Meghna and Padma only."}
+        return {"status": "not_available",
+                "notice": "The combined risk score is fitted for the Jamuna, Meghna, Padma and Teesta only."}
     unet_p = _unet_strip_probability(str(region["id"]), coordinates, float(y[-1]), transect_len)
     if unet_p is None:
         return {"status": "not_available", "notice": "No 2D erosion-probability raster covers this transect."}
@@ -802,16 +868,23 @@ def _combined_bank_risk(region: dict[str, Any], coordinates: list[list[float]], 
     yrs = sorted(by_year)[-15:]
     moves = [abs(by_year[b] - by_year[a]) for a, b in zip(yrs, yrs[1:])]
     mean_move = float(np.mean(moves)) if moves else 0.0
-    p = combined_risk_probability(max3_m, unet_p, recent_rate, mean_move, str(river))
+    span = recent_span([by_year[k] for k in yrs])
+    p = combined_risk_probability(max3_m, unet_p, recent_rate, mean_move, str(river), braided=braided,
+                                  recent_span_m=span)
     level = risk_level(p)
     return {
         "status": "available",
         "p_retreat_gt50m_pct": round(100 * p, 1),
         "level": level,
         "inputs": {"max_3yr_retreat_m": max3_m, "unet_strip_probability": round(unet_p, 3),
-                   "recent_rate_m_per_year": round(recent_rate, 1), "mean_yearly_move_m": round(mean_move, 1)},
-        "skill": {"held_out_auc": 0.785, "brier": 0.123, "base_rate_brier": 0.141, "normal_band_auc": 0.719,
-                  "top20_hit_rate_pct": 41, "base_rate_pct": 17, "reference": "docs/guides/bank-risk-score.md"},
+                   "recent_rate_m_per_year": round(recent_rate, 1), "mean_yearly_move_m": round(mean_move, 1),
+                   "recent_span_m": round(span, 1) if span is not None else None},
+        "skill": ({"held_out_auc": 0.70, "brier": 0.117, "base_rate_brier": 0.121, "base_rate_pct": 14,
+                   "weak": True, "reference": "docs/guides/bank-risk-v2.md"} if river == "teesta" else
+                  {"held_out_auc": 0.822, "brier": 0.130, "base_rate_brier": 0.157, "top20_hit_rate_pct": 55,
+                   "base_rate_pct": 21, "reference": "docs/guides/bank-protection.md"}),
+        "braided": braided,
+        "stopped": bool(span is not None and span <= STOPPED_SPAN_M and river != "teesta"),
         "note": ("Chance this bank retreats more than 50 m by next post-monsoon, combining the 2D U-Net, the largest "
                  "recent retreat, the recent rate and how much the bank usually moves. Calibrated on held-out reaches."),
     }
@@ -839,10 +912,21 @@ def forecast_transect(
     reference_m = float(ref_series[-1]["shoreline_position_m"]) if ref_series else None
     s2_multiyr_pts = _sample_multiyr_sentinel2_masks(region["id"], region, coordinates, reference_m=reference_m)
 
-    # Reaches beyond the Jamuna pilots have no JRC transect history or Sentinel-2 seasonal masks in the app, but do
-    # have the 1988-2026 post-monsoon masks their backtests used: use those.
+    # Calibrated series first: the bands, the method choice and the risk score were all fitted on one post-monsoon
+    # edge per year from the long masks, counted only when the transect crosses exactly one clear edge. When this
+    # transect gives >= 4 such edges in the last 15 years, forecast from that series alone (Sariakandi and Kazipur
+    # used to mix in JRC monthly and Sentinel-2 seasonal edges, which the calibration never covered).
+    long_dir = _long_mask_dir(region)
+    calib_pts: list[dict[str, Any]] = []
+    if long_dir is not None:
+        calib_pts = _sample_multiyr_sentinel2_masks(region["id"], region, coordinates, mask_dir=long_dir,
+                                                    source="post_monsoon_long_mask_strict",
+                                                    min_year=datetime.now().year - 15,
+                                                    files=_calibrated_scene_files(long_dir))
+    # Fallback for transects with too few clear edges: the long masks with edge tracking.
     long_root = region.get("bank_mask_root")
-    if long_root and len(s2_multiyr_pts) < 4 and not monthly_pts and len(annual_pts) < 4:
+    if (len(calib_pts) < 4 and long_root and len(s2_multiyr_pts) < 4 and not monthly_pts
+            and len(annual_pts) < 4):
         long_dir = settings.DATA_DIR / "reference" / str(long_root) / region["id"]
         s2_multiyr_pts = _sample_multiyr_sentinel2_masks(region["id"], region, coordinates, mask_dir=long_dir,
                                                          source="landsat_sentinel2_post_monsoon", reference_m=reference_m,
@@ -854,8 +938,17 @@ def forecast_transect(
     all_s2_pts = sorted(combined_recent.values(), key=lambda x: x["year_float"])
     s2_recent_anchors = [p for p in all_s2_pts if p["year"] >= 2025]
 
-    use_monthly = len(monthly_pts) >= 10
-    if use_monthly:
+    use_calib = len(calib_pts) >= 4
+    use_monthly = not use_calib and len(monthly_pts) >= 10
+    if use_calib:
+        t_list = [float(p["year_float"]) for p in calib_pts]
+        y_list = [float(p["shoreline_position_m"]) for p in calib_pts]
+        basis = (f"Post-monsoon masks, one clear edge per year ({calib_pts[0]['year']}–{calib_pts[-1]['year']}), "
+                 "the series the bands and risk score were calibrated on")
+        last_period = str(calib_pts[-1].get("period") or "")
+        seasonal = False
+        half_life = 4.0
+    elif use_monthly:
         t_list = [int(p["year"]) + (int(p["month"]) - 0.5) / 12.0 for p in monthly_pts]
         y_list = [float(p["shoreline_position_m"]) for p in monthly_pts]
         basis = "JRC v1.5 monthly (2022–2024)"
@@ -894,7 +987,7 @@ def forecast_transect(
         }
 
     # Anchor JRC series into 2025-2026 Sentinel-2 / SAR observations when available
-    if (use_monthly or len(annual_pts) >= 4) and s2_recent_anchors:
+    if not use_calib and (use_monthly or len(annual_pts) >= 4) and s2_recent_anchors:
         added_anchors = 0
         for lp in s2_recent_anchors:
             if lp["year_float"] > t_list[-1] + 0.02:
@@ -904,7 +997,7 @@ def forecast_transect(
                 added_anchors += 1
         if added_anchors:
             basis = f"{basis} + {added_anchors} Sentinel 2025–2026 anchor(s)"
-    anchor_count = len(s2_recent_anchors) if (use_monthly or len(annual_pts) >= 4) else len(all_s2_pts)
+    anchor_count = 0 if use_calib else (len(s2_recent_anchors) if (use_monthly or len(annual_pts) >= 4) else len(all_s2_pts))
 
     t = np.asarray(t_list, dtype=np.float64)
     y = np.asarray(y_list, dtype=np.float64)
@@ -922,7 +1015,10 @@ def forecast_transect(
     # The backtest validated the rate on one-per-season edges; prefer dry-season composites, then Sentinel-2.
     recent_rate, rate_basis = 0.0, "too few recent edges; no-change"
     comp_pts: list[dict[str, Any]] = []
-    if USE_COMPOSITE_BANKLINES:
+    if use_calib:  # rate from the calibrated series itself, as in the band / risk backtests
+        recent_rate, rate_basis = _recent_median_rate(t, y)
+        rate_basis = f"post-monsoon masks: {rate_basis}"
+    elif USE_COMPOSITE_BANKLINES:
         comp_dir = settings.DATA_DIR / "reference" / "jamuna_long_masks" / f"{region['id']}_seasonal"
         if comp_dir.is_dir():
             comp_pts = _sample_multiyr_sentinel2_masks(region["id"], region, coordinates, mask_dir=comp_dir,
@@ -932,7 +1028,7 @@ def forecast_transect(
         y_c = np.asarray([float(p["shoreline_position_m"]) for p in comp_pts], dtype=np.float64)
         recent_rate, rate_basis = _recent_median_rate(t_c, y_c)
         rate_basis = f"dry-season composites: {rate_basis}"
-    if rate_basis.endswith("no-change") and len(all_s2_pts) >= RATE_MIN_POINTS:
+    if not use_calib and rate_basis.endswith("no-change") and len(all_s2_pts) >= RATE_MIN_POINTS:
         t_s2 = np.asarray([float(p["year_float"]) for p in all_s2_pts], dtype=np.float64)
         y_s2 = np.asarray([float(p["shoreline_position_m"]) for p in all_s2_pts], dtype=np.float64)
         recent_rate, rate_basis = _recent_median_rate(t_s2, y_s2)
@@ -951,7 +1047,10 @@ def forecast_transect(
             sigma_eff = max(15.0, 1.4826 * float(np.median(steps)))
     sigma_eff = max(sigma_eff, 15.0)
     # per-river floor so the 90% band (1.645 sigma) is never narrower than the backtested minimum half-width
-    z90, z50 = region.get("bank_band_z") or (BAND_Z90, BAND_Z50)
+    # long masks exist but this transect rarely has one clear edge (braided bank): tracked series, wider bands
+    braided_series = long_dir is not None and not use_calib
+    z90, z50 = (settings.BANK_BAND_Z_KIND["braided"] if braided_series
+                else region.get("bank_band_z") or (BAND_Z90, BAND_Z50))
     band_floor = region.get("bank_band_floor_m")
     if band_floor:
         sigma_eff = max(sigma_eff, float(band_floor) / float(z90))
@@ -961,7 +1060,8 @@ def forecast_transect(
     recent_activity_risk = _recent_max_retreat_risk(t, y)
     try:
         combined_risk = _combined_bank_risk(region, coordinates, t, y, recent_rate,
-                                            recent_activity_risk.get("max_3yr_retreat_m"), transect_len)
+                                            recent_activity_risk.get("max_3yr_retreat_m"), transect_len,
+                                            braided=braided_series)
     except Exception as exc:  # optional layer: never break the forecast
         combined_risk = {"status": "error", "notice": type(exc).__name__}
     # Hydro/soil multiplier is reported as context only: its factors were never fitted or backtested.

@@ -305,17 +305,21 @@ export const BangladeshMap = forwardRef<BangladeshMapHandle, BangladeshMapProps>
           weight: f.properties?.level === 'very_high' ? 6 : f.properties?.level === 'high' ? 5 : 4,
           opacity: 0.95,
           lineCap: 'round',
+          dashArray: f.properties?.kind === 'char' ? '6 6' : undefined,
         }),
         tooltip: (f: any) =>
-          `${f.properties?.reach || 'River bank'} · ${f.properties?.p_retreat_gt50m_pct ?? '?'}% chance of >50 m retreat next year`,
+          `${f.properties?.reach || 'River bank'}${f.properties?.kind === 'char' ? ' · char edge' : ''} · ${f.properties?.p_retreat_gt50m_pct ?? '?'}% chance of >50 m retreat next year`,
         popup: (f: any) => {
           const p = f.properties || {};
           return (
-            `<strong>${escapeHTML(p.reach || 'River bank')} · ${escapeHTML(p.bank || '')} bank</strong><br>` +
+            `<strong>${escapeHTML(p.reach || 'River bank')} · ${escapeHTML(p.kind === 'char' ? 'char edge' : `${p.bank || ''} bank`)}</strong>` +
+            `${p.braided ? ' <small>(braided: several channels, wider band)</small>' : ''}<br>` +
+            (p.stopped ? `<span style="color:#047857">Bank has stayed within ${Math.round(p.recent_span_m)} m for 4 years (protected or stable), so its old movement counts for less.</span><br>` : '') +
+            (p.osm_protection_m != null ? `<small>Mapped protection work (OSM groyne / revetment / hard point) ${p.osm_protection_m} m away.</small><br>` : '') +
             `Bank risk: <strong>${escapeHTML(riskLabel[p.level] || p.level)} · ${p.p_retreat_gt50m_pct ?? '?'}%</strong> chance of retreating more than 50 m by next post-monsoon<br>` +
             `1-year shift: ${p.shift_1y_m} m (${escapeHTML(p.method === 'no_change' ? 'no-change forecast' : 'half-trend')}), 90% band ±${Math.round(p.band90_half_m)} m<br>` +
             `Inside the band: <strong>${p.buildings_in_band}</strong> buildings, ~${p.residents_in_band} residents, ${p.schools_in_band} schools<br>` +
-            `<small>Largest retreat in last 3 years: ${p.max_3yr_retreat_m} m · U-Net: ${Math.round((p.unet_strip_probability ?? 0) * 100)}% · last image ${p.last_year} · held-out AUC 0.79 · screening only</small>`
+            `<small>Largest retreat in last 3 years: ${p.max_3yr_retreat_m} m · U-Net: ${Math.round((p.unet_strip_probability ?? 0) * 100)}% · last image ${p.last_year} · held-out AUC ${p.river === 'teesta' ? '0.70 (weak)' : '0.82'} · screening only</small>`
           );
         },
       });

@@ -81,6 +81,9 @@ BANK_BAND_Z = {
     "padma": (2.14, 0.67),
     "teesta": (2.25, 0.20),  # one reach: fitted in-sample
 }
+# Braided banks (several edges in the latest mask) and char edges move more erratically: pooled multipliers from
+# scripts/bank_risk_extend.py, 90.1 % / 50.4 % (braided) and 90.0 % / 51.3 % (char) coverage leaving each reach out.
+BANK_BAND_Z_KIND = {"braided": (3.66, 0.61), "char": (3.60, 0.69)}
 
 REGIONS = {
     "sariakandi": {

@@ -38,3 +38,7 @@ It ranks the risky banks clearly better on a reach it never saw. It **under-pred
 - **Forecast log:** 92 transect forecasts appended to the frozen 2026 forecast log.
 - **Yearly refresh:** it now includes the reach (masks, map, strips, scoring).
 - **South-side segments:** these trace the north edge of the large mid-river char, because the narrow southern channel is too thin to join the river corridor.
+
+## Update: v2
+
+See `bank-risk-v2.md`. The score was refitted with braided banks, chars and Rajshahi (held-out AUC 0.81, calibrated per kind), and the Teesta got its own weak score. Braided and char edges get wider bands. Sariakandi and Kazipur now forecast from the calibrated December series only.

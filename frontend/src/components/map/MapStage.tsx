@@ -89,7 +89,7 @@ const ALL_LAYER_LABELS: Array<{ key: LayerKey; label: string }> = [
   { key: 'real-erosion', label: 'River Bank Erosion Rate 2000–2019 (REAL)' },
   { key: 'cegis-hotspots', label: 'CEGIS Predicted Erosion Hotspots (Jamuna)' },
   { key: 'erosion-probability', label: 'Erosion Probability Next Year (AI, river reaches)' },
-  { key: 'bank-risk', label: 'Bank Risk Strips (>50 m retreat chance, all outer banks)' },
+  { key: 'bank-risk', label: 'Bank Risk Strips (>50 m retreat chance, banks and chars)' },
   { key: 'canal-fill-risk', label: '12-mo Canal Fill Risk (AI hotspots)' },
   { key: 'admin-boundaries', label: 'Upazila & Union Borders' },
   { key: 'microzones', label: 'Local Watch Zones' },
@@ -448,9 +448,11 @@ export function MapStage({
                 ))}
                 <div>
                   {bankRisk ? `${bankRisk.features.length} bank segments (250 m) across ${Object.keys((bankRisk as any).metadata?.sites || {}).length} reaches. ` : 'Layer not available. '}
-                  Combines the 2D U-Net, recent retreats and how much each bank usually moves. On held-out reaches: AUC 0.79,
-                  calibrated from 2% to 44% (base rate 17%). Click a segment for its 1-year band and the buildings inside it.
-                  Outer banks only; banks with no single clear edge in most years are left out.
+                  Combines the 2D U-Net, recent retreats and how much each bank usually moves. On held-out reaches: AUC 0.82,
+                  calibrated from 2% to 55% (base rate 21%). Banks that have stopped moving (protected or stable) are
+                  no longer flagged for erosion they had years ago. Solid lines are outer banks (braided ones included), dashed lines
+                  are char edges; the Teesta's score is weaker (AUC 0.70). Click a segment for its 1-year band and the
+                  buildings inside it.
                 </div>
               </div>
             )}

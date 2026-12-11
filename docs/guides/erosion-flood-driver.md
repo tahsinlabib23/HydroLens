@@ -28,3 +28,7 @@ Gain from the flood term over half-trend: -0.83 m (95% CI -1.47 to -0.14). Fitte
 - **A flood-dependent forecast is worse, not better.** On 322 held-out cases it raises the error by 0.8 m over half-trend (95% CI −1.5 to −0.1 m), and the fitted flood slope flips sign between held-out years. **Not deployed.** Half-trend stays the forecast.
 - **Why, probably:** on a braided river like the Jamuna, where the bank moves depends mostly on which channel carries the flow next to it (channel switching, bar migration), not on how big the flood is. A bigger flood moves more sediment, but the movement isn't consistently aimed at the bank we measure.
 - **Limits:** few years (transects need both years measured, and each decade window reseeds them), and GloFAS is model discharge, not gauge stage. With FFWC daily stage, the same test could be rerun with days above danger level.
+
+## Update (12 Dec 2026)
+
+The *risk score* was also tested with flood size on all reaches (`bank-risk-flood-size.md`). It doesn't help there either, even when the actual flood is known in advance.

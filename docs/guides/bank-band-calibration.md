@@ -37,3 +37,7 @@ Coverage is checked leave-one-reach-out: fitted on the other reaches of the same
 
 ## The "chance of retreat > 50 m" had almost no skill
 Over all cases, the app's normal-band probability averaged 18 % while 26 % of cases retreated more than 50 m. Its Brier score (0.176) is barely better than quoting each river's base rate (0.191), and on the Jamuna it is 0.234 against 0.236. See [bank-risk-score.md](bank-risk-score.md) for the replacement test.
+
+## Update: v2
+
+See `bank-risk-v2.md`. The score was refitted with braided banks, chars and Rajshahi (held-out AUC 0.81, calibrated per kind), and the Teesta got its own weak score. Braided and char edges get wider bands. Sariakandi and Kazipur now forecast from the calibrated December series only.

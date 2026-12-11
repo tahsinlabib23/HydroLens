@@ -38,6 +38,7 @@ from canalwatchai import bank_forecast as bf, bank_shift, exposure, settings  # 
 from backtest_jamuna_banklines import LAND_SEARCH_M, WATER_SEARCH_M  # noqa: E402
 import backtest_jamuna_long as bjl  # noqa: E402
 import bank_band_calibration as bbc  # noqa: E402
+import bank_risk_extend as bre  # noqa: E402
 import build_river_erosion_masks as brm  # noqa: E402
 
 OUT = settings.DATA_DIR / "reference" / "bank_risk" / "bank_risk_strips.geojson"
@@ -54,32 +55,51 @@ LABELS = {
     "meghna_char_bhairabi": "Lower Meghna · Char Bhairabi", "meghna_bhola_east": "Lower Meghna · Bhola East",
     "padma_23p62_90p04": "Padma · below Goalundo", "padma_rajbari": "Padma · Rajbari / Goalundo",
     "padma_munshiganj": "Padma · Louhajang / Munshiganj", "padma_shariatpur": "Padma · Naria / Shariatpur",
-    "padma_rajshahi": "Padma · Rajshahi",
+    "padma_rajshahi": "Padma · Rajshahi", "teesta_dalia": "Teesta · Dalia",
 }
 
 
-def corridor(mask: np.ndarray, px: float) -> np.ndarray:
-    water = mask == 2
-    it = max(1, int(round(200.0 / px)))  # bridge chars and side channels up to ~400 m
-    closed = ndimage.binary_fill_holes(ndimage.binary_closing(water, iterations=it))
-    lab, n = ndimage.label(closed)
-    if n == 0:
-        return closed
-    sizes = ndimage.sum(closed, lab, index=np.arange(1, n + 1))
-    return lab == (1 + int(np.argmax(sizes)))
+PROTECTION = settings.DATA_DIR / "reference" / "bank_protection" / "osm_bank_protection.geojson"
+_PROT: tuple | None = None
 
 
-def track(profiles: list[tuple[float, np.ndarray]], distances: np.ndarray) -> tuple[list[float], list[float]]:
-    """Backtest rule: a year counts only when the transect crosses exactly one clear edge. The risk score and the
-    band multipliers were fitted on series measured this way, so the map must use it too (looser edge tracking
-    on automatic transects jumps between side channels and wet fields and inflates every input)."""
+def protection_distance(lonlat: list[float], max_m: float = 1000.0) -> float | None:
+    """Metres from a bank point to the nearest OSM bank-protection structure (groyne, breakwater, revetment,
+    hard point; scripts/build_bank_protection.py), or None when none is within max_m or the layer is missing."""
+    global _PROT
+    if _PROT is None:
+        from pyproj import Transformer
+        from shapely.geometry import shape
+        from shapely.ops import transform as shp_transform
+        from shapely.strtree import STRtree
+        to_m = Transformer.from_crs("EPSG:4326", "EPSG:32646", always_xy=True).transform
+        geoms = []
+        if PROTECTION.is_file():
+            fc = json.loads(PROTECTION.read_text(encoding="utf-8"))
+            geoms = [shp_transform(to_m, shape(f["geometry"])) for f in fc["features"]
+                     if f["properties"]["category"] == "bank_protection"]
+        _PROT = (to_m, geoms, STRtree(geoms) if geoms else None)
+    to_m, geoms, tree = _PROT
+    if tree is None:
+        return None
+    from shapely.geometry import Point
+    pt = Point(*to_m(*lonlat))
+    d = float(geoms[int(tree.nearest(pt))].distance(pt))
+    return d if d <= max_m else None
+
+
+def track(profiles: list[tuple[float, np.ndarray]], distances: np.ndarray) -> tuple[list[float], list[float], bool]:
+    """Outer-edge rule of the v2 risk backtest (bank_risk_extend.outer_edge): ponds <= 50 m ignored, landmost
+    water-to-land edge with >= 150 m of land behind it. Also returns whether the latest year is braided (the strict
+    one-edge rule fails there), which is a model input."""
     t_out, y_out = [], []
     for t, codes in profiles:
-        status, p = bank_shift._edge_position(codes, distances, water_codes=(2,), observed_codes=(1, 2))
+        status, p = bre.outer_edge(codes, distances)
         if status == "measured" and p is not None:
             t_out.append(t)
             y_out.append(float(p))
-    return t_out, y_out
+    s_st, _ = bank_shift._edge_position(profiles[-1][1], distances, water_codes=(2,), observed_codes=(1, 2))
+    return t_out, y_out, s_st != "measured"
 
 
 def site_features(site: str, root: Path, river: str, method: str, as_of: int | None = None) -> tuple[list[dict], list[dict]]:
@@ -95,77 +115,82 @@ def site_features(site: str, root: Path, river: str, method: str, as_of: int | N
             masks[yr] = a.T.copy() if transpose else a
             px, tf, crs = src.transform.a, src.transform, src.crs
     latest = masks[years[-1]]
-    corr = corridor(latest, px)
-    H, W = latest.shape
-    step = max(1, int(round(SPACING_M / px)))
-    n_water = int(math.ceil(WATER_SEARCH_M / px))
-    n = n_water + int(math.ceil(LAND_SEARCH_M / px))
-    distances = np.arange(n, dtype=float) * px
+    W = latest.shape[1]
     z90, _ = settings.BANK_BAND_Z[river]
     floor = settings.REGIONS.get(site, {}).get("bank_band_floor_m")
     points = []
-    for row in range(step // 2, H, step):
-        cols = np.flatnonzero(corr[row])
-        if cols.size == 0:
+    for ln in bre.seed_lines(latest, px):
+        n, d, row, water_c = ln["n"], ln["d"], ln["row"], ln["water_col"]
+        distances = np.arange(n, dtype=float) * px
+        idx = water_c - d * np.arange(n)          # water -> land
+        if ((idx >= 0) & (idx < W)).sum() < n * 0.6:
             continue
-        for bank, edge in (("west", int(cols[0])), ("east", int(cols[-1]))):
-            if edge <= 2 or edge >= W - 3:
-                continue  # bank outside the box
-            d = 1 if bank == "west" else -1          # direction from land into water
-            water_c = edge + d * (n_water - 1)
-            idx = water_c - d * np.arange(n)          # water -> land
-            inside = (idx >= 0) & (idx < W)
-            if inside.sum() < n * 0.6:
-                continue
-            profiles = []
-            for yr in years:
-                codes = np.zeros(n, dtype=np.uint8)
-                codes[inside] = masks[yr][row, idx[inside]]
-                ob = scenes[yr].observed_on
-                profiles.append((ob.year + (ob.timetuple().tm_yday - 0.5) / 365.25, codes))
-            t_list, y_list = track(profiles, distances)
-            if len(t_list) < 4:
-                continue
-            t = np.asarray(t_list); y = np.asarray(y_list)
-            rate, _ = bf._recent_median_rate(t, y)
-            risk = bf._recent_max_retreat_risk(t, y)
-            max3 = risk.get("max_3yr_retreat_m")
-            sigma = bbc.app_sigma(t, y, method, floor)
-            sigma = max(sigma, (floor or 0) / z90)
-            central = y[-1] + (bf.HALF_TREND_FACTOR * rate if method == "half_trend" else 0.0)
-            # geometry (array row/col -> raster row/col -> lon/lat)
-            ends = [(row, int(np.clip(water_c, 0, W - 1))), (row, int(np.clip(idx[-1], 0, W - 1)))]
-            rc = [(c, r) for r, c in ends] if transpose else ends
-            xs, ys = zip(*[rasterio.transform.xy(tf, r, c) for r, c in rc])
-            lon, lat = warp_transform(crs, "EPSG:4326", list(xs), list(ys))
-            coords = [[lon[0], lat[0]], [lon[1], lat[1]]]
-            L = float(distances[-1])
-            unet_p = None if as_of is not None else bf._unet_strip_probability(site, coords, float(y[-1]), L)
-            by_year = {int(math.floor(a)): b for a, b in zip(t.tolist(), y.tolist())}
-            yy = sorted(by_year)
-            mean_move = float(np.mean([abs(by_year[b] - by_year[a]) for a, b in zip(yy, yy[1:])])) if len(yy) > 1 else 0.0
-            p = bf.combined_risk_probability(max3, unet_p, rate, mean_move, river) if unet_p is not None else None
-            bank_pt = bf._position_to_wgs84(coords, float(y[-1]), L)
-            reach_pt = bf._position_to_wgs84(coords, float(min(L, max(y[-1], central + z90 * sigma))), L)
-            points.append({"bank": bank, "row": row, "bank_pt": bank_pt, "reach_pt": reach_pt, "p": p,
-                           "rate": rate, "max3": max3, "unet_p": unet_p, "mean_move": mean_move,
-                           "shift_1y": float(central - y[-1]), "half90": float(z90 * sigma),
-                           "last_year": int(math.floor(t[-1])), "n_years": len(t_list),
-                           "log": {"site": site, "river": river, "method": method, "bank": bank,
-                                   "issue_season": int(years[-1]), "target_season": int(years[-1]) + 1,
-                                   "row": int(row), "water_col": int(water_c), "direction": int(d), "n": int(n),
-                                   "transpose": transpose, "last_edge_season": int(math.floor(t[-1])),
-                                   "last_m": round(float(y[-1]), 1), "central_m": round(float(central), 1),
-                                   "half90_m": round(float(z90 * sigma), 1),
-                                   "p_retreat_gt50": round(p, 4) if p is not None else None,
-                                   "bank_point": [round(v, 6) for v in bank_pt]}})
+        profiles = []
+        for yr in years:
+            ob = scenes[yr].observed_on
+            profiles.append((ob.year + (ob.timetuple().tm_yday - 0.5) / 365.25, bre.profile(masks[yr], ln)))
+        t_list, y_list, braided = track(profiles, distances)
+        if len(t_list) < 4 or int(math.floor(t_list[-1])) < years[-1] - 1:
+            continue  # too few edges, or no edge in the last two seasons (char gone / bank outside the mask)
+        is_char = ln["kind"] == "char"
+        bank = ln["side"]
+        kz = (settings.BANK_BAND_Z_KIND["char"][0] if is_char else
+              settings.BANK_BAND_Z_KIND["braided"][0] if braided else z90)
+        t = np.asarray(t_list); y = np.asarray(y_list)
+        rate, _ = bf._recent_median_rate(t, y)
+        risk = bf._recent_max_retreat_risk(t, y)
+        max3 = risk.get("max_3yr_retreat_m")
+        sigma = bbc.app_sigma(t, y, method, floor)
+        sigma = max(sigma, (floor or 0) / kz)
+        central = y[-1] + (bf.HALF_TREND_FACTOR * rate if method == "half_trend" else 0.0)
+        # geometry (array row/col -> raster row/col -> lon/lat)
+        ends = [(row, int(np.clip(water_c, 0, W - 1))), (row, int(np.clip(idx[-1], 0, W - 1)))]
+        rc = [(c, r) for r, c in ends] if transpose else ends
+        xs, ys = zip(*[rasterio.transform.xy(tf, r, c) for r, c in rc])
+        lon, lat = warp_transform(crs, "EPSG:4326", list(xs), list(ys))
+        coords = [[lon[0], lat[0]], [lon[1], lat[1]]]
+        L = float(distances[-1])
+        unet_p = None if as_of is not None else bf._unet_strip_probability(site, coords, float(y[-1]), L)
+        mean_move = float(np.mean(np.abs(np.diff(y)))) if len(y) > 1 else 0.0
+        span = bf.recent_span(y)
+        p = (bf.combined_risk_probability(max3, unet_p, rate, mean_move, river, braided=braided, char=is_char,
+                                          recent_span_m=span)
+             if unet_p is not None and river in bf.RISK_RIVERS else None)
+        bank_pt = bf._position_to_wgs84(coords, float(y[-1]), L)
+        reach_pt = bf._position_to_wgs84(coords, float(min(L, max(y[-1], central + kz * sigma))), L)
+        points.append({"bank": bank, "row": row, "bank_pt": bank_pt, "reach_pt": reach_pt, "p": p,
+                       "rate": rate, "max3": max3, "unet_p": unet_p, "mean_move": mean_move,
+                       "braided": braided, "char": is_char, "span": span,
+                       "d_protect": protection_distance(bank_pt),
+                       "shift_1y": float(central - y[-1]), "half90": float(kz * sigma),
+                       "last_year": int(math.floor(t[-1])), "n_years": len(t_list),
+                       "log": {"site": site, "river": river, "method": method, "bank": bank,
+                               "kind": ln["kind"], "braided": bool(braided), "edge_rule": "outer_v2",
+                               "issue_season": int(years[-1]), "target_season": int(years[-1]) + 1,
+                               "row": int(row), "water_col": int(water_c), "direction": int(d), "n": int(n),
+                               "transpose": transpose, "last_edge_season": int(math.floor(t[-1])),
+                               "last_m": round(float(y[-1]), 1), "central_m": round(float(central), 1),
+                               "half90_m": round(float(kz * sigma), 1),
+                               "recent_span_m": round(float(span), 1) if span is not None else None,
+                               "risk_model": "teesta_v2" if river == "teesta" else "v3",
+                               "p_retreat_gt50": round(p, 4) if p is not None else None,
+                               "bank_point": [round(v, 6) for v in bank_pt]}})
     # join consecutive points on the same bank into segments; exposure in the band strip behind each segment
     feats = []
-    for bank in ("west", "east"):
-        pts = sorted((q for q in points if q["bank"] == bank), key=lambda q: q["row"])
-        for a, b in zip(pts, pts[1:]):
-            if exposure._haversine_m(a["bank_pt"][1], a["bank_pt"][0], b["bank_pt"][1], b["bank_pt"][0]) > MAX_JOIN_M:
-                continue  # bank jumped (side channel, gap in the mask): don't draw a segment across it
+    pairs = []
+    for bank in ("west", "east", "char_w", "char_e"):
+        by_row: dict[int, list[dict]] = {}
+        for q in points:
+            if q["bank"] == bank:
+                by_row.setdefault(q["row"], []).append(q)
+        rows = sorted(by_row)
+        for r0, r1 in zip(rows, rows[1:]):
+            for a in by_row[r0]:   # link each point to the nearest same-side point on the next row (chars: several)
+                dist, b = min(((exposure._haversine_m(a["bank_pt"][1], a["bank_pt"][0], q["bank_pt"][1], q["bank_pt"][0]), q)
+                               for q in by_row[r1]), key=lambda v: v[0])
+                if dist <= MAX_JOIN_M:  # else the bank jumped (side channel, gap in the mask): no segment across it
+                    pairs.append((bank, a, b))
+    for bank, a, b in pairs:
             ps = [q["p"] for q in (a, b) if q["p"] is not None]
             p = max(ps) if ps else None
             strip = {"type": "Polygon", "coordinates": [[a["bank_pt"], b["bank_pt"], b["reach_pt"], a["reach_pt"], a["bank_pt"]]]}
@@ -180,6 +205,13 @@ def site_features(site: str, root: Path, river: str, method: str, as_of: int | N
                               "p_retreat_gt50m_pct": round(100 * p, 1) if p is not None else None,
                               "level": bf.risk_level(p) if p is not None else "unknown",
                               "method": method,
+                              "kind": "char" if a["char"] else "bank",
+                              "braided": bool(a["braided"] or b["braided"]),
+                              "recent_span_m": round(max(q["span"] or 0.0 for q in (a, b)), 1),
+                              "stopped": bool(river != "teesta" and all(q["span"] is not None and q["span"] <= bf.STOPPED_SPAN_M
+                                                                        for q in (a, b))),
+                              "osm_protection_m": (round(min(q["d_protect"] for q in (a, b) if q["d_protect"] is not None))
+                                                   if any(q["d_protect"] is not None for q in (a, b)) else None),
                               "shift_1y_m": round((a["shift_1y"] + b["shift_1y"]) / 2, 1),
                               "band90_half_m": round(max(a["half90"], b["half90"]), 1),
                               "recent_rate_m_per_year": round((a["rate"] + b["rate"]) / 2, 1),
@@ -200,7 +232,7 @@ def main() -> None:
     args = ap.parse_args()
     feats, meta, log_rows = [], {}, []
     for site, root, river, method in bbc.REACHES:
-        if river == "teesta" or (args.site and site not in args.site):
+        if args.site and site not in args.site:
             continue
         if not (bf.RISK_DIR / f"prob_{site}.tif").is_file() or not (root / f"{site}.json").is_file():
             print(f"skip {site}: no probability raster or masks", flush=True)
@@ -222,17 +254,20 @@ def main() -> None:
         return
     issued = LOG_DIR / f"issued_{season}.json"
     if season is not None:
-        # frozen: rows already logged for a season are never changed; reaches new to the log are appended
+        # frozen: rows already logged for a season are never changed; transects new to the log are appended
         if issued.exists():
             old = json.loads(issued.read_text(encoding="utf-8"))
-            have = {r["site"] for r in old["forecasts"]}
-            new_rows = [r for r in log_rows if r["site"] not in have and r["issue_season"] == season]
+            def key(r):
+                return r["site"], r["bank"], r["row"], r.get("kind", "bank")
+            have = {key(r) for r in old["forecasts"]}
+            new_rows = [r for r in log_rows if key(r) not in have and r["issue_season"] == season]
             if new_rows:
                 old["forecasts"] += new_rows
                 old.setdefault("appended", []).append({"utc": log_doc["generated_utc"],
-                                                       "sites": sorted({r["site"] for r in new_rows})})
+                                                       "sites": sorted({r["site"] for r in new_rows}),
+                                                       "rows": len(new_rows)})
                 issued.write_text(json.dumps(old), encoding="utf-8")
-                print(f"appended {len(new_rows)} forecasts for new reaches to {issued.name}", flush=True)
+                print(f"appended {len(new_rows)} forecasts for new transects to {issued.name}", flush=True)
         else:
             log_doc["forecasts"] = [r for r in log_rows if r["issue_season"] == season]
             issued.write_text(json.dumps(log_doc), encoding="utf-8")
@@ -241,10 +276,12 @@ def main() -> None:
     OUT.write_text(json.dumps({"type": "FeatureCollection", "features": feats, "metadata": {
         "generated_utc": datetime.now(timezone.utc).isoformat(), "sites": meta, "spacing_m": SPACING_M,
         "levels": {"low": "< 10 %", "moderate": "10-22 %", "high": "22-40 %", "very_high": ">= 40 %"},
-        "skill": {"held_out_auc": 0.785, "base_rate_pct": 17, "reference": "docs/guides/bank-risk-score.md"},
+        "skill": {"held_out_auc": 0.822, "base_rate_pct": 21, "teesta_held_out_auc": 0.70,
+                  "reference": "docs/guides/bank-protection.md"},
         "note": ("Chance each outer-bank segment retreats more than 50 m by next post-monsoon (calibrated on held-out "
                  "reaches), with the 1-year 90 % band and OSM buildings between today's bank and the band's far edge. "
-                 "Automatic transects every 250 m; chars inside the river are not scored.")}}), encoding="utf-8")
+                 "Automatic transects every 250 m on both outer banks (braided ones included) and on the edges of chars "
+                 "wider than 300 m; the Teesta tracks its active-belt edge.")}}), encoding="utf-8")
     print(f"wrote {len(feats)} segments -> {OUT}", flush=True)
 
 

@@ -28,6 +28,7 @@ for p in (ROOT, ROOT / "scripts"):
 from canalwatchai import bank_shift, settings  # noqa: E402
 import backtest_jamuna_long as bjl  # noqa: E402
 import bank_band_calibration as bbc  # noqa: E402
+import bank_risk_extend as bre  # noqa: E402
 
 LOG_DIR = settings.DATA_DIR / "research" / "bank_forecast_log"
 REPORT = ROOT / "docs" / "guides" / "bank-forecast-scorecard.md"
@@ -40,7 +41,13 @@ def outcome(row: dict, mask: np.ndarray, px: float) -> float | None:
     inside = (idx >= 0) & (idx < mask.shape[1])
     codes = np.zeros(n, dtype=np.uint8)
     codes[inside] = mask[row["row"], idx[inside]]
-    status, pos = bank_shift._edge_position(codes, np.arange(n, dtype=float) * px, water_codes=(2,), observed_codes=(1, 2))
+    dist = np.arange(n, dtype=float) * px
+    if row.get("edge_rule") == "outer_v2":   # the rule the row was forecast with (bank_risk_extend.outer_edge)
+        status, pos = bre.outer_edge(codes, dist)
+        if status == "water_spans_transect":
+            return float(dist[-1])               # bank / char gone past the transect's end
+    else:
+        status, pos = bank_shift._edge_position(codes, dist, water_codes=(2,), observed_codes=(1, 2))
     return float(pos) if status == "measured" and pos is not None else None
 
 

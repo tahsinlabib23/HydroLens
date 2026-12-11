@@ -106,7 +106,28 @@ def test_combined_bank_risk_monotone_and_river_gated(monkeypatch):
     monkeypatch.setattr(bf, "_unet_strip_probability", lambda *a: 0.6)
     lo = bf._combined_bank_risk(region, [[0, 0], [0, 1]], t, quiet, 0.0, 0.0, 5000.0)
     hi = bf._combined_bank_risk(region, [[0, 0], [0, 1]], t, active, 80.0, 80.0, 5000.0)
+    assert lo["stopped"] and not hi["stopped"] and lo["inputs"]["recent_span_m"] == 0.0
     assert lo["status"] == hi["status"] == "available"
     assert hi["p_retreat_gt50m_pct"] > lo["p_retreat_gt50m_pct"]
     assert 0 < lo["p_retreat_gt50m_pct"] < 100
-    assert bf._combined_bank_risk({"id": "x", "river": "teesta"}, [[0, 0], [0, 1]], t, quiet, 0.0, 0.0, 5000.0)["status"] == "not_available"
+    assert bf._combined_bank_risk({"id": "x", "river": "brahmaputra"}, [[0, 0], [0, 1]], t, quiet, 0.0, 0.0, 5000.0)["status"] == "not_available"
+    tees = bf._combined_bank_risk({"id": "x", "river": "teesta"}, [[0, 0], [0, 1]], t, active, 80.0, 80.0, 5000.0)
+    assert tees["status"] == "available" and tees["skill"]["weak"]
+    # v2: braided banks and char edges carry their own (higher) base risk
+    args = (20.0, 0.3, 5.0, 30.0, "jamuna")
+    assert bf.combined_risk_probability(*args, char=True) > bf.combined_risk_probability(*args)
+    assert bf.combined_risk_probability(*args, braided=True) > bf.combined_risk_probability(*args)
+    # v3: a bank whose last 4 yearly edges stayed within a few metres (protected / stopped) scores lower than one
+    # with the same history that is still moving; without the span the v2 coefficients are used unchanged
+    still = bf.combined_risk_probability(*args, recent_span_m=5.0)
+    moving = bf.combined_risk_probability(*args, recent_span_m=200.0)
+    assert still < moving
+    v2 = bf.combined_risk_probability(*args)
+    import math
+    x = (math.log1p(20.0), math.log(0.3 / 0.7), math.log1p(5.0), math.log1p(30.0), 0, 0, 0, 0)
+    z = bf.RISK_MODEL_V2["intercept"] + sum(c * v for c, v in zip(bf.RISK_MODEL_V2["coef"], x))
+    assert abs(v2 - 1 / (1 + math.exp(-z))) < 1e-12
+    # the Teesta ignores the span (it made the Teesta score worse)
+    assert bf.combined_risk_probability(20.0, 0.3, 5.0, 30.0, "teesta", recent_span_m=5.0) == \
+        bf.combined_risk_probability(20.0, 0.3, 5.0, 30.0, "teesta")
+    assert bf.recent_span([0, 100, 110, 105, 112]) == 12.0 and bf.recent_span([1, 2, 3]) is None

@@ -16,19 +16,45 @@ def test_corridor_ignores_chars_and_keeps_outer_banks():
     m[:, 60:140] = 2          # river
     m[20:40, 90:110] = 1      # char inside it
     m[5:10, 5:10] = 2         # pond away from the river
-    c = brs.corridor(m, 10.0)
+    import bank_risk_extend as bre
+    c = bre.corridor(m, 10.0)
     assert c[30, 100]                          # char counted as river corridor
     assert not c[7, 7]                         # pond dropped
     cols = np.flatnonzero(c[30])
     assert cols[0] == 60 and cols[-1] == 139   # outer banks
 
 
-def test_track_counts_only_single_clear_edges():
-    d = np.arange(10, dtype=float) * 10
-    one = (2000.5, np.array([2, 2, 2, 1, 1, 1, 1, 1, 1, 1], np.uint8))
-    two = (2001.5, np.array([2, 2, 1, 1, 2, 2, 1, 1, 1, 1], np.uint8))   # side channel: ambiguous
-    t, y = brs.track([one, two], d)
-    assert t == [2000.5] and y == [25.0]
+def test_track_uses_outer_edge_and_flags_braided_latest_year():
+    d = np.arange(40, dtype=float) * 10
+    one = np.r_[np.full(3, 2), np.ones(37)].astype(np.uint8)                          # single edge at 25 m
+    braided = np.r_[np.full(3, 2), np.ones(5), np.full(6, 2), np.ones(26)].astype(np.uint8)  # bar + side channel
+    t, y, br = brs.track([(2000.5, one), (2001.5, braided)], d)
+    assert t == [2000.5, 2001.5] and y == [25.0, 135.0]   # landmost edge with >= 150 m of land behind it
+    assert br                                              # latest year fails the strict one-edge rule
+    _, _, br = brs.track([(2001.5, braided), (2002.5, one)], d)
+    assert not br
+
+
+def test_outer_edge_ignores_ponds_and_reports_gone_banks():
+    import bank_risk_extend as bre
+    d = np.arange(40, dtype=float) * 10
+    pond = np.r_[np.full(3, 2), np.ones(20), np.full(3, 2), np.ones(14)].astype(np.uint8)  # 30 m pond inland
+    assert bre.outer_edge(pond, d) == ("measured", 25.0)
+    assert bre.outer_edge(np.full(40, 2, np.uint8), d)[0] == "water_spans_transect"
+
+
+def test_seed_lines_find_outer_banks_and_char_edges():
+    import bank_risk_extend as bre
+    m = np.ones((60, 300), dtype=np.uint8)
+    m[:, 80:220] = 2
+    m[:, 130:170] = 1            # 400 m wide char
+    lines = bre.seed_lines(m, 10.0)
+    kinds = {(ln["kind"], ln["side"]) for ln in lines}
+    assert {("bank", "west"), ("bank", "east"), ("char", "char_w"), ("char", "char_e")} <= kinds
+    cw = next(ln for ln in lines if ln["side"] == "char_w")
+    prof = bre.profile(m, cw)
+    assert prof[0] == 2 and prof[-1] == 1                  # water -> into the char
+    assert bre.outer_edge(prof, np.arange(prof.size) * 10.0)[0] == "measured"
 
 
 def test_risk_levels_match_shared_thresholds():
@@ -57,3 +83,6 @@ def test_scorer_measures_same_cells_with_strict_rule():
     assert sbf.outcome(row, mask, 10.0) is None
     row = {"row": 1, "water_col": 30, "direction": 1, "n": 20}   # idx = 30 - k: water -> land across col 25
     assert sbf.outcome(row, mask, 10.0) == 55.0   # cols 30..25 water, edge between steps 5 and 6
+    gone = np.full((3, 40), 2, dtype=np.uint8)
+    assert sbf.outcome({**row, "edge_rule": "outer_v2"}, gone, 10.0) == 190.0   # bank gone: transect end
+    assert sbf.outcome(row, gone, 10.0) is None                                 # strict rows unchanged

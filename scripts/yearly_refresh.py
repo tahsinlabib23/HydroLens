@@ -174,6 +174,9 @@ def step_erosion(today: date, force: bool, dry: bool) -> dict:
         # score last season's frozen strip forecasts on the new masks first, then freeze this season's
         ok_s, tail_s = run([PY, "-u", "scripts/score_bank_forecasts.py"], TIMEOUTS["erosion"])
         tail = f"{tail}\nbank-forecast scoring: {'ok' if ok_s else 'failed'} {tail_s[-300:]}"
+        # OSM protection structures shown on the strips (about 30 s; the strips still build if it fails)
+        ok_p, tail_p = run([PY, "-u", "scripts/build_bank_protection.py"], TIMEOUTS["erosion"])
+        tail = f"{tail}\nOSM bank protection: {'ok' if ok_p else 'failed'} {tail_p[-200:]}"
         ok_r, tail_r = run([PY, "-u", "scripts/build_bank_risk_strips.py"], TIMEOUTS["erosion"])
         tail = f"{tail}\nbank-risk strips: {'ok' if ok_r else 'failed'} {tail_r[-300:]}"
         ok = ok and ok_r
