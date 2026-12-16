@@ -199,6 +199,8 @@
       this.layers = new Map();
       this.drawGroups = new Map();
       this.basemap = null;
+      this.language = 'en';
+      this.placeLabels = [];
       this.pilots = [];
       this.activePilotId = null;
       this.hoveredRegionIndex = -1;
@@ -688,6 +690,22 @@
         }
       };
       this._viewAnim = requestAnimationFrame(tick);
+    }
+
+    setLanguage(lang) {
+      const next = lang === 'bn' ? 'bn' : 'en';
+      if (this.language === next) return;
+      this.language = next;
+      this.scheduleRender();
+    }
+
+    setPlaceLabels(data) {
+      const raw = Array.isArray(data) ? data : (data?.labels || []);
+      this.placeLabels = raw
+        .filter(item => item && Number.isFinite(item.lon) && Number.isFinite(item.lat) && (item.name_en || item.name_bn))
+        .slice()
+        .sort((a, b) => Number(b.rank || 0) - Number(a.rank || 0));
+      this.scheduleRender();
     }
 
     setBasemap(data) {
@@ -1332,40 +1350,174 @@
         ctx.restore();
       }
 
-      // 4. Cartographic labels (visible at overview & regional zoom)
-      if (this.zoom <= 11.2 && this.basemap.labels?.length) {
-        ctx.save();
-        ctx.textAlign = 'center';
-        ctx.textBaseline = 'middle';
-        for (const label of this.basemap.labels) {
-          const [px, py] = this.lngLatToPixel(label.lon, label.lat);
-          if (px < -60 || px > this.width + 60 || py < -30 || py > this.height + 30) continue;
-          if (label.kind === 'sea') {
-            ctx.font = 'italic 600 12px "Segoe UI", system-ui, sans-serif';
-            ctx.fillStyle = 'rgba(46, 94, 108, 0.58)';
-            ctx.fillText(label.name.toUpperCase(), px, py);
-          } else if (label.kind === 'river') {
-            ctx.font = 'italic 600 10px "Segoe UI", system-ui, sans-serif';
-            ctx.lineWidth = 3;
-            ctx.strokeStyle = 'rgba(238, 240, 225, 0.85)';
-            ctx.strokeText(label.name, px, py);
-            ctx.fillStyle = '#1d6478';
-            ctx.fillText(label.name, px, py);
-          } else if (label.kind === 'city') {
-            ctx.beginPath();
-            ctx.arc(px, py, 2.6, 0, Math.PI * 2);
-            ctx.fillStyle = '#475c4f';
-            ctx.fill();
-            ctx.font = '600 10px "Segoe UI", system-ui, sans-serif';
-            ctx.lineWidth = 3;
-            ctx.strokeStyle = 'rgba(244, 246, 239, 0.92)';
-            ctx.strokeText(label.name, px, py - 9);
-            ctx.fillStyle = '#33483d';
-            ctx.fillText(label.name, px, py - 9);
+      // Region highlight overlays stay inside _renderBasemap; labels are drawn in _renderPlaceLabels()
+    }
+
+    _labelText(item) {
+      if (!item) return '';
+      const rawEn = String(item.name_en || item.name || '').trim();
+      const bnMap = {
+        'jamuna': 'যমুনা',
+        'brahmaputra': 'ব্রহ্মপুত্র',
+        'padma': 'পদ্মা',
+        'padma (ganges)': 'পদ্মা',
+        'meghna': 'মেঘনা',
+        'upper meghna': 'উচ্চ মেঘনা',
+        'surma': 'সুরমা',
+        'kushiyara': 'কুশিয়ারা',
+        'teesta': 'তিস্তা',
+        'karnaphuli': 'কর্ণফুলী',
+        'kaptai lake': 'কাপ্তাই হ্রদ',
+        'buriganga / turag': 'বুড়িগঙ্গা / তুরাগ',
+        'shitalakshya': 'শীতলক্ষ্যা',
+        'gorai / madhumati': 'গড়াই / মধুমতি',
+        'arial khan': 'আড়িয়াল খাঁ',
+        'pashur / rupsha': 'পশুর / রূপসা',
+        'atrai': 'আত্রাই',
+        'sangu': 'সাঙ্গু',
+        'sundarbans': 'সুন্দরবন',
+        'bay of bengal': 'বঙ্গোপসাগর'
+      };
+      if (this.language === 'bn') {
+        return item.name_bn || bnMap[rawEn.toLowerCase()] || rawEn;
+      }
+      if (rawEn.toLowerCase() === 'padma') return 'Padma (Ganges)';
+      return rawEn || String(item.name_bn || '');
+    }
+
+    _placeTierVisible(kind) {
+      const z = this.zoom;
+      if (kind === 'division') return z < 8.4;
+      if (kind === 'district') return z >= 6.5 && z < 11.5;
+      if (kind === 'city') return z >= 6.8 && z < 13.5;
+      if (kind === 'upazila') return z >= 8.8 && z < 13.5;
+      if (kind === 'town') return z >= 10.8;
+      if (kind === 'union' || kind === 'suburb') return z >= 11.2;
+      if (kind === 'village') return z >= 13.0;
+      return false;
+    }
+
+    _renderPlaceLabels(ctx, viewBox) {
+      if (this._isInteracting) return;
+      const fontStack = "'Inter Variable', 'Noto Sans Bengali', system-ui, sans-serif";
+      const placedBoxes = [];
+      // the same name is drawn once per area (an upazila, its town and its union often share a name)
+      const placedNames = [];
+      const SAME_NAME_PX = 280;
+      const padLng = (viewBox[2] - viewBox[0]) * 0.08;
+      const padLat = (viewBox[3] - viewBox[1]) * 0.08;
+      const minLng = viewBox[0] - padLng;
+      const minLat = viewBox[1] - padLat;
+      const maxLng = viewBox[2] + padLng;
+      const maxLat = viewBox[3] + padLat;
+
+      const tryPlace = (text, px, py, font, fillStyle, haloStyle, lineH, padX = 6, dotColor = null) => {
+        if (!text) return false;
+        for (let i = 0; i < placedNames.length; i += 1) {
+          const n = placedNames[i];
+          if (n[0] === text && Math.abs(n[1] - px) < SAME_NAME_PX && Math.abs(n[2] - py) < SAME_NAME_PX) return false;
+        }
+        ctx.font = font;
+        const tw = ctx.measureText(text).width;
+        const halfW = tw * 0.5 + padX;
+        const cy = dotColor ? py - 9 : py;
+        const box = [px - halfW, cy - lineH * 0.5 - 2, px + halfW, cy + lineH * 0.5 + 2];
+        for (let i = 0; i < placedBoxes.length; i += 1) {
+          const b = placedBoxes[i];
+          if (!(box[2] < b[0] || box[0] > b[2] || box[3] < b[1] || box[1] > b[3])) {
+            return false;
           }
         }
-        ctx.restore();
+        placedBoxes.push(box);
+        placedNames.push([text, px, py]);
+        if (dotColor) {
+          ctx.beginPath();
+          ctx.arc(px, py, 2.5, 0, Math.PI * 2);
+          ctx.fillStyle = dotColor;
+          ctx.fill();
+        }
+        if (haloStyle) {
+          ctx.lineWidth = 3.2;
+          ctx.strokeStyle = haloStyle;
+          ctx.strokeText(text, px, cy);
+        }
+        ctx.fillStyle = fillStyle;
+        ctx.fillText(text, px, cy);
+        return true;
+      };
+
+      ctx.save();
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.lineJoin = 'round';
+
+      // Reserve pilot pin boxes so place names never collide with interactive pilot chips
+      if (this.pilots.length && this.zoom <= 10.6) {
+        for (let i = 0; i < this.pilots.length; i += 1) {
+          const pilot = this.pilots[i];
+          if (!Array.isArray(pilot.center)) continue;
+          const [px, py] = this.lngLatToPixel(pilot.center[1], pilot.center[0]);
+          if (px < -40 || px > this.width + 40 || py < -40 || py > this.height + 40) continue;
+          placedBoxes.push([px - 10, py - 12, px + 95, py + 12]);
+        }
       }
+
+      // 1. Seas (regional overview) and major rivers (at ALL zoom levels)
+      const majorLabels = this.basemap?.labels || [];
+      for (let i = 0; i < majorLabels.length; i += 1) {
+        const label = majorLabels[i];
+        if (label.kind !== 'sea' && label.kind !== 'river') continue;
+        if (label.kind === 'sea' && this.zoom >= 10.5) continue;
+        if (label.lon < minLng || label.lon > maxLng || label.lat < minLat || label.lat > maxLat) continue;
+        const [px, py] = this.lngLatToPixel(label.lon, label.lat);
+        if (px < -60 || px > this.width + 60 || py < -30 || py > this.height + 30) continue;
+        const text = this._labelText(label);
+        if (label.kind === 'sea') {
+          const seaText = this.language === 'en' ? text.toUpperCase() : text;
+          tryPlace(seaText, px, py, `italic 600 12px ${fontStack}`, 'rgba(35, 82, 96, 0.72)', 'rgba(244, 247, 244, 0.8)', 14);
+        } else {
+          tryPlace(text, px, py, `italic 600 11px ${fontStack}`, '#135e73', 'rgba(244, 247, 240, 0.92)', 13);
+        }
+      }
+
+      // 2. Multi-zoom place hierarchy (pre-sorted by rank descending)
+      // Close in, an upazila's name belongs at its town or union, not at the upazila's centre (often in a river):
+      // draw towns/unions first so the same-name check drops the upazila duplicate.
+      const placeList = this.zoom >= 11.2
+        ? this.placeLabels.filter(p => p.kind !== 'upazila').concat(this.placeLabels.filter(p => p.kind === 'upazila'))
+        : this.placeLabels;
+      let drawnPlaces = 0;
+      const maxPlaces = 85;
+      for (let i = 0; i < placeList.length && drawnPlaces < maxPlaces; i += 1) {
+        const item = placeList[i];
+        if (!this._placeTierVisible(item.kind)) continue;
+        if (item.lon < minLng || item.lon > maxLng || item.lat < minLat || item.lat > maxLat) continue;
+        const [px, py] = this.lngLatToPixel(item.lon, item.lat);
+        if (px < 24 || px > this.width - 24 || py < 18 || py > this.height - 24) continue;
+        let text = this.language === 'bn' ? (item.name_bn || item.name_en) : (item.name_en || item.name_bn);
+        if (!text) continue;
+
+        let ok = false;
+        if (item.kind === 'division') {
+          if (this.language === 'en') text = text.toUpperCase();
+          ok = tryPlace(text, px, py, `700 13px ${fontStack}`, '#1e352b', 'rgba(248, 250, 245, 0.95)', 16);
+        } else if (item.kind === 'city') {
+          ok = tryPlace(text, px, py, `700 12px ${fontStack}`, '#1d3228', 'rgba(248, 250, 245, 0.94)', 14, 7, '#2d5342');
+        } else if (item.kind === 'district') {
+          ok = tryPlace(text, px, py, `700 12px ${fontStack}`, '#294035', 'rgba(248, 250, 245, 0.92)', 14, 6);
+        } else if (item.kind === 'upazila') {
+          ok = tryPlace(text, px, py, `600 11.5px ${fontStack}`, '#374d42', 'rgba(248, 250, 245, 0.92)', 14, 6);
+        } else if (item.kind === 'town') {
+          ok = tryPlace(text, px, py, `600 11.5px ${fontStack}`, '#25392f', 'rgba(248, 250, 245, 0.92)', 13, 6, '#526b5e');
+        } else if (item.kind === 'union' || item.kind === 'suburb') {
+          ok = tryPlace(text, px, py, `600 11px ${fontStack}`, '#43584d', 'rgba(248, 250, 245, 0.90)', 13, 5);
+        } else {
+          ok = tryPlace(text, px, py, `500 11px ${fontStack}`, '#4a5f54', 'rgba(248, 250, 245, 0.90)', 13, 5, '#6d8277');
+        }
+        if (ok) drawnPlaces += 1;
+      }
+
+      ctx.restore();
     }
 
     _renderGeoLayers(ctx, viewBox) {
@@ -1545,7 +1697,7 @@
     }
 
     _renderChannelLabels(ctx, viewBox) {
-      if (this.zoom < 10.6) return;
+      if (this.zoom < 10.6 || this._isInteracting) return;
       const osmLayer = this.layers.get('osm-waterways');
       const sourceItems = [];
       if (osmLayer && osmLayer.visible && osmLayer.items.length) {
@@ -1561,13 +1713,16 @@
       const seenNames = new Set();
       const placedBoxes = [];
       ctx.save();
-      ctx.font = 'italic 600 9.5px "Segoe UI", system-ui, sans-serif';
+      ctx.font = "italic 600 11px 'Inter Variable', 'Noto Sans Bengali', system-ui, sans-serif";
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
+      ctx.lineJoin = 'round';
       for (const item of sourceItems) {
         if (!item.bbox || !this._bboxIntersects(item.bbox, viewBox)) continue;
         const props = item.feature.properties || {};
-        const rawName = (props.name_en || props.name || props.n || props.bn || '').trim();
+        const enName = (props.name_en || props.name || props.n || '').trim();
+        const bnName = (props.bn || props.name_bn || '').trim();
+        const rawName = this.language === 'bn' ? (bnName || enName) : (enName || bnName);
         if (!rawName || seenNames.has(rawName)) continue;
         const geom = item.feature.geometry;
         let mid = null;
@@ -1669,6 +1824,7 @@
       this._renderGraticule(ctx, viewBox);
       this._renderBasemap(ctx, viewBox);
       this._renderGeoLayers(ctx, viewBox);
+      this._renderPlaceLabels(ctx, viewBox);
       this._renderChannelLabels(ctx, viewBox);
       this._renderDrawGroups(ctx);
       this._renderPilotPins(ctx);

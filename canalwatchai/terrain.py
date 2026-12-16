@@ -113,3 +113,49 @@ def summarize_region(region: dict[str, Any]) -> dict[str, Any]:
         "download_url": f"/api/v1/reference/terrain/{region_id}/raster",
     })
     return output
+
+
+def compute_hand(
+    dem_m: np.ndarray,
+    drainage_mask: np.ndarray,
+    *,
+    valid_mask: np.ndarray | None = None,
+    bare_earth_window_px: int = 5,
+) -> tuple[np.ndarray, np.ndarray]:
+    """Compute Height Above Nearest Drainage (HAND) and a bare-earth-filtered DEM in pure NumPy/SciPy.
+
+    Copernicus GLO-30 is a DSM (trees and buildings elevate village footprints). Applying a
+    morphological grey opening (`bare_earth_window_px`, ~150 m at 30 m) suppresses narrow canopy
+    and rooftop spikes before referencing each valid pixel to the elevation of its nearest
+    Euclidean drainage pixel. Returns `(hand_m, dem_bare_m)`.
+    """
+    from scipy.ndimage import distance_transform_edt, grey_opening, median_filter
+
+    dem = np.asarray(dem_m, dtype=np.float32)
+    drain = np.asarray(drainage_mask, dtype=bool)
+    valid = (np.isfinite(dem) & (dem > -500) & (dem < 9000)) if valid_mask is None else (
+        np.asarray(valid_mask, dtype=bool) & np.isfinite(dem) & (dem > -500) & (dem < 9000)
+    )
+    drain = drain & valid
+    if not np.any(valid) or not np.any(drain):
+        nan_arr = np.full(dem.shape, np.nan, dtype=np.float32)
+        return nan_arr, nan_arr
+
+    # Fill non-valid holes temporarily with local median / global median so morphological opening
+    # does not pull boundary cells toward nodata sentinels.
+    fill_val = float(np.median(dem[valid]))
+    dem_filled = np.where(valid, dem, fill_val).astype(np.float32)
+    if bare_earth_window_px and bare_earth_window_px > 1:
+        dem_bare = grey_opening(dem_filled, size=(bare_earth_window_px, bare_earth_window_px)).astype(np.float32)
+    else:
+        dem_bare = dem_filled
+
+    # Lightly smooth drainage reference elevations to avoid single-pixel radar noise on water surfaces.
+    drain_ref = median_filter(dem_bare, size=3).astype(np.float32)
+    _, nearest_idx = distance_transform_edt(~drain, return_indices=True)
+    nearest_drain_elev = drain_ref[nearest_idx[0], nearest_idx[1]]
+
+    hand = np.full(dem.shape, np.nan, dtype=np.float32)
+    hand[valid] = np.maximum(0.0, dem_bare[valid] - nearest_drain_elev[valid])
+    dem_bare_out = np.where(valid, dem_bare, np.nan).astype(np.float32)
+    return hand, dem_bare_out

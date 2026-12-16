@@ -69,6 +69,13 @@ SITES = {
     # Padma (Ganges) at Rajshahi city: flows roughly west-east (OSM riverbank 24.31-24.37 N); city on the north bank.
     "padma_rajshahi": {"label": "Padma · Rajshahi", "module": "charlife", "center": [24.34, 88.60],
                        "bbox": [88.50, 24.26, 88.70, 24.40], "transpose": True},
+    # Ganges (Padma above the Jamuna confluence) between Kushtia and Pabna, added for the CEGIS 2026 sites
+    # (docs/guides/cegis-2026-check.md). Flows roughly west-east (HydroRIVERS main stem 24.13 N at 88.8 E,
+    # 23.93 N at 89.25 E, 23.88 N at 89.4 E); transposed like Rajshahi.
+    "ganges_hardinge": {"label": "Ganges · Hardinge Bridge (Daulatpur / Ishwardi)", "module": "charlife",
+                        "center": [24.09, 88.93], "bbox": [88.78, 24.01, 89.08, 24.18], "transpose": True},
+    "ganges_pabna": {"label": "Ganges · Pabna (Kushtia Sadar / Sujanagar)", "module": "charlife",
+                     "center": [23.93, 89.28], "bbox": [89.08, 23.83, 89.46, 24.03], "transpose": True},
     "meghna_char_bhairabi": {"label": "Lower Meghna · Char Bhairabi", "module": "charlife", "center": [22.84, 90.63],
                              "bbox": [90.52, 22.74, 90.74, 22.95], "transpose": False},
     "meghna_bhola_east": {"label": "Lower Meghna · Bhola East", "module": "charlife", "center": [22.62, 90.77],

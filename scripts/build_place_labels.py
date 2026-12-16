@@ -1,0 +1,671 @@
+"""Build compact bilingual (English + Bangla) place labels from local OSM & ADM boundaries.
+
+Sources (all local, no network requests):
+  - .data/reference/osm/bangladesh-latest.osm.pbf (OpenStreetMap ODbL)
+  - .data/reference/admin_boundaries/bangladesh_adm3_simplified.geojson (geoBoundaries ADM3, CC BY 3.0 IGO)
+  - .data/reference/admin_boundaries/bangladesh_adm4_pilots.geojson (geoBoundaries ADM4 pilot unions)
+
+Outputs:
+  - .data/reference/place_labels.json
+  - .data/reference/place_labels.json.gz  (target < 3 MB gzipped)
+"""
+from __future__ import annotations
+
+import gzip
+import json
+import math
+import re
+import sys
+from collections import Counter
+from pathlib import Path
+from typing import Any
+
+import osmium
+from shapely.geometry import Point, shape
+from shapely.strtree import STRtree
+
+ROOT = Path(__file__).resolve().parents[1]
+if str(ROOT) not in sys.path:
+    sys.path.insert(0, str(ROOT))
+
+from canalwatchai import settings  # noqa: E402
+from canalwatchai.basemap import ADM3_PATH, BANGLADESH_BBOX, PLACE_LABELS_GZ_PATH, PLACE_LABELS_PATH  # noqa: E402
+
+OSM_PBF_PATH = settings.DATA_DIR / "reference" / "osm" / "bangladesh-latest.osm.pbf"
+ADM4_PILOTS_PATH = settings.DATA_DIR / "reference" / "admin_boundaries" / "bangladesh_adm4_pilots.geojson"
+# Nationwide union polygons (GADM-based; NAME_2 district, NAME_3 upazila, NAME_4 union). Used for all 64 district labels
+# and nationwide union labels. GADM data is free for non-commercial use; only derived label points are served.
+UNION_FILE_PATH = settings.DATA_DIR / "reference" / "bamis_admin" / "bangladesh_union_bounds.json"
+# GADM uses older spellings; show the current official ones
+GADM_DISTRICT_FIX = {
+    "Barisal": "Barishal", "Bogra": "Bogura", "Brahamanbaria": "Brahmanbaria", "Chittagong": "Chattogram",
+    "Comilla": "Cumilla", "Cox'S Bazar": "Cox's Bazar", "Jessore": "Jashore", "Maulvibazar": "Moulvibazar",
+    "Nawabganj": "Chapai Nawabganj", "Netrakona": "Netrokona",
+}
+DISTRICT_BN = {
+    "Bagerhat": "বাগেরহাট", "Bandarban": "বান্দরবান", "Barguna": "বরগুনা", "Barishal": "বরিশাল", "Bhola": "ভোলা",
+    "Bogura": "বগুড়া", "Brahmanbaria": "ব্রাহ্মণবাড়িয়া", "Chandpur": "চাঁদপুর", "Chattogram": "চট্টগ্রাম",
+    "Chuadanga": "চুয়াডাঙ্গা", "Cumilla": "কুমিল্লা", "Cox's Bazar": "কক্সবাজার", "Dhaka": "ঢাকা", "Dinajpur": "দিনাজপুর",
+    "Faridpur": "ফরিদপুর", "Feni": "ফেনী", "Gaibandha": "গাইবান্ধা", "Gazipur": "গাজীপুর", "Gopalganj": "গোপালগঞ্জ",
+    "Habiganj": "হবিগঞ্জ", "Jamalpur": "জামালপুর", "Jashore": "যশোর", "Jhalokati": "ঝালকাঠি", "Jhenaidah": "ঝিনাইদহ",
+    "Joypurhat": "জয়পুরহাট", "Khagrachhari": "খাগড়াছড়ি", "Khulna": "খুলনা", "Kishoreganj": "কিশোরগঞ্জ",
+    "Kurigram": "কুড়িগ্রাম", "Kushtia": "কুষ্টিয়া", "Lakshmipur": "লক্ষ্মীপুর", "Lalmonirhat": "লালমনিরহাট",
+    "Madaripur": "মাদারীপুর", "Magura": "মাগুরা", "Manikganj": "মানিকগঞ্জ", "Moulvibazar": "মৌলভীবাজার",
+    "Meherpur": "মেহেরপুর", "Munshiganj": "মুন্সিগঞ্জ", "Mymensingh": "ময়মনসিংহ", "Naogaon": "নওগাঁ", "Narail": "নড়াইল",
+    "Narayanganj": "নারায়ণগঞ্জ", "Narsingdi": "নরসিংদী", "Natore": "নাটোর", "Chapai Nawabganj": "চাঁপাইনবাবগঞ্জ",
+    "Netrokona": "নেত্রকোনা", "Nilphamari": "নীলফামারী", "Noakhali": "নোয়াখালী", "Pabna": "পাবনা",
+    "Panchagarh": "পঞ্চগড়", "Patuakhali": "পটুয়াখালী", "Pirojpur": "পিরোজপুর", "Rajbari": "রাজবাড়ী",
+    "Rajshahi": "রাজশাহী", "Rangamati": "রাঙ্গামাটি", "Rangpur": "রংপুর", "Satkhira": "সাতক্ষীরা",
+    "Shariatpur": "শরীয়তপুর", "Sherpur": "শেরপুর", "Sirajganj": "সিরাজগঞ্জ", "Sunamganj": "সুনামগঞ্জ",
+    "Sylhet": "সিলেট", "Tangail": "টাঙ্গাইল", "Thakurgaon": "ঠাকুরগাঁও",
+}
+
+BENGALI_RE = re.compile(r"[\u0980-\u09FF]")
+SPACE_RE = re.compile(r"\s+")
+
+BASE_RANK: dict[str, float] = {
+    "division": 1000.0,
+    "city": 900.0,
+    "district": 800.0,
+    "upazila": 600.0,
+    "town": 500.0,
+    "union": 350.0,
+    "suburb": 300.0,
+    "village": 100.0,
+}
+
+# Fallback coordinates + bilingual names for the 8 administrative divisions of Bangladesh
+DIVISIONS_FALLBACK: list[dict[str, Any]] = [
+    {"name_en": "Dhaka Division", "name_bn": "ঢাকা বিভাগ", "lon": 90.4125, "lat": 23.8103, "pop": 44215107},
+    {"name_en": "Chattogram Division", "name_bn": "চট্টগ্রাম বিভাগ", "lon": 91.8317, "lat": 22.3569, "pop": 33202326},
+    {"name_en": "Rajshahi Division", "name_bn": "রাজশাহী বিভাগ", "lon": 88.9400, "lat": 24.4500, "pop": 20353119},
+    {"name_en": "Khulna Division", "name_bn": "খুলনা বিভাগ", "lon": 89.3500, "lat": 22.9000, "pop": 17416645},
+    {"name_en": "Sylhet Division", "name_bn": "সিলেট বিভাগ", "lon": 91.7700, "lat": 24.7200, "pop": 11034863},
+    {"name_en": "Rangpur Division", "name_bn": "রংপুর বিভাগ", "lon": 89.2508, "lat": 25.7439, "pop": 17610956},
+    {"name_en": "Barishal Division", "name_bn": "বরিশাল বিভাগ", "lon": 90.3535, "lat": 22.4500, "pop": 9100102},
+    {"name_en": "Mymensingh Division", "name_bn": "ময়মনসিংহ বিভাগ", "lon": 90.4203, "lat": 24.7471, "pop": 12225498},
+]
+
+# Known Bangla names for district headquarters / major cities to enrich fallback & OSM entries
+MAJOR_BN_MAP: dict[str, str] = {
+    "dhaka": "ঢাকা",
+    "chattogram": "চট্টগ্রাম",
+    "chittagong": "চট্টগ্রাম",
+    "rajshahi": "রাজশাহী",
+    "khulna": "খুলনা",
+    "sylhet": "সিলেট",
+    "rangpur": "রংপুর",
+    "barishal": "বরিশাল",
+    "barisal": "বরিশাল",
+    "mymensingh": "ময়মনসিংহ",
+    "cumilla": "কুমিল্লা",
+    "comilla": "কুমিল্লা",
+    "bogura": "বগুড়া",
+    "bogra": "বগুড়া",
+    "sirajganj": "সিরাজগঞ্জ",
+    "cox's bazar": "কক্সবাজার",
+    "coxs bazar": "কক্সবাজার",
+    "sunamganj": "সুনামগঞ্জ",
+    "narayanganj": "নারায়ণগঞ্জ",
+    "gazipur": "গাজীপুর",
+    "tangail": "টাঙ্গাইল",
+    "jamalpur": "জামালপুর",
+    "netrokona": "নেত্রকোণা",
+    "kishoreganj": "কিশোরগঞ্জ",
+    "pabna": "পাবনা",
+    "natore": "নাটোর",
+    "naogaon": "নওগাঁ",
+    "joypurhat": "জয়পুরহাট",
+    "chapai nawabganj": "চাঁপাইনবাবগঞ্জ",
+    "dinajpur": "দিনাজপুর",
+    "thakurgaon": "ঠাকুরগাঁও",
+    "panchagarh": "পঞ্চগড়",
+    "nilphamari": "নীলফামারী",
+    "lalmonirhat": "লালমনিরহাট",
+    "kurigram": "কুড়িগ্রাম",
+    "gaibandha": "গাইবান্ধা",
+    "habiganj": "হবিগঞ্জ",
+    "moulvibazar": "মৌলভীবাজার",
+    "brahmanbaria": "ব্রাহ্মণবাড়িয়া",
+    "chandpur": "চাঁদপুর",
+    "lakshmipur": "লক্ষ্মীপুর",
+    "noakhali": "নোয়াখালী",
+    "feni": "ফেনী",
+    "rangamati": "রাঙ্গামাটি",
+    "khagrachhari": "খাগড়াছড়ি",
+    "bandarban": "বান্দরবান",
+    "jessore": "যশোর",
+    "jashore": "যশোর",
+    "satkhira": "সাতক্ষীরা",
+    "bagerhat": "বাগেরহাট",
+    "kushtia": "কুষ্টিয়া",
+    "chuadanga": "চুয়াডাঙ্গা",
+    "meherpur": "মেহেরপুর",
+    "jhenaidah": "ঝিনাইদহ",
+    "magura": "মাগুরা",
+    "narail": "নড়াইল",
+    "faridpur": "ফরিদপুর",
+    "rajbari": "রাজবাড়ী",
+    "gopalganj": "গোপালগঞ্জ",
+    "madaripur": "মাদারীপুর",
+    "shariatpur": "শরীয়তপুর",
+    "manikganj": "মানিকগঞ্জ",
+    "munshiganj": "মুন্সীগঞ্জ",
+    "narsingdi": "নরসিংদী",
+    "sherpur": "শেরপুর",
+    "bhola": "ভোলা",
+    "patuakhali": "পটুয়াখালী",
+    "barguna": "বরগুনা",
+    "pirojpur": "পিরোজপুর",
+    "jhalokati": "ঝালকাঠি",
+    "sariakandi": "সারিয়াকান্দি",
+    "kazipur": "কাজিপুর",
+}
+
+DISTRICT_COORDS: list[tuple[str, float, float]] = [
+    ("Dhaka", 90.4125, 23.8103), ("Gazipur", 90.4125, 24.0023), ("Narayanganj", 90.5000, 23.6238),
+    ("Narsingdi", 90.7177, 23.9226), ("Munshiganj", 90.5305, 23.5422), ("Manikganj", 90.0018, 23.8617),
+    ("Tangail", 89.9167, 24.2513), ("Kishoreganj", 90.7829, 24.4449), ("Faridpur", 89.8429, 23.6071),
+    ("Rajbari", 89.6445, 23.7574), ("Gopalganj", 89.8266, 23.0051), ("Madaripur", 90.1897, 23.1641),
+    ("Shariatpur", 90.3492, 23.2423), ("Chattogram", 91.8317, 22.3569), ("Cox's Bazar", 91.9847, 21.4272),
+    ("Cumilla", 91.1809, 23.4607), ("Brahmanbaria", 91.1116, 23.9571), ("Chandpur", 90.6713, 23.2333),
+    ("Lakshmipur", 90.8415, 22.9447), ("Noakhali", 91.0973, 22.8696), ("Feni", 91.3976, 23.0159),
+    ("Rangamati", 92.1789, 22.6533), ("Khagrachhari", 91.9847, 23.1193), ("Bandarban", 92.2184, 22.1953),
+    ("Rajshahi", 88.6042, 24.3745), ("Bogura", 89.3711, 24.8465), ("Sirajganj", 89.7000, 24.4534),
+    ("Pabna", 89.2331, 24.0063), ("Natore", 88.9860, 24.4206), ("Naogaon", 88.9487, 24.7936),
+    ("Joypurhat", 89.0227, 25.0968), ("Chapai Nawabganj", 88.2775, 24.5965), ("Khulna", 89.5403, 22.8456),
+    ("Jashore", 89.2081, 23.1664), ("Satkhira", 89.0705, 22.7185), ("Bagerhat", 89.7895, 22.6516),
+    ("Kushtia", 89.1220, 23.9013), ("Chuadanga", 88.8418, 23.6402), ("Meherpur", 88.6318, 23.7622),
+    ("Jhenaidah", 89.1539, 23.5448), ("Magura", 89.4199, 23.4873), ("Narail", 89.5040, 23.1725),
+    ("Sylhet", 91.8687, 24.8949), ("Sunamganj", 91.3950, 25.0658), ("Habiganj", 91.4155, 24.3749),
+    ("Moulvibazar", 91.7774, 24.4829), ("Rangpur", 89.2508, 25.7439), ("Dinajpur", 88.6332, 25.6217),
+    ("Thakurgaon", 88.4660, 26.0337), ("Panchagarh", 88.5542, 26.3411), ("Nilphamari", 88.8560, 25.9318),
+    ("Lalmonirhat", 89.4458, 25.9923), ("Kurigram", 89.6362, 25.8054), ("Gaibandha", 89.5281, 25.3288),
+    ("Barishal", 90.3535, 22.7010), ("Bhola", 90.6311, 22.6859), ("Patuakhali", 90.3312, 22.3596),
+    ("Barguna", 90.1264, 22.1592), ("Pirojpur", 89.9720, 22.5841), ("Jhalokati", 90.1987, 22.6406),
+    ("Mymensingh", 90.4203, 24.7471), ("Jamalpur", 89.9378, 24.9375), ("Netrokona", 90.7279, 24.8710),
+    ("Sherpur", 90.0153, 25.0205),
+]
+
+
+def _clean_text(val: str | None) -> str | None:
+    if not val:
+        return None
+    s = SPACE_RE.sub(" ", str(val)).strip()
+    return s or None
+
+
+def extract_bilingual_names(
+    name: str | None,
+    name_en: str | None,
+    name_bn: str | None,
+) -> tuple[str | None, str | None]:
+    """Return `(resolved_name_en, resolved_name_bn)` cleanly separated by script."""
+    raw = _clean_text(name)
+    en = _clean_text(name_en)
+    bn = _clean_text(name_bn)
+
+    if raw:
+        has_bn_chars = bool(BENGALI_RE.search(raw))
+        if has_bn_chars and not bn:
+            bn = raw
+        elif not has_bn_chars and not en:
+            en = raw
+
+    if en and not bn:
+        bn = MAJOR_BN_MAP.get(en.lower())
+    if not en and bn:
+        en = bn
+    return en, bn
+
+
+def _parse_population(raw: str | None) -> int | None:
+    if not raw:
+        return None
+    digits = re.sub(r"[^\d]", "", str(raw))
+    if not digits:
+        return None
+    try:
+        pop = int(digits)
+        return pop if pop > 0 else None
+    except ValueError:
+        return None
+
+
+def compute_rank(kind: str, population: int | None, has_bn: bool) -> float:
+    rank = BASE_RANK.get(kind, 100.0)
+    if population and population > 0:
+        rank += min(150.0, 20.0 * math.log10(population))
+    if has_bn:
+        rank += 5.0
+    return round(rank, 1)
+
+
+def haversine_km(lon1: float, lat1: float, lon2: float, lat2: float) -> float:
+    r_km = 6371.0
+    p1, p2 = math.radians(lat1), math.radians(lat2)
+    dp = math.radians(lat2 - lat1)
+    dl = math.radians(lon2 - lon1)
+    a = math.sin(dp / 2.0) ** 2 + math.cos(p1) * math.cos(p2) * math.sin(dl / 2.0) ** 2
+    return 2.0 * r_km * math.asin(min(1.0, math.sqrt(max(0.0, a))))
+
+
+def _norm_key(label: dict[str, Any]) -> str:
+    en = (label.get("name_en") or "").strip().lower()
+    en = re.sub(r"\s+", " ", en)
+    return en or (label.get("name_bn") or "").strip()
+
+
+def deduplicate_labels(labels: list[dict[str, Any]], radius_km: float = 1.0) -> list[dict[str, Any]]:
+    """Drop duplicate same-name points within `radius_km`, keeping highest rank and preserving Bangla."""
+    ordered = sorted(
+        labels,
+        key=lambda item: (float(item.get("rank", 0.0)), 1 if item.get("name_bn") else 0),
+        reverse=True,
+    )
+    cell_deg = max(0.01, radius_km / 90.0)
+    buckets: dict[tuple[str, int, int], list[dict[str, Any]]] = {}
+    kept: list[dict[str, Any]] = []
+
+    for item in ordered:
+        key = _norm_key(item)
+        if not key:
+            continue
+        lon = float(item["lon"])
+        lat = float(item["lat"])
+        gx = math.floor(lon / cell_deg)
+        gy = math.floor(lat / cell_deg)
+
+        duplicate_of: dict[str, Any] | None = None
+        for dx in (-1, 0, 1):
+            for dy in (-1, 0, 1):
+                for existing in buckets.get((key, gx + dx, gy + dy), ()):
+                    if haversine_km(lon, lat, float(existing["lon"]), float(existing["lat"])) <= radius_km:
+                        duplicate_of = existing
+                        break
+                if duplicate_of is not None:
+                    break
+            if duplicate_of is not None:
+                break
+
+        if duplicate_of is not None:
+            if not duplicate_of.get("name_bn") and item.get("name_bn"):
+                duplicate_of["name_bn"] = item["name_bn"]
+            if duplicate_of.get("population") is None and item.get("population") is not None:
+                duplicate_of["population"] = item["population"]
+            continue
+
+        entry = dict(item)
+        kept.append(entry)
+        buckets.setdefault((key, gx, gy), []).append(entry)
+
+    return kept
+
+
+def _scan_osm_pbf(pbf_path: Path, bbox: tuple[float, float, float, float]) -> tuple[list[dict[str, Any]], dict[str, tuple[float, float, str]]]:
+    """Use C++-level osmium FileProcessor filters so the 356 MB PBF parses in seconds."""
+    west, south, east, north = bbox
+    items: list[dict[str, Any]] = []
+    name_to_bn: dict[str, tuple[float, float, str]] = {}
+
+    # Pass 1: admin relations -> map admin_centre/label node IDs to union/upazila/district tags
+    rel_level_map = {"4": "division", "5": "district", "6": "upazila", "7": "upazila", "8": "union"}
+    rel_node_meta: dict[int, tuple[str, str | None, str | None, int | None]] = {}
+    rel_fp = (
+        osmium.FileProcessor(str(pbf_path), osmium.osm.RELATION)
+        .with_filter(osmium.filter.EmptyTagFilter().enable_for(osmium.osm.RELATION))
+        .with_filter(osmium.filter.KeyFilter("admin_level"))
+    )
+    for rel in rel_fp:
+        al = (rel.tags.get("admin_level") or "").strip()
+        kind = rel_level_map.get(al)
+        if not kind:
+            continue
+        en, bn = extract_bilingual_names(rel.tags.get("name"), rel.tags.get("name:en"), rel.tags.get("name:bn"))
+        if not en:
+            continue
+        pop = _parse_population(rel.tags.get("population"))
+        for mem in rel.members:
+            if mem.type == "n" and mem.role in ("admin_centre", "label"):
+                rel_node_meta[int(mem.ref)] = (kind, en, bn, pop)
+                break
+
+    # Pass 2: all place/admin-tagged nodes
+    node_fp = (
+        osmium.FileProcessor(str(pbf_path), osmium.osm.NODE)
+        .with_filter(osmium.filter.EmptyTagFilter().enable_for(osmium.osm.NODE))
+        .with_filter(osmium.filter.KeyFilter("place", "admin_level"))
+    )
+    seen_node_ids: set[int] = set()
+    for n in node_fp:
+        if not n.location.valid():
+            continue
+        lon, lat = float(n.location.lon), float(n.location.lat)
+        if not (west <= lon <= east and south <= lat <= north):
+            continue
+        place = (n.tags.get("place") or "").strip().lower()
+        admin_level = (n.tags.get("admin_level") or "").strip()
+        if place == "hamlet":
+            continue
+
+        if place in ("city", "town", "village"):
+            kind = place
+        elif place in ("suburb", "quarter", "neighbourhood"):
+            kind = "suburb"
+        elif place in ("state", "division") or admin_level == "4":
+            kind = "division"
+        elif place == "district" or admin_level == "5":
+            kind = "district"
+        elif place in ("county", "municipality", "subdistrict") or admin_level in ("6", "7"):
+            kind = "upazila"
+        elif admin_level == "8":
+            kind = "union"
+        else:
+            continue
+
+        en, bn = extract_bilingual_names(n.tags.get("name"), n.tags.get("name:en"), n.tags.get("name:bn"))
+        if not en:
+            continue
+        seen_node_ids.add(int(n.id))
+        if bn:
+            name_to_bn.setdefault(en.lower(), (lon, lat, bn))
+        pop = _parse_population(n.tags.get("population"))
+        entry: dict[str, Any] = {
+            "name_en": en,
+            "name_bn": bn,
+            "kind": kind,
+            "lon": round(lon, 4),
+            "lat": round(lat, 4),
+            "rank": compute_rank(kind, pop, bool(bn)),
+        }
+        if pop is not None:
+            entry["population"] = pop
+        items.append(entry)
+
+    # Pass 3: coordinates for relation admin_centre/label nodes that lacked a `place` tag
+    missing_ids = [nid for nid in rel_node_meta if nid not in seen_node_ids]
+    if missing_ids:
+        id_fp = osmium.FileProcessor(str(pbf_path), osmium.osm.NODE).with_filter(osmium.filter.IdFilter(missing_ids))
+        for n in id_fp:
+            if not n.location.valid():
+                continue
+            lon, lat = float(n.location.lon), float(n.location.lat)
+            if not (west <= lon <= east and south <= lat <= north):
+                continue
+            kind, en, bn, pop = rel_node_meta[int(n.id)]
+            if bn and en:
+                name_to_bn.setdefault(en.lower(), (lon, lat, bn))
+            entry = {
+                "name_en": en,
+                "name_bn": bn,
+                "kind": kind,
+                "lon": round(lon, 4),
+                "lat": round(lat, 4),
+                "rank": compute_rank(kind, pop, bool(bn)),
+            }
+            if pop is not None:
+                entry["population"] = pop
+            items.append(entry)
+
+    return items, name_to_bn
+
+
+def _scan_admin_relation_names(pbf_path: Path) -> dict[str, dict[str, set[str]]]:
+    """{level_kind: {english name lower: {bangla names}}} from every OSM admin relation (no geometry needed)."""
+    out: dict[str, dict[str, set[str]]] = {"district": {}, "upazila": {}, "union": {}}
+    level_kind = {"5": "district", "6": "upazila", "7": "upazila", "8": "union"}
+    fp = (
+        osmium.FileProcessor(str(pbf_path), osmium.osm.RELATION)
+        .with_filter(osmium.filter.EmptyTagFilter().enable_for(osmium.osm.RELATION))
+        .with_filter(osmium.filter.KeyFilter("admin_level"))
+    )
+    for rel in fp:
+        kind = level_kind.get((rel.tags.get("admin_level") or "").strip())
+        if not kind:
+            continue
+        en, bn = extract_bilingual_names(rel.tags.get("name"), rel.tags.get("name:en"), rel.tags.get("name:bn"))
+        if not en or not bn or not BENGALI_RE.search(bn) or BENGALI_RE.search(en):
+            continue
+        for key in {en.lower(), re.sub(r"\s+(upazila|union|union parishad|sadar upazila|thana)$", "", en.lower())}:
+            out[kind].setdefault(key, set()).add(bn)
+    return out
+
+
+def _unique_bn(names: dict[str, set[str]], key: str) -> str | None:
+    """Bangla name only when every OSM relation with this English name agrees (no guessing between namesakes)."""
+    hits = names.get(key.lower()) or set()
+    return next(iter(hits)) if len(hits) == 1 else None
+
+
+def _load_union_file_labels(name_to_bn: dict[str, tuple[float, float, str]],
+                            rel_names: dict[str, dict[str, set[str]]]) -> list[dict[str, Any]]:
+    """All 64 districts (dissolved from unions) and every union, from the nationwide union file."""
+    if not UNION_FILE_PATH.is_file():
+        return []
+    from shapely.ops import unary_union
+    raw = json.loads(UNION_FILE_PATH.read_text(encoding="utf-8"))
+    by_district: dict[str, list] = {}
+    labels: list[dict[str, Any]] = []
+    for feat in raw.get("features", []):
+        props = feat.get("properties") or {}
+        geom = feat.get("geometry")
+        if not geom:
+            continue
+        try:
+            g = shape(geom)
+        except Exception:
+            continue
+        dist = GADM_DISTRICT_FIX.get(props.get("NAME_2") or "", props.get("NAME_2") or "")
+        if dist:
+            by_district.setdefault(dist, []).append(g)
+        name_en = _clean_text(props.get("NAME_4"))
+        if not name_en or (props.get("ENGTYPE_4") or "Union") != "Union":
+            continue
+        rep = g.representative_point()
+        lon, lat = round(float(rep.x), 4), round(float(rep.y), 4)
+        bn = None
+        hit = name_to_bn.get(name_en.lower())
+        if hit and haversine_km(lon, lat, hit[0], hit[1]) <= 6.0:
+            bn = hit[2]
+        bn = bn or _unique_bn(rel_names.get("union", {}), name_en)
+        labels.append({"name_en": name_en, "name_bn": bn, "kind": "union", "lon": lon, "lat": lat,
+                       "rank": compute_rank("union", None, bool(bn)) + 5.0})
+    for dist, geoms in by_district.items():
+        try:
+            rep = unary_union([x.buffer(0) for x in geoms]).representative_point()
+        except Exception:
+            continue
+        bn = DISTRICT_BN.get(dist) or _unique_bn(rel_names.get("district", {}), dist)
+        labels.append({"name_en": dist, "name_bn": bn, "kind": "district", "lon": round(float(rep.x), 4),
+                       "lat": round(float(rep.y), 4), "rank": compute_rank("district", None, bool(bn)) + 20.0})
+    return labels
+
+
+def _country_clip_tree() -> STRtree | None:
+    if not ADM3_PATH.is_file():
+        return None
+    raw = json.loads(ADM3_PATH.read_text(encoding="utf-8"))
+    geoms = []
+    for f in raw.get("features", []):
+        if f.get("geometry"):
+            try:
+                geoms.append(shape(f["geometry"]).buffer(0.025))
+            except Exception:
+                continue
+    return STRtree(geoms) if geoms else None
+
+
+def _load_adm_labels(name_to_bn: dict[str, tuple[float, float, str]],
+                     rel_names: dict[str, dict[str, set[str]]] | None = None) -> list[dict[str, Any]]:
+    rel_names = rel_names or {}
+    labels: list[dict[str, Any]] = []
+
+    if ADM3_PATH.is_file():
+        raw = json.loads(ADM3_PATH.read_text(encoding="utf-8"))
+        for feat in raw.get("features", []):
+            props = feat.get("properties") or {}
+            name_en = _clean_text(props.get("shapeName"))
+            geom = feat.get("geometry")
+            if not name_en or not geom:
+                continue
+            try:
+                rep = shape(geom).representative_point()
+                lon, lat = round(float(rep.x), 4), round(float(rep.y), 4)
+            except Exception:
+                continue
+            bn = (_clean_text(props.get("name_bn") or props.get("shapeName_bn")) or MAJOR_BN_MAP.get(name_en.lower())
+                  or _unique_bn(rel_names.get("upazila", {}), name_en))
+            if not bn:
+                hit = name_to_bn.get(name_en.lower()) or name_to_bn.get(f"{name_en.lower()} upazila")
+                if hit and haversine_km(lon, lat, hit[0], hit[1]) <= 20.0:
+                    bn = hit[2]
+            labels.append({
+                "name_en": name_en,
+                "name_bn": bn,
+                "kind": "upazila",
+                "lon": lon,
+                "lat": lat,
+                "rank": compute_rank("upazila", None, bool(bn)) + 15.0,
+            })
+
+    if ADM4_PILOTS_PATH.is_file():
+        raw4 = json.loads(ADM4_PILOTS_PATH.read_text(encoding="utf-8"))
+        for feat in raw4.get("features", []):
+            props = feat.get("properties") or {}
+            name_en = _clean_text(props.get("shapeName"))
+            geom = feat.get("geometry")
+            if not name_en or not geom:
+                continue
+            try:
+                rep = shape(geom).representative_point()
+                lon, lat = round(float(rep.x), 4), round(float(rep.y), 4)
+            except Exception:
+                continue
+            hit = name_to_bn.get(name_en.lower()) or name_to_bn.get(f"{name_en.lower()} union")
+            bn = hit[2] if (hit and haversine_km(lon, lat, hit[0], hit[1]) <= 15.0) else None
+            labels.append({
+                "name_en": name_en,
+                "name_bn": bn,
+                "kind": "union",
+                "lon": lon,
+                "lat": lat,
+                "rank": compute_rank("union", None, bool(bn)) + 15.0,
+            })
+
+    return labels
+
+
+def build_place_labels(
+    *,
+    pbf_path: Path = OSM_PBF_PATH,
+    out_json: Path = PLACE_LABELS_PATH,
+    out_gz: Path = PLACE_LABELS_GZ_PATH,
+) -> dict[str, Any]:
+    name_to_bn: dict[str, tuple[float, float, str]] = {}
+    combined: list[dict[str, Any]] = []
+    if pbf_path.is_file():
+        print(f"Scanning OSM places & admin relations in {pbf_path}...", flush=True)
+        osm_items, name_to_bn = _scan_osm_pbf(pbf_path, BANGLADESH_BBOX)
+        combined.extend(osm_items)
+        print(f"  OSM items extracted: {len(osm_items):,}", flush=True)
+    else:
+        print(f"WARNING: {pbf_path} not found; building from ADM boundaries only.", flush=True)
+
+    rel_names = _scan_admin_relation_names(pbf_path) if pbf_path.is_file() else {}
+    combined.extend(_load_adm_labels(name_to_bn, rel_names))
+    union_file_labels = _load_union_file_labels(name_to_bn, rel_names)
+    combined.extend(union_file_labels)
+    have_districts = {it["name_en"].lower() for it in union_file_labels if it["kind"] == "district"}
+
+    seen_divisions = {it["name_en"].lower() for it in combined if it["kind"] == "division"}
+    for div in DIVISIONS_FALLBACK:
+        if div["name_en"].lower() not in seen_divisions:
+            combined.append({
+                "name_en": div["name_en"],
+                "name_bn": div["name_bn"],
+                "kind": "division",
+                "lon": div["lon"],
+                "lat": div["lat"],
+                "population": div["pop"],
+                "rank": compute_rank("division", div["pop"], True) + 20.0,
+            })
+
+    # Deduplicate divisions across wide radius (60 km) so each of the 8 divisions appears once
+    divs_only = [it for it in combined if it["kind"] == "division"]
+    non_divs = [it for it in combined if it["kind"] != "division"]
+    combined = deduplicate_labels(divs_only, radius_km=80.0) + non_divs
+
+    for d_en, d_lon, d_lat in DISTRICT_COORDS:
+        if d_en.lower() in have_districts:
+            continue  # the union file gives every district a point inside its own boundary
+        d_bn = MAJOR_BN_MAP.get(d_en.lower())
+        combined.append({
+            "name_en": d_en,
+            "name_bn": d_bn,
+            "kind": "district",
+            "lon": round(d_lon, 4),
+            "lat": round(d_lat, 4),
+            "rank": compute_rank("district", None, bool(d_bn)) + 20.0,
+        })
+
+    clip_tree = _country_clip_tree()
+    if clip_tree is not None:
+        combined = [
+            it for it in combined
+            if it["kind"] in ("division", "district")
+            or len(clip_tree.query(Point(it["lon"], it["lat"]), predicate="intersects")) > 0
+        ]
+
+    if have_districts:
+        combined = [it for it in combined
+                    if it["kind"] != "district" or it in union_file_labels or it["name_en"].lower() not in have_districts]
+
+    # a "Bangla" name must contain Bangla letters (a few OSM name:bn tags are Latin)
+    for it in combined:
+        if it.get("name_bn") and not BENGALI_RE.search(it["name_bn"]):
+            it["name_bn"] = None
+        elif it.get("name_bn") and it["kind"] in ("upazila", "union"):
+            # English labels carry no "Upazila"/"Union" suffix; match that in Bangla
+            it["name_bn"] = re.sub(r"\s*(উপজেলা|ইউনিয়ন|ইউনিয়ন পরিষদ)$", "", it["name_bn"]).strip() or it["name_bn"]
+
+    deduped = deduplicate_labels(combined, radius_km=1.0)
+    deduped.sort(key=lambda item: float(item.get("rank", 0.0)), reverse=True)
+
+    counts = Counter(item["kind"] for item in deduped)
+    bn_count = sum(1 for item in deduped if item.get("name_bn"))
+    payload: dict[str, Any] = {
+        "count": len(deduped),
+        "counts_by_kind": dict(sorted(counts.items())),
+        "bangla_coverage_pct": round(100.0 * bn_count / max(1, len(deduped)), 1),
+        "sources": [
+            "OpenStreetMap places (ODbL)",
+            "geoBoundaries Bangladesh ADM3 & pilot ADM4 (CC BY 3.0 IGO)",
+            "GADM-based union boundaries (bamis_admin; non-commercial use) for all 64 districts and nationwide unions",
+        ],
+        "labels": deduped,
+    }
+
+    out_json.parent.mkdir(parents=True, exist_ok=True)
+    raw_bytes = json.dumps(payload, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
+    tmp_json = out_json.with_suffix(".json.tmp")
+    tmp_json.write_bytes(raw_bytes)
+    tmp_json.replace(out_json)
+
+    gz_bytes = gzip.compress(raw_bytes, compresslevel=9)
+    tmp_gz = out_gz.with_suffix(".gz.tmp")
+    tmp_gz.write_bytes(gz_bytes)
+    tmp_gz.replace(out_gz)
+
+    gz_mb = len(gz_bytes) / (1024.0 * 1024.0)
+    print(
+        f"Wrote {out_json} ({len(raw_bytes) / 1024:.1f} KiB) & {out_gz} ({gz_mb:.2f} MiB): "
+        f"{len(deduped):,} labels, {payload['bangla_coverage_pct']}% with Bangla; kinds={payload['counts_by_kind']}",
+        flush=True,
+    )
+    if gz_mb >= 3.0:
+        raise RuntimeError(f"place_labels.json.gz exceeded 3 MB target ({gz_mb:.2f} MiB)")
+    return payload
+
+
+if __name__ == "__main__":
+    build_place_labels()

@@ -36,6 +36,7 @@ const DEFAULT_LAYERS: Record<LayerKey, boolean> = {
   hydrobasins: false,
   'real-erosion': false,
   'cegis-hotspots': false,
+  'cegis-2026': false,
   'erosion-probability': false,
   'bank-risk': false,
   'canal-fill-risk': true,
@@ -85,6 +86,7 @@ export function App() {
   const [hydroBasins, setHydroBasins] = useState<GeoJSON.FeatureCollection | null>(null);
   const [realErosion, setRealErosion] = useState<GeoJSON.FeatureCollection | null>(null);
   const [cegisHotspots, setCegisHotspots] = useState<GeoJSON.FeatureCollection | null>(null);
+  const [cegis2026, setCegis2026] = useState<any>(null);
   const [erosionProb, setErosionProb] = useState<GeoJSON.FeatureCollection | null>(null);
   const [bankRisk, setBankRisk] = useState<GeoJSON.FeatureCollection | null>(null);
   const [canalFillRisk, setCanalFillRisk] = useState<GeoJSON.FeatureCollection | null>(null);
@@ -235,6 +237,11 @@ export function App() {
     if (!visibleLayers['cegis-hotspots'] || cegisHotspots) return;
     api.getCegisHotspotsGeoJson().then(setCegisHotspots).catch(() => setCegisHotspots(null));
   }, [visibleLayers, cegisHotspots]);
+
+  useEffect(() => {
+    if (!visibleLayers['cegis-2026'] || cegis2026) return;
+    api.getCegis2026GeoJson().then(setCegis2026).catch(() => setCegis2026(null));
+  }, [visibleLayers, cegis2026]);
 
   useEffect(() => {
     if (!visibleLayers['erosion-probability'] || erosionProb) return;
@@ -757,6 +764,7 @@ export function App() {
             hydroBasins={hydroBasins}
             realErosion={realErosion}
             cegisHotspots={cegisHotspots}
+            cegis2026={cegis2026}
             erosionProb={erosionProb}
             bankRisk={bankRisk}
             canalFillRisk={visibleLayers['canal-fill-risk'] ? canalFillRisk : null}
@@ -838,7 +846,7 @@ export function App() {
 
         {/* Hydrology & Bank-Shift Tab */}
         {activeTab === 'hydrology' && (
-          <SectionIntro title={tt('Flood, rain and riverbank warnings', 'বন্যা, বৃষ্টি ও নদীভাঙনের সতর্কতা')} text={tt('Rain so far, the chance of flooding in the next two weeks, and where riverbanks or canals are changing. These are estimates; follow official FFWC and BWDB warnings.', 'এ পর্যন্ত বৃষ্টি, আগামী দুই সপ্তাহে বন্যার সম্ভাবনা, আর কোথায় নদীতীর বা খাল বদলাচ্ছে। এগুলো অনুমান; সরকারি FFWC ও পানি উন্নয়ন বোর্ডের সতর্কতা মেনে চলুন।')} />
+          <SectionIntro title={tt('Flood, rain and riverbank warnings', 'বন্যা, বৃষ্টি ও নদীভাঙনের সতর্কতা')} text={tt('Rain so far, the chance the river rises to its flood level in the next two weeks, and where riverbanks or canals are changing. These are estimates; follow official FFWC and BWDB warnings.', 'এ পর্যন্ত বৃষ্টি, আগামী দুই সপ্তাহে নদীর পানি স্বাভাবিক বন্যা-স্তর ছাড়ানোর সম্ভাবনা, আর কোথায় নদীতীর বা খাল বদলাচ্ছে। এগুলো অনুমান; সরকারি FFWC ও পানি উন্নয়ন বোর্ডের সতর্কতা মেনে চলুন।')} />
         )}
         {activeTab === 'hydrology' && (
           <HydrologyPanel

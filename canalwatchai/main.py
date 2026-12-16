@@ -410,6 +410,15 @@ def cegis_hotspots_geojson() -> dict[str, Any]:
     return result
 
 
+@app.get("/api/v1/reference/cegis-2026/geojson")
+def cegis_2026_geojson() -> dict[str, Any]:
+    """CEGIS 2026 predicted erosion areas at upazila level (scripts/build_cegis_2026_sites.py)."""
+    path = settings.DATA_DIR / "reference" / "cegis_2026" / "cegis_2026_sites.geojson"
+    if not path.is_file():
+        raise HTTPException(404, "The CEGIS 2026 layer is not built: run scripts/build_cegis_2026_sites.py.")
+    return json.loads(path.read_text(encoding="utf-8"))
+
+
 @app.get("/api/v1/reference/glofas-cell-review/geojson")
 def glofas_cell_review_geojson() -> dict[str, Any]:
     path = ROOT / "artifacts" / "glofas-cell-review-2026-11-06" / "glofas-cells.geojson"

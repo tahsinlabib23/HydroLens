@@ -30,6 +30,8 @@ export const api = {
   getRegions: () => fetchJson<RegionItem[]>('/api/v1/regions'),
   getBangladeshBasemap: () =>
     fetchJson<any>('/api/v1/reference/bangladesh-basemap?v=20261125-1to1', { cache: 'no-store' }),
+  getPlaceLabels: () =>
+    fetchJson<any>('/api/v1/basemap/place-labels'),
 
   getAnalyses: (regionId: string, limit = 100) =>
     fetchJson<AnalysisSummary[]>(
@@ -51,6 +53,7 @@ export const api = {
     fetchJson<GeoJSON.FeatureCollection>(`/api/v1/reference/hydrorivers/${encodeURIComponent(regionId)}/geojson`),
   getRealErosionGeoJson: () => fetchJson<GeoJSON.FeatureCollection>('/api/v1/reference/real-erosion/geojson'),
   getCegisHotspotsGeoJson: () => fetchJson<GeoJSON.FeatureCollection>('/api/v1/reference/cegis-hotspots/geojson'),
+  getCegis2026GeoJson: () => fetchJson<any>('/api/v1/reference/cegis-2026/geojson'),
   getErosionProbabilityGeoJson: () => fetchJson<GeoJSON.FeatureCollection>('/api/v1/reference/erosion-probability/geojson'),
   getBankRiskGeoJson: () => fetchJson<GeoJSON.FeatureCollection>('/api/v1/reference/bank-risk/geojson'),
   getHydroBasinsGeoJson: (regionId: string) =>

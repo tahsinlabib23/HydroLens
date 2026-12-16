@@ -85,7 +85,7 @@ export function ForecastSuiteCards({ region, activeModule }: ForecastSuiteCardsP
 
   return (
     <div className="space-y-5">
-      {/* 1. Chance of flooding in the next 14 days Card */}
+      {/* 1. River flood-level outlook, next 14 days */}
       <div className="bg-white border border-emerald-950/10 rounded-2xl p-5 shadow-sm space-y-4">
         <div className="flex flex-wrap items-start justify-between gap-3">
           <div className="flex items-start gap-3">
@@ -94,14 +94,15 @@ export function ForecastSuiteCards({ region, activeModule }: ForecastSuiteCardsP
             </div>
             <div>
               <h3 className="text-base font-bold text-ink inline-flex items-center gap-1.5">
-                Chance of flooding in the next 14 days
+                Will the river reach its flood level? (next 14 days)
                 <InfoTip text="Uses the forecast flow of the nearest big river, rain falling upstream, how wet the soil already is, how often this place flooded before, and the homes nearby. (Sources: GloFAS, JRC, OpenStreetMap.)" />
               </h3>
               <p className="text-xs text-slate-500 mt-0.5">
                 Based on how much water the main river carries, rain upstream and how wet the soil is near <strong>{region?.label || 'this area'}</strong>.
               </p>
               <p className="text-xs text-slate-700 mt-1">
-                Experimental flood estimate. See{' '}
+                This is about the river level, not which land goes under water: fields and homes can flood days
+                after the river peaks, or not at all behind embankments. Experimental; see{' '}
                 <a href="/forecast-skill" className="font-bold underline">Jamuna forecast evidence</a>
                 {' '}or the <a href="https://ffwc.gov.bd/" className="font-bold underline">official FFWC warnings</a>.
               </p>
@@ -118,7 +119,7 @@ export function ForecastSuiteCards({ region, activeModule }: ForecastSuiteCardsP
               <span className={`px-2.5 py-1 rounded-full text-xs font-extrabold capitalize ${tierBadge(flood.peak_risk_tier)}`}>
                 {floodScoreLabels[flood.peak_risk_tier] || 'Model score'} ·{' '}
                 {flood.model_mode === 'glofas_rp2_exceedance_v4'
-                  ? `${Math.round(flood.peak_risk_score)}% chance of 2-yr flood`
+                  ? `${Math.round(flood.peak_risk_score)}% chance river passes its 2-yr flood level`
                   : `${Math.round(flood.peak_risk_score)}/100`}
               </span>
               {flood.statistical_outlook?.status === 'available' && (
@@ -215,6 +216,56 @@ export function ForecastSuiteCards({ region, activeModule }: ForecastSuiteCardsP
                 </div>
               </div>
             </div>
+
+            {flood.haor_advisory && (
+              <div
+                className={`p-3 rounded-xl border text-xs space-y-1.5 ${
+                  flood.haor_advisory.tier === 'high'
+                    ? 'bg-red-50/90 border-red-300 text-red-950'
+                    : flood.haor_advisory.tier === 'watch'
+                      ? 'bg-amber-50/90 border-amber-300 text-amber-950'
+                      : flood.haor_advisory.tier === 'low'
+                        ? 'bg-emerald-50/70 border-emerald-200 text-emerald-950'
+                        : 'bg-slate-50 border-slate-200 text-slate-700'
+                }`}
+              >
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="font-bold flex items-center gap-1.5">
+                    <AlertTriangle className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                    <span>{flood.haor_advisory.headline}</span>
+                  </div>
+                  <div className="flex flex-wrap items-center gap-1.5 text-2xs font-bold">
+                    <span className="px-2 py-0.5 rounded-full bg-white/80 border border-black/10">
+                      {flood.haor_advisory.lead_hours}h lead
+                    </span>
+                    {flood.haor_advisory.active_season && flood.haor_advisory.prob_72h != null && (
+                      <span className="px-2 py-0.5 rounded-full bg-white/80 border border-black/10">
+                        72-hour chance {Math.round(100 * flood.haor_advisory.prob_72h)}%
+                      </span>
+                    )}
+                    {flood.haor_advisory.meghalaya_rain_3d_mm != null && (
+                      <span className="px-2 py-0.5 rounded-full bg-white/80 border border-black/10">
+                        Hill rain forecast (Meghalaya): {flood.haor_advisory.meghalaya_rain_3d_mm} mm in 3 days ·{' '}
+                        {flood.haor_advisory.meghalaya_rain_7d_mm ?? '—'} mm in 7 days
+                      </span>
+                    )}
+                    {flood.haor_advisory.past_upstream_rain_3d_mm != null && (
+                      <span className="px-2 py-0.5 rounded-full bg-white/80 border border-black/10">
+                        Rain upstream, past 3 / 7 days: {flood.haor_advisory.past_upstream_rain_3d_mm} /{' '}
+                        {flood.haor_advisory.past_upstream_rain_7d_mm ?? '—'} mm
+                      </span>
+                    )}
+                  </div>
+                </div>
+                <p className="leading-relaxed opacity-90">{flood.haor_advisory.farmer_guidance}</p>
+                {flood.haor_advisory.active_season && (
+                  <p className="text-2xs opacity-80">
+                    The warning level comes from the flash-flood model's 72-hour chance (40% or more = warning, 20% or more = watch).
+                    Hill rain is shown for context only.
+                  </p>
+                )}
+              </div>
+            )}
 
             {flood.statistical_outlook?.status === 'available' && flood.statistical_outlook?.forecast_rain_mm && (
               <div className="px-3 py-2 rounded-xl bg-indigo-50/70 border border-indigo-200/80 text-xs text-indigo-950 flex flex-wrap items-center justify-between gap-2">
@@ -374,8 +425,8 @@ export function ForecastSuiteCards({ region, activeModule }: ForecastSuiteCardsP
                     <YAxis tick={{ fontSize: 12 }} />
                     <Tooltip
                       formatter={(val: any, name: any) => [
-                        `${Number(val).toLocaleString()} ${name === 'risk' ? (flood?.model_mode === 'glofas_rp2_exceedance_v4' ? '% chance of 2-yr flood' : '/100') : 'm³/s'}`,
-                        name === 'median' ? 'Median Flow' : name === 'p75' ? '75th % High Flow' : 'Flood Risk',
+                        `${Number(val).toLocaleString()} ${name === 'risk' ? (flood?.model_mode === 'glofas_rp2_exceedance_v4' ? '% chance river passes 2-yr flood level' : '/100') : 'm³/s'}`,
+                        name === 'median' ? 'Typical river flow' : name === 'p75' ? 'High-end river flow' : 'Chance of flood level',
                       ]}
                     />
                     <Area type="monotone" dataKey="p75" stroke="#7dd3fc" strokeWidth={1.2} fill="url(#glofasBand)" />

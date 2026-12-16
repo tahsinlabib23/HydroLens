@@ -41,3 +41,37 @@ def bangladesh_waterways_bbox(
     if east <= west or north <= south:
         return {"type": "FeatureCollection", "features": [], "count": 0, "truncated": False}
     return basemap.query_waterways_bbox(west, south, east, north, zoom=zoom, limit=limit)
+
+
+_PLACE_LABELS_ETAG: str | None = None
+
+
+@router.get("/api/v1/basemap/place-labels")
+def basemap_place_labels(request: Request, response: Response) -> Any:
+    """Serve compact multi-zoom bilingual place labels from the fixed local dataset.
+
+    Browsers revalidate every time (ETag from the file), so a rebuilt label file shows up at once instead of after
+    an hour-long cache; unchanged files cost a 304 with no body."""
+    src = basemap.PLACE_LABELS_GZ_PATH if basemap.PLACE_LABELS_GZ_PATH.is_file() else basemap.PLACE_LABELS_PATH
+    try:
+        st = src.stat()
+        etag = f'"pl-{int(st.st_mtime)}-{st.st_size}"'
+    except OSError:
+        etag = None
+    global _PLACE_LABELS_ETAG
+    if etag != _PLACE_LABELS_ETAG:  # file rebuilt since last request: drop the in-memory copies
+        basemap.load_place_labels.cache_clear()
+        basemap.load_place_labels_gzip_bytes.cache_clear()
+        _PLACE_LABELS_ETAG = etag
+    cache_headers = {"Cache-Control": "no-cache", "Vary": "Accept-Encoding"}
+    if etag:
+        cache_headers["ETag"] = etag
+        if (request.headers.get("if-none-match") or "") == etag:
+            return Response(status_code=304, headers=cache_headers)
+    accept_encoding = (request.headers.get("accept-encoding") or "").lower()
+    if "gzip" in accept_encoding:
+        gz_bytes = basemap.load_place_labels_gzip_bytes()
+        return Response(content=gz_bytes, media_type="application/json",
+                        headers={"Content-Encoding": "gzip", **cache_headers})
+    response.headers.update(cache_headers)
+    return basemap.load_place_labels()

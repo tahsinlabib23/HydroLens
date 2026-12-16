@@ -159,6 +159,19 @@ All 31 layers were rebuilt with this model (16 Dec 2026).
 
 Script: `scripts/tag_pond_loss_causes.py` (also runnable via `scripts/build_pond_loss_layers.py --tag-causes`). Map UI: `frontend/src/components/map/BangladeshMap.tsx`.
 
+**How the map shows the hint (16 Dec 2026).** About 6 in 10 flagged spots are not real changes. A dry field or bare bank also reads as "not plants" to radar, so it would wrongly get "likely fill". The popup therefore makes a conditional claim, in English or Bangla to match the app's language:
+- **Likely fill:** "If this is a real change, radar suggests earth or sand filling rather than plants. A dry field or bare bank can look the same, so check on the ground."
+- **Likely plants:** "If this is a real change, radar suggests plants (such as water hyacinth) rather than earth filling."
+- **Unclear:** "Radar cannot tell whether this is plants or earth filling."
+
+The radar probability is no longer shown in the popup or the hover label.
+
+**Cut-off check, each site held out.** I re-ran the cut-off check holding each of the 20 sites out:
+- "Likely plants" was right 74% of the time (43 points), against a 62% base rate.
+- "Likely fill" was right 80% of the time (10 points), against a 38% base rate.
+
+The in-sample figures of 83% and 75% hold up roughly. "Likely fill" is the more informative tag.
+
 1. **Separating plants from earth fill on real spots (`choked` vs `filled`):**
    - `sar_v3_no_prior` (`unet_sar_monsoon_v3.pt`, radar-only 2-date Sentinel-1 with optical priors zeroed) scores **AUC `0.779`** across all 85 labelled choked/filled points (`53` choked, `32` filled) and **`0.802`** on the 46 user-verified points.
    - Thresholds (`P(choked) >= 0.45` $\to$ `Likely plants`; `<= 0.15` $\to$ `Likely fill`; middle $\to$ `Unclear / mixed`) yield `83%` plants precision and `75%` fill precision on the 85-point test.

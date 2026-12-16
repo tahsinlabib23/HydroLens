@@ -56,6 +56,7 @@ LABELS = {
     "padma_23p62_90p04": "Padma · below Goalundo", "padma_rajbari": "Padma · Rajbari / Goalundo",
     "padma_munshiganj": "Padma · Louhajang / Munshiganj", "padma_shariatpur": "Padma · Naria / Shariatpur",
     "padma_rajshahi": "Padma · Rajshahi", "teesta_dalia": "Teesta · Dalia",
+    "ganges_hardinge": "Ganges · Hardinge Bridge", "ganges_pabna": "Ganges · Pabna / Kushtia",
 }
 
 

@@ -67,6 +67,20 @@ def get_erosion_2d_forecast(region_id: str):
     return erosion_2d.compute_erosion_2d(region)
 
 
+@router.get("/api/v1/forecasts/flood-susceptibility/{region_id}")
+def get_flood_susceptibility(region_id: str):
+    """Low-lying terrain flood susceptibility (HAND) checked against Sentinel-1 (build_hand_flood_layers.py)."""
+    import json
+    import re
+
+    if not re.fullmatch(r"[A-Za-z0-9_\-]+", region_id):
+        raise HTTPException(400, "Bad region id")
+    path = settings.DATA_DIR / "research" / "hand_flood" / f"{region_id}.geojson"
+    if not path.is_file():
+        return {"type": "FeatureCollection", "features": [], "meta": {"region_id": region_id, "status": "not_built"}}
+    return json.loads(path.read_text(encoding="utf-8"))
+
+
 @router.get("/api/v1/forecast-log/scorecard")
 def get_forecast_log_scorecard():
     """Running score of forecasts the app actually issued (filled in by scripts/score_forecast_log.py)."""

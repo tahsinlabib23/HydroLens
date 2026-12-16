@@ -46,6 +46,8 @@ REACHES = [
     ("padma_23p62_90p04", RL, "padma", "no_change"), ("padma_rajbari", RL, "padma", "no_change"),
     ("padma_munshiganj", RL, "padma", "no_change"), ("padma_shariatpur", RL, "padma", "no_change"),
     ("padma_rajshahi", RL, "padma", "no_change"),  # added after the fits (independent check: padma-rajshahi.md)
+    # Ganges between Kushtia and Pabna, added after the fits for the CEGIS 2026 sites (ganges-kushtia-pabna.md)
+    ("ganges_hardinge", RL, "padma", "no_change"), ("ganges_pabna", RL, "padma", "no_change"),
     ("teesta_dalia", RL, "teesta", "no_change"),
 ]
 

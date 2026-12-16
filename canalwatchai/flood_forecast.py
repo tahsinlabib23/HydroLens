@@ -826,10 +826,116 @@ def _state_outlook(
         "loyo_skill": model.get("loyo_skill"),
         "upstream_discharge_m3s": round(up_q[up_past[-1]], 1),
         "upstream_vs_rp2_pct": round(up_q[up_past[-1]] / float(up_rp2) * 100.0, 1),
+        "past_upstream_rain_mm": {
+            "3d": round(sum(up_past_rain[-3:]), 1),
+            "7d": round(sum(up_past_rain[-7:]), 1),
+        },
         "forecast_rain_mm": {name: {f"{k}d": round(v, 1) for k, v in sums.items()} for name, sums in rain_sums.items()} or None,
         "notice": ("Calibrated on 1997–2024 GloFAS reanalysis + ERA5 (leave-one-year-out). "
                    + ("Northeast flash-flood model: also uses forecast rain over the hills. " if rain_sums else "")
                    + "Probability that GloFAS discharge reaches the local 2-year flood; not gauge-verified."),
+    }
+
+
+HAOR_HIGH_PROB = 0.40   # the pre-monsoon head's tested decision threshold (3-day lead)
+HAOR_WATCH_PROB = 0.20
+
+
+def _build_haor_advisory(state_outlook: dict[str, Any], today_iso: str) -> dict[str, Any] | None:
+    """Build a 72-hour Boro-harvest Haor flash-flood advisory for NE flood-model regions."""
+    if state_outlook.get("status") != "available":
+        return None
+    model_name = str(state_outlook.get("model") or "")
+    if not model_name.startswith("flood_exceedance_ne"):
+        return None
+
+    m, d = int(today_iso[5:7]), int(today_iso[8:10])
+    active_season = (m == 3 and d >= 15) or m in (4, 5)
+    fc_rain = state_outlook.get("forecast_rain_mm") or {}
+    cher = fc_rain.get("cherrapunji") or {}
+    barak = fc_rain.get("barak_hills") or {}
+    past_up = state_outlook.get("past_upstream_rain_mm") or {}
+
+    cher_3d = float(cher["3d"]) if cher.get("3d") is not None else None
+    cher_7d = float(cher["7d"]) if cher.get("7d") is not None else None
+    past_3d = float(past_up["3d"]) if past_up.get("3d") is not None else None
+    past_7d = float(past_up["7d"]) if past_up.get("7d") is not None else None
+
+    pm_probs = state_outlook.get("premonsoon_exceedance_probability") or {}
+    p1 = float(pm_probs["1d"]) if active_season and pm_probs.get("1d") is not None else None
+    p3 = float(pm_probs["3d"]) if active_season and pm_probs.get("3d") is not None else None
+    p7 = float(pm_probs["7d"]) if active_season and pm_probs.get("7d") is not None else None
+
+    # Tiers come from the calibrated pre-monsoon model only. Hill rain is shown as context, never as a trigger:
+    # on 1997-2024 Mar 15-May 31 at Sunamganj, a "3-day Cherrapunji rain >= 150 mm" rule (with realistic forecast
+    # error) was right only 37% of the times it fired and caught 55 of 330 flood days, while the model at its
+    # tested 0.40 cut-off was right ~64% of the time on 2025-2026 (18 of 39 flood days caught, never trained on).
+    # See docs/guides/flash-flood-rain.md.
+    rain_ctx = (
+        f"{cher_3d:.0f} mm of rain forecast over the Meghalaya hills in the next 3 days"
+        + (f" ({past_3d:.0f} mm in the past 3 days)" if past_3d is not None else "")
+        if cher_3d is not None
+        else None
+    )
+    if not active_season:
+        tier = "off_season"
+        headline = "Haor Boro flash-flood watch is seasonal (Mar 15 – May 31)"
+        guidance = (
+            "Outside the Mar 15 – May 31 Boro rice harvest window. "
+            "72-hour flash-flood alerts driven by upstream Meghalaya hill rainfall reactivate in March."
+        )
+    elif p3 is None:
+        tier = "unavailable"
+        headline = "72-hr Haor flash-flood chance unavailable today"
+        guidance = (
+            "The flash-flood model could not run today"
+            + (f" ({rain_ctx})" if rain_ctx else "")
+            + ". Follow FFWC and BWDB bulletins for the Surma and Kushiyara."
+        )
+    else:
+        pct_str = f"{round(100 * p3)}% chance the river passes its usual pre-monsoon flood level within 72 hours"
+        ctx = f"; {rain_ctx}" if rain_ctx else ""
+        if p3 >= HAOR_HIGH_PROB:
+            tier = "high"
+            headline = "72-hr Haor flash-flood warning (Boro harvest window)"
+            guidance = (
+                f"The Surma–Kushiyara is likely to rise above its usual pre-monsoon flood level within 72 hours "
+                f"({pct_str}{ctx}); haor embankments may be overtopped. "
+                "Harvest ripe Boro paddy now where you can, and follow FFWC / BWDB bulletins. "
+                "In past tests about 6 in 10 such warnings were followed by high water."
+            )
+        elif p3 >= HAOR_WATCH_PROB:
+            tier = "watch"
+            headline = "72-hr Haor flash-flood watch (Boro harvest window)"
+            guidance = (
+                f"The rivers feeding the haors may rise towards their usual pre-monsoon flood level ({pct_str}{ctx}). "
+                "Plan to harvest ripe fields over the next 2–3 days and check daily updates."
+            )
+        else:
+            tier = "low"
+            headline = "Low 72-hr Haor flash-flood risk (Boro harvest window)"
+            guidance = (
+                f"The rivers are unlikely to reach their usual pre-monsoon flood level in the next 72 hours ({pct_str}{ctx}). "
+                "Continue normal Boro harvest while checking daily forecasts."
+            )
+
+    return {
+        "active_season": active_season,
+        "season_window": "Mar 15 – May 31 (Boro harvest window)",
+        "lead_hours": 72,
+        "tier": tier,
+        "prob_24h": p1,
+        "prob_72h": p3,
+        "prob_168h": p7,
+        "meghalaya_rain_3d_mm": cher_3d,
+        "meghalaya_rain_7d_mm": cher_7d,
+        "barak_rain_3d_mm": float(barak["3d"]) if barak.get("3d") is not None else None,
+        "barak_rain_7d_mm": float(barak["7d"]) if barak.get("7d") is not None else None,
+        "past_upstream_rain_3d_mm": past_3d,
+        "past_upstream_rain_7d_mm": past_7d,
+        "headline": headline,
+        "farmer_guidance": guidance,
+        "tier_rule": f"model 72-h chance: >= {HAOR_HIGH_PROB:.0%} high, >= {HAOR_WATCH_PROB:.0%} watch; hill rain is context only",
     }
 
 
@@ -1114,15 +1220,15 @@ def forecast_region(region: dict[str, Any]) -> dict[str, Any]:
     peak_q_row = max(peak_q_rows, key=lambda r: float(r["discharge_median_m3s"])) if peak_q_rows else daily_series[0]
 
     tier_text = {
-        "normal": "Low flood likelihood",
-        "watch": "Possible flooding (watch)",
-        "warning": "Flooding likely at or above the 2-year flood level",
-        "severe": "Major flooding at or above the 5-year flood level",
+        "normal": "River unlikely to reach its usual flood level",
+        "watch": "River may rise to its usual flood level (watch)",
+        "warning": "River likely to rise above its usual (2-year) flood level",
+        "severe": "River likely to rise above its 5-year flood level",
     }[peak_day["risk_tier"]] if calibrated else {
-        "normal": "Low experimental flood risk score",
-        "watch": "Moderate experimental flood risk score",
-        "warning": "High experimental flood risk score",
-        "severe": "Very high experimental flood risk score",
+        "normal": "Low experimental river-level score",
+        "watch": "Moderate experimental river-level score",
+        "warning": "High experimental river-level score",
+        "severe": "Very high experimental river-level score",
     }[peak_day["risk_tier"]]
 
     rp_assessment = _assess_return_period(peak_q_row["discharge_median_m3s"], thresholds)
@@ -1167,14 +1273,16 @@ def forecast_region(region: dict[str, Any]) -> dict[str, Any]:
             f" Not expected to reach {danger_outlook['station_name']} danger level."
         )
     score_phrase = (
-        f"peak {peak_day['risk_score']:.0f}% chance of reaching the 2-year flood, on {peak_day['date']}"
+        f"peak {peak_day['risk_score']:.0f}% chance the river reaches its 2-year flood level, on {peak_day['date']}"
         if calibrated else f"peak score {peak_day['risk_score']:.0f}/100 on {peak_day['date']}"
     )
     plain_summary = (
         f"{tier_text} over the next 14 days ({score_phrase}). "
         f"Forecast river flow peaks around {peak_q_row['discharge_median_m3s'] or '—'} m³/s ({trend}), "
         f"with {rain_7d_forecast:.1f} mm rain forecast over 7 days and {api_current:.1f} mm current soil moisture (API).{upstream_note}{rp_note}{danger_note}{low_conf_note} "
-        f"Zone exposure: {buildings_n:,} buildings, {schools_n} schools, ~{residents_n:,} residents."
+        f"Near the river: {buildings_n:,} buildings, {schools_n} schools, ~{residents_n:,} residents. "
+        "This forecasts the river level, not which land will go under water: when the river is high, fields and "
+        "homes can flood days later or not at all, depending on embankments. Follow FFWC and BWDB warnings."
     )
 
     return {
@@ -1188,6 +1296,7 @@ def forecast_region(region: dict[str, Any]) -> dict[str, Any]:
             if calibrated else "Uncalibrated composite index (no multi-decade baseline for this cell)"
         ),
         "statistical_outlook": state_outlook,
+        "haor_advisory": _build_haor_advisory(state_outlook, today_iso),
         "evaluation_reference": "docs/guides/flood-daily-evaluation.md",
         "generated_at_utc": datetime.now(timezone.utc).isoformat(),
         "peak_risk_score": peak_day["risk_score"],

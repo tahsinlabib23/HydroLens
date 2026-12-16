@@ -11,6 +11,9 @@ import type {
 } from '../../types/canalwatch';
 import { escapeHTML, featureBboxCenter, liveFeatureRole } from '../../utils/format';
 
+
+const bnDigits = (t: string) => t.replace(/[0-9]/g, (d) => '০১২৩৪৫৬৭৮৯'[Number(d)]);
+
 export type MapDrawMode = 'none' | 'bank-transect' | 'osm-scenario' | 'microzone' | 'scan-anywhere';
 
 export interface BangladeshMapHandle {
@@ -45,10 +48,12 @@ interface BangladeshMapProps {
   hydroBasins: GeoJSON.FeatureCollection | null;
   realErosion: GeoJSON.FeatureCollection | null;
   cegisHotspots: GeoJSON.FeatureCollection | null;
+  cegis2026?: any;
   erosionProb: GeoJSON.FeatureCollection | null;
   bankRisk: GeoJSON.FeatureCollection | null;
   canalFillRisk: GeoJSON.FeatureCollection | null;
   pondLoss: any;
+  lang?: 'en' | 'bn';
   adminBoundaries: any;
   microzones: GeoJSON.FeatureCollection | null;
   observations: ObservationItem[];
@@ -75,10 +80,12 @@ export const BangladeshMap = forwardRef<BangladeshMapHandle, BangladeshMapProps>
     hydroBasins,
     realErosion,
     cegisHotspots,
+    cegis2026,
     erosionProb,
     bankRisk,
     canalFillRisk,
     pondLoss,
+    lang = 'en',
     adminBoundaries,
     microzones,
     observations,
@@ -115,6 +122,15 @@ export const BangladeshMap = forwardRef<BangladeshMapHandle, BangladeshMapProps>
       onPilotSelect: (pilot) => onPilotSelectRef.current(pilot),
     });
     mapRef.current = map;
+    map.setLanguage?.(lang);
+
+    let labelsCancelled = false;
+    import('../../api/client')
+      .then(({ api }) => api.getPlaceLabels())
+      .then((data) => {
+        if (!labelsCancelled && data) map.setPlaceLabels?.(data);
+      })
+      .catch(() => {});
     hotspotGroupRef.current = map.createDrawGroup('hotspot-badges', 88);
     transectGroupRef.current = map.createDrawGroup('bank-transect', 95);
     scenarioGroupRef.current = map.createDrawGroup('osm-scenario', 96);
@@ -148,11 +164,17 @@ export const BangladeshMap = forwardRef<BangladeshMapHandle, BangladeshMapProps>
     }, 100);
 
     return () => {
+      labelsCancelled = true;
       window.clearTimeout(t);
       el.removeEventListener('click', handleDomClick);
       map.off('click', handleClick);
     };
   }, []);
+
+  // Sync map label language (en / bn)
+  useEffect(() => {
+    mapRef.current?.setLanguage?.(lang);
+  }, [lang]);
 
   // Toggle drawing cursor & double-click zoom
   useEffect(() => {
@@ -370,29 +392,85 @@ export const BangladeshMap = forwardRef<BangladeshMapHandle, BangladeshMapProps>
           return { color: c, weight: 1.5, opacity: 0.95, fillColor: c, fillOpacity: 0.5 };
         },
         tooltip: (f: any) => {
-          const cause = f.properties?.cause_label ? ` · ${f.properties.cause_label}` : '';
-          return `Pond/wetland water-loss candidate${cause} · score ${f.properties?.score_pct ?? '—'}/100`;
+          const bn = lang === 'bn';
+          return bn
+            ? `পানি হারানো পুকুর/জলাভূমি (যাচাই করুন) · স্কোর ${bnDigits(String(f.properties?.score_pct ?? '—'))}/১০০`
+            : `Pond/wetland that lost water (to check) · score ${f.properties?.score_pct ?? '—'}/100`;
         },
         popup: (f: any) => {
-          const causeLine = f.properties?.cause_label
-            ? `Radar cause hint: <strong>${escapeHTML(String(f.properties.cause_label))}</strong>` +
-              (f.properties?.sar_choked_prob_pct != null
-                ? ` (${escapeHTML(String(f.properties.sar_choked_prob_pct))}% plant-choking likelihood via Sentinel-1 SAR)`
-                : '') +
-              `<br>`
-            : '';
+          const bn = lang === 'bn';
+          const p = f.properties || {};
+          // The radar hint only says what the change probably is IF it is real: about 6 in 10 flagged spots
+          // are not real changes, and a dry field or bare bank also looks like "fill" to radar.
+          const hints: Record<string, { en: string; bn: string }> = {
+            likely_plants: {
+              en: 'If this is a real change, radar suggests <strong>plants</strong> (such as water hyacinth) rather than earth filling.',
+              bn: 'পরিবর্তনটি সত্যি হলে, রাডার অনুযায়ী এটি সম্ভবত মাটি ভরাট নয়, <strong>গাছপালা</strong> (যেমন কচুরিপানা)।',
+            },
+            likely_fill: {
+              en: 'If this is a real change, radar suggests <strong>earth or sand filling</strong> rather than plants. A dry field or bare bank can look the same, so check on the ground.',
+              bn: 'পরিবর্তনটি সত্যি হলে, রাডার অনুযায়ী এটি সম্ভবত গাছপালা নয়, <strong>মাটি বা বালু ভরাট</strong>। শুকনো জমি বা খালি পাড়ও একই রকম দেখায়, তাই মাঠে যাচাই করুন।',
+            },
+            unclear: {
+              en: 'Radar cannot tell whether this is plants or earth filling.',
+              bn: 'রাডার দিয়ে বোঝা যাচ্ছে না এটি গাছপালা নাকি মাটি ভরাট।',
+            },
+          };
+          const hint = p.cause_tag ? hints[p.cause_tag] || hints.unclear : null;
+          const area = Math.round(Number(p.area_m2 || 0)).toLocaleString();
+          const before = escapeHTML(String(p.before || ''));
+          const after = escapeHTML(String(p.after || ''));
+          if (bn) {
+            return (
+              `<strong>পানি হারানো পুকুর বা জলাভূমি (যাচাই করুন)</strong><br>` +
+              `স্কোর: <strong>${bnDigits(String(p.score_pct ?? '—'))}/১০০</strong> · ${bnDigits(area)} বর্গমিটার<br>` +
+              `${bnDigits(before)} এর আগে বছরের বেশির ভাগ সময় পানি ছিল; ${bnDigits(after)} এর পরের বছরে খুব কম পানি ছিল।<br>` +
+              (hint ? `${hint.bn}<br>` : '') +
+              `<em>এটি প্রমাণ নয়: চিহ্নিত ১০টি জায়গার মধ্যে প্রায় ৪টি সত্যিই ভরাট বা কচুরিপানায় আটকানো পাওয়া গেছে।</em>`
+            );
+          }
           return (
-            `<strong>Pond / wetland water-loss candidate</strong><br>` +
-            `Score: <strong>${f.properties?.score_pct ?? '—'}/100</strong> · ${Math.round(Number(f.properties?.area_m2 || 0))} m²<br>` +
-            causeLine +
-            `Was water most of the year before ${escapeHTML(String(f.properties?.before || ''))}; ` +
-            `rarely water in the year after ${escapeHTML(String(f.properties?.after || ''))} (Sentinel-2 + Sentinel-1).<br>` +
-            `<em>Candidate to check, not confirmed filling: on unseen sites about 4 in 10 flagged spots were real filling or plant choking (vs under 2 in 10 at random).</em>`
+            `<strong>Pond or wetland that lost water (to check)</strong><br>` +
+            `Score: <strong>${p.score_pct ?? '—'}/100</strong> · ${area} m²<br>` +
+            `Water most of the year before ${before}; rarely water in the year after ${after}.<br>` +
+            (hint ? `${hint.en}<br>` : '') +
+            `<em>Not proof: about 4 in 10 flagged spots turned out to be real filling or plant choking (under 2 in 10 at random).</em>`
           );
         },
       });
     } else {
       map.removeLayer('pond-loss');
+    }
+
+    if (cegis2026?.features?.length) {
+      map.setLayer('cegis-2026', cegis2026, {
+        zIndex: 35,
+        style: { color: '#b45309', weight: 2, opacity: 0.95, fillColor: '#f59e0b', fillOpacity: 0.18 },
+        tooltip: (f: any) => {
+          const p = f.properties || {};
+          return lang === 'bn'
+            ? `সিইজিআইএস ২০২৬ ভাঙন পূর্বাভাস · ${p.upazila} (${p.river})`
+            : `CEGIS 2026 erosion forecast · ${p.upazila} (${p.river})`;
+        },
+        popup: (f: any) => {
+          const p = f.properties || {};
+          const covered = Number(p.hydrolens_strips || 0) > 0;
+          const hl = covered
+            ? (lang === 'bn'
+                ? `হাইড্রোলেন্স: এখানে ${p.hydrolens_strips}টি পাড়-অংশের মধ্যে ${p.hydrolens_high_or_very_high}টি উচ্চ বা খুব উচ্চ ঝুঁকির।`
+                : `HydroLens: ${p.hydrolens_high_or_very_high} of its ${p.hydrolens_strips} bank strips here are high or very high risk.`)
+            : (lang === 'bn' ? 'হাইড্রোলেন্স এখনো এই অংশ দেখে না।' : 'HydroLens does not cover this stretch yet.');
+          return lang === 'bn'
+            ? `<strong>সিইজিআইএস ২০২৬ ভাঙন পূর্বাভাস</strong><br>${escapeHTML(String(p.upazila))}, ${escapeHTML(String(p.district))} · ${escapeHTML(String(p.river))}<br>` +
+                `শুধু উপজেলা প্রকাশিত; নির্দিষ্ট পাড় বা গ্রাম জানা নেই।<br>${hl}<br>` +
+                `<a href="${escapeHTML(String(p.source_url))}" target="_blank" rel="noreferrer">উৎস: বিডিনিউজ২৪</a>`
+            : `<strong>CEGIS 2026 erosion forecast</strong><br>${escapeHTML(String(p.upazila))}, ${escapeHTML(String(p.district))} · ${escapeHTML(String(p.river))}<br>` +
+                `Upazila only: CEGIS's exact bank and village were not published in this source.<br>${hl}<br>` +
+                `<a href="${escapeHTML(String(p.source_url))}" target="_blank" rel="noreferrer">Source: bdnews24, 7 Oct 2026</a>`;
+        },
+      });
+    } else {
+      map.removeLayer('cegis-2026');
     }
 
     if (cegisHotspots?.features?.length) {
@@ -431,7 +509,7 @@ export const BangladeshMap = forwardRef<BangladeshMapHandle, BangladeshMapProps>
     } else {
       map.removeLayer('microzones');
     }
-  }, [osmWaterways, osmWetlands, hydroRivers, hydroBasins, realErosion, cegisHotspots, erosionProb, bankRisk, canalFillRisk, pondLoss, adminBoundaries, microzones]);
+  }, [osmWaterways, osmWetlands, hydroRivers, hydroBasins, realErosion, cegisHotspots, cegis2026, erosionProb, bankRisk, canalFillRisk, pondLoss, adminBoundaries, microzones, lang]);
 
   // Sync analysis GeoJSON + Top-3 Hotspot Callouts
   useEffect(() => {
@@ -589,7 +667,7 @@ export const BangladeshMap = forwardRef<BangladeshMapHandle, BangladeshMapProps>
     (Object.keys(visibleLayers) as LayerKey[]).forEach((k) => {
       map.setLayerVisible(k, Boolean(visibleLayers[k]));
     });
-  }, [visibleLayers, analysisGeoJson, mlGeoJson, osmWaterways, hydroRivers, realErosion, cegisHotspots, erosionProb, bankRisk]);
+  }, [visibleLayers, analysisGeoJson, mlGeoJson, osmWaterways, hydroRivers, realErosion, cegisHotspots, cegis2026, erosionProb, bankRisk]);
 
   useImperativeHandle(ref, () => ({
     zoomIn: () => mapRef.current?.zoomIn(),

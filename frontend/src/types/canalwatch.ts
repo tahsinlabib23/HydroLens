@@ -12,6 +12,7 @@ export type LayerKey =
   | 'hydrobasins'
   | 'real-erosion'
   | 'cegis-hotspots'
+  | 'cegis-2026'
   | 'erosion-probability'
   | 'bank-risk'
   | 'canal-fill-risk'
@@ -214,6 +215,8 @@ export interface CanalWatchDrawGroup {
 
 export interface CanalWatchMapInstance {
   setBasemap(data: any): void;
+  setPlaceLabels(data: any): void;
+  setLanguage(lang: 'en' | 'bn'): void;
   setPilots(pilots: RegionItem[], activeId: string): void;
   setLayer(name: string, geojson: any, options?: Record<string, any>): void;
   removeLayer(name: string): void;

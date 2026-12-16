@@ -47,6 +47,7 @@ interface MapStageProps {
   hydroBasins: GeoJSON.FeatureCollection | null;
   realErosion: GeoJSON.FeatureCollection | null;
   cegisHotspots: GeoJSON.FeatureCollection | null;
+  cegis2026: any;
   erosionProb: GeoJSON.FeatureCollection | null;
   bankRisk: GeoJSON.FeatureCollection | null;
   canalFillRisk: GeoJSON.FeatureCollection | null;
@@ -90,6 +91,7 @@ const ALL_LAYER_LABELS: Array<{ key: LayerKey; label: string; bn: string }> = [
   { key: 'hydrobasins', label: 'River catchment areas', bn: 'নদীর অববাহিকা' },
   { key: 'real-erosion', label: 'Past riverbank erosion, 2000–2019 (measured)', bn: 'আগের নদীভাঙন, ২০০০–২০১৯ (মাপা)' },
   { key: 'cegis-hotspots', label: 'Erosion hotspots predicted by CEGIS (Jamuna)', bn: 'সিইজিআইএস-এর ভাঙন-প্রবণ এলাকা (যমুনা)' },
+  { key: 'cegis-2026', label: 'CEGIS 2026 erosion forecast (official, by upazila)', bn: 'সিইজিআইএস ২০২৬ ভাঙন পূর্বাভাস (সরকারি, উপজেলা অনুযায়ী)' },
   { key: 'erosion-probability', label: 'Chance of erosion next year (AI)', bn: 'আগামী বছর ভাঙনের সম্ভাবনা (এআই)' },
   { key: 'bank-risk', label: 'Banks and chars likely to lose over 50 m (AI)', bn: '৫০ মিটারের বেশি ভাঙতে পারে এমন তীর ও চর (এআই)' },
   { key: 'canal-fill-risk', label: 'Canals likely to hold less water in 12 months (AI)', bn: '১২ মাসে পানি কমতে পারে এমন খাল (এআই)' },
@@ -119,6 +121,7 @@ export function MapStage({
   hydroBasins,
   realErosion,
   cegisHotspots,
+  cegis2026,
   erosionProb,
   bankRisk,
   canalFillRisk,
@@ -305,6 +308,7 @@ export function MapStage({
       >
         <BangladeshMap
           ref={mapRef}
+          lang={lang}
           basemap={basemap}
           regions={regions}
           activeRegion={activeRegion}
@@ -320,6 +324,7 @@ export function MapStage({
           hydroBasins={hydroBasins}
           realErosion={realErosion}
           cegisHotspots={cegisHotspots}
+          cegis2026={cegis2026}
           erosionProb={erosionProb}
           bankRisk={bankRisk}
           canalFillRisk={canalFillRisk}
@@ -522,6 +527,28 @@ export function MapStage({
                   Areas CEGIS predicted for severe erosion (2018/2019 prediction for BWDB), via Freihardt &amp; Frey 2023 (CC BY 4.0).
                   A reference, not a HydroLens forecast.
                 </div>
+              </div>
+            )}
+            {visibleLayers['cegis-2026'] && (
+              <div className="mt-2.5 p-2 rounded-lg bg-slate-50 border border-slate-200 text-xs text-slate-600 space-y-1">
+                <div className="flex items-center gap-2 font-bold text-slate-700">
+                  <span className="inline-block w-4 h-3 rounded-sm border-2" style={{ borderColor: '#b45309', background: 'rgba(245,158,11,0.18)' }} />
+                  {tt('CEGIS 2026 erosion forecast', 'সিইজিআইএস ২০২৬ ভাঙন পূর্বাভাস')}
+                </div>
+                <div>
+                  {tt(
+                    'Official forecast by CEGIS (as reported by bdnews24, Oct 2026): 11 areas, about 988 ha. Only the upazila was published, so each shape is the main river inside that upazila, not the exact bank.',
+                    'সিইজিআইএস-এর সরকারি পূর্বাভাস (বিডিনিউজ২৪, অক্টোবর ২০২৬): ১১টি এলাকা, প্রায় ৯৮৮ হেক্টর। শুধু উপজেলার নাম প্রকাশিত হয়েছে, তাই প্রতিটি আকার ওই উপজেলার ভেতরের মূল নদী, নির্দিষ্ট পাড় নয়।'
+                  )}
+                </div>
+                {cegis2026?.metadata?.hydrolens_comparison && (
+                  <div className="text-slate-700">
+                    {tt(
+                      `Where HydroLens also covers the river, ${cegis2026.metadata.hydrolens_comparison.of_which_inside_a_cegis_2026_area} of its high-risk bank strips fall inside these areas. Kurigram Sadar and Sadarpur are not yet covered by HydroLens.`,
+                      `যেখানে হাইড্রোলেন্সও নদীটি দেখে, সেখানে এর ${cegis2026.metadata.hydrolens_comparison.of_which_inside_a_cegis_2026_area}টি উচ্চ-ঝুঁকির পাড়-অংশ এই এলাকাগুলোর ভেতরে পড়ে। কুড়িগ্রাম সদর ও সদরপুর এখনো হাইড্রোলেন্সে নেই।`
+                    )}
+                  </div>
+                )}
               </div>
             )}
             {visibleLayers['osm-wetlands'] && (

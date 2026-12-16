@@ -199,3 +199,62 @@ def test_ne_premonsoon_head_structure_and_seasonal_gating(monkeypatch):
     assert out_win["status"] == "available"
     assert out_win["premonsoon_exceedance_probability"] is None
     assert out_win["premonsoon_alert"] is None
+
+
+def test_build_haor_advisory_tiers_and_seasonality():
+    assert ff._build_haor_advisory({"status": "not_applicable"}, "2026-04-20") is None
+    assert ff._build_haor_advisory({"status": "available", "model": "flood_exceedance_v2"}, "2026-04-20") is None
+
+    base = {
+        "status": "available",
+        "model": "flood_exceedance_ne_rain_v1",
+        "past_upstream_rain_mm": {"3d": 42.0, "7d": 95.0},
+        "forecast_rain_mm": {
+            "cherrapunji": {"1d": 25.0, "3d": 110.0, "7d": 210.0},
+            "barak_hills": {"1d": 15.0, "3d": 65.0, "7d": 120.0},
+        },
+        "premonsoon_exceedance_probability": {"1d": 0.15, "3d": 0.34, "7d": 0.62},
+    }
+    watch = ff._build_haor_advisory(base, "2026-04-20")
+    assert watch is not None
+    assert watch["active_season"] is True
+    assert watch["tier"] == "watch"
+    assert watch["lead_hours"] == 72
+    assert watch["prob_72h"] == 0.34
+    assert watch["meghalaya_rain_3d_mm"] == 110.0
+    assert watch["past_upstream_rain_3d_mm"] == 42.0
+    assert "Boro" in watch["headline"]
+
+    high_state = {**base, "premonsoon_exceedance_probability": {"1d": 0.4, "3d": 0.58, "7d": 0.8}}
+    high = ff._build_haor_advisory(high_state, "2026-04-20")
+    assert high["tier"] == "high"
+
+    low_state = {
+        **base,
+        "forecast_rain_mm": {"cherrapunji": {"1d": 2.0, "3d": 10.0, "7d": 25.0}},
+        "premonsoon_exceedance_probability": {"1d": 0.02, "3d": 0.05, "7d": 0.09},
+    }
+    low = ff._build_haor_advisory(low_state, "2026-04-20")
+    assert low["tier"] == "low"
+
+    # heavy hill rain alone no longer raises the tier: only the calibrated model does
+    rain_only = {
+        **base,
+        "forecast_rain_mm": {"cherrapunji": {"1d": 90.0, "3d": 240.0, "7d": 400.0}},
+        "premonsoon_exceedance_probability": {"1d": 0.03, "3d": 0.08, "7d": 0.15},
+    }
+    assert ff._build_haor_advisory(rain_only, "2026-04-20")["tier"] == "low"
+    assert "240 mm" in ff._build_haor_advisory(rain_only, "2026-04-20")["farmer_guidance"]
+
+    # model missing in season: say so instead of guessing from rain
+    missing = ff._build_haor_advisory({**base, "premonsoon_exceedance_probability": None}, "2026-04-20")
+    assert missing["tier"] == "unavailable"
+
+    # 0.40 is the tested cut-off for "high"
+    edge = ff._build_haor_advisory({**base, "premonsoon_exceedance_probability": {"1d": 0.2, "3d": 0.40, "7d": 0.6}}, "2026-04-20")
+    assert edge["tier"] == "high"
+
+    off = ff._build_haor_advisory({**base, "premonsoon_exceedance_probability": None}, "2026-08-20")
+    assert off["active_season"] is False
+    assert off["tier"] == "off_season"
+    assert off["prob_72h"] is None

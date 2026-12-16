@@ -25,3 +25,29 @@ Caveat: onset events are rare (32 at 7 days). The probabilities for those days a
 None of the current monitoring areas is in the northeast. This applies to areas added there, including anywhere-scan areas.
 
 **Checked on real archived forecasts (2024–2026) & calibrated pre-monsoon head added:** See `docs/guides/flash-flood-rain-archived-check.md` (`scripts/verify_ne_rain_archived_forecasts.py`). Across 3,150 site-days of real Open-Meteo Previous Runs forecasts, empirical 3–7 day rain error ($\sigma \approx 0.80\text{–}0.98$) is slightly noisier than $\sigma = 0.70$, yet the deployed model preserves `+0.114` 7-day pre-monsoon onset AUC gain strictly out-of-sample in 2025–2026 (`0.777` $\to$ `0.890`, 65 events). A dedicated Mar–May `premonsoon_head` (trained with $\sigma = 0.90$) was added inside `flood_exceedance_ne_rain_v1.json` and wired into `flood_forecast.py` (`premonsoon_exceedance_probability`), lifting 2025–2026 out-of-sample Mar–May BSS to `+0.212–+0.242` (`0.90–0.94` AUC, `0.30–0.37` CSI).
+
+**Haor Boro-harvest advisory & 2014–2024 Mendeley check:** `flood_forecast.py` now emits a structured `haor_advisory` object (72-hour lead, `Mar 15 – May 31 (Boro harvest window)`, upstream Meghalaya hills 3d/7d forecast & recent rain, actionable `high`/`watch`/`low`/`off_season` farmer guidance) surfaced in `ForecastSuiteCards.tsx`. `scripts/check_haor_mendeley_dataset.py` located Mendeley dataset `10.17632/d72ny7rftc` (`haor_flood_events_v1.csv`, 77 Sunamganj/Sylhet events 2014–2024) via the public metadata API, but the anonymous `/public-files/.../file_downloaded` endpoint returned HTTP 403 behind a Cloudflare challenge, so automated CI download is skipped unless downloaded manually in a browser.
+
+
+## Haor advisory tiers: the model only (16 Dec 2026)
+
+The rule used to raise the tier if **either** of these held:
+- the pre-monsoon model's 72-hour chance was high, **or**
+- the forecast 3-day rain at Cherrapunji was at least 150 mm ("high") or 80 mm ("watch").
+
+The rain thresholds had never been tested. On 1997–2024 data for Sunamganj, from 15 March to 31 May, the target was the river passing its March–May 2-year flood level within 3 days. On average that happens on 15% of days. Using rain with realistic forecast error (σ 0.9):
+
+| Rain trigger | How often it fires | Right when it fires | Flood days caught |
+|---|---|---|---|
+| ≥ 150 mm in 3 days | 7% of days | 37% | 55 of 330 |
+| ≥ 80 mm in 3 days | 15% of days | 33% | 106 of 330 |
+
+The model itself was tested on 2025–2026, which it never saw in training. At its 0.40 cut-off it was right about 64% of the times it fired (false-alarm ratio 0.36) and caught 18 of 39 flood days, with AUC 0.92.
+
+The tiers now come **only from the model's 72-hour chance**:
+- **Warning:** 40% or more.
+- **Watch:** 20% or more.
+- **Low:** anything below that.
+- **Unavailable:** shown in season when the model cannot run. It points users to FFWC and BWDB bulletins instead of guessing from rain.
+
+Hill rain is still shown, but only as context. The Mendeley Haor event list (77 Sunamganj and Sylhet events, 2014–2024) still has to be downloaded by hand in a browser; that comparison is the main check left.

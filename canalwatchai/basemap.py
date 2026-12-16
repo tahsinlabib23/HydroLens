@@ -19,6 +19,8 @@ from . import settings
 
 BASEMAP_PATH = settings.DATA_DIR / "reference" / "bangladesh_basemap.json"
 BASEMAP_GZ_PATH = settings.DATA_DIR / "reference" / "bangladesh_basemap.json.gz"
+PLACE_LABELS_PATH = settings.DATA_DIR / "reference" / "place_labels.json"
+PLACE_LABELS_GZ_PATH = settings.DATA_DIR / "reference" / "place_labels.json.gz"
 OSM_NATIONAL_GZ_PATH = settings.DATA_DIR / "reference" / "bangladesh_osm_national.json.gz"
 OSM_WATERWAYS_SQLITE = settings.DATA_DIR / "reference" / "bangladesh_osm_waterways.sqlite"
 ADM3_PATH = settings.DATA_DIR / "reference" / "admin_boundaries" / "bangladesh_adm3_simplified.geojson"
@@ -28,37 +30,37 @@ OSM_WATERWAYS_DIR = settings.DATA_DIR / "reference" / "osm_waterways"
 BANGLADESH_BBOX = (88.0, 20.55, 92.72, 26.66)
 
 MAJOR_LABELS = [
-    {"name": "Jamuna", "kind": "river", "lon": 89.76, "lat": 24.75},
-    {"name": "Brahmaputra", "kind": "river", "lon": 89.76, "lat": 25.60},
-    {"name": "Padma", "kind": "river", "lon": 89.95, "lat": 23.62},
-    {"name": "Meghna", "kind": "river", "lon": 90.68, "lat": 23.35},
-    {"name": "Upper Meghna", "kind": "river", "lon": 90.95, "lat": 24.08},
-    {"name": "Surma", "kind": "river", "lon": 91.62, "lat": 24.92},
-    {"name": "Kushiyara", "kind": "river", "lon": 91.75, "lat": 24.62},
-    {"name": "Teesta", "kind": "river", "lon": 89.38, "lat": 25.88},
-    {"name": "Karnaphuli", "kind": "river", "lon": 92.02, "lat": 22.40},
-    {"name": "Kaptai Lake", "kind": "river", "lon": 92.22, "lat": 22.65},
-    {"name": "Buriganga / Turag", "kind": "river", "lon": 90.34, "lat": 23.75},
-    {"name": "Shitalakshya", "kind": "river", "lon": 90.58, "lat": 23.78},
-    {"name": "Gorai / Madhumati", "kind": "river", "lon": 89.62, "lat": 23.42},
-    {"name": "Arial Khan", "kind": "river", "lon": 90.22, "lat": 23.22},
-    {"name": "Pashur / Rupsha", "kind": "river", "lon": 89.57, "lat": 22.42},
-    {"name": "Atrai", "kind": "river", "lon": 88.95, "lat": 24.72},
-    {"name": "Sangu", "kind": "river", "lon": 92.18, "lat": 22.08},
-    {"name": "Sundarbans", "kind": "sea", "lon": 89.38, "lat": 21.95},
-    {"name": "Bay of Bengal", "kind": "sea", "lon": 90.45, "lat": 21.05},
-    {"name": "Dhaka", "kind": "city", "lon": 90.4125, "lat": 23.8103},
-    {"name": "Chattogram", "kind": "city", "lon": 91.8317, "lat": 22.3569},
-    {"name": "Bogura", "kind": "city", "lon": 89.3711, "lat": 24.8465},
-    {"name": "Sirajganj", "kind": "city", "lon": 89.7000, "lat": 24.4534},
-    {"name": "Sylhet", "kind": "city", "lon": 91.8687, "lat": 24.8949},
-    {"name": "Khulna", "kind": "city", "lon": 89.5403, "lat": 22.8456},
-    {"name": "Rajshahi", "kind": "city", "lon": 88.6042, "lat": 24.3745},
-    {"name": "Barishal", "kind": "city", "lon": 90.3535, "lat": 22.7010},
-    {"name": "Rangpur", "kind": "city", "lon": 89.2508, "lat": 25.7439},
-    {"name": "Mymensingh", "kind": "city", "lon": 90.4203, "lat": 24.7471},
-    {"name": "Cumilla", "kind": "city", "lon": 91.1809, "lat": 23.4607},
-    {"name": "Cox's Bazar", "kind": "city", "lon": 91.9847, "lat": 21.4272},
+    {"name": "Jamuna", "name_bn": "যমুনা", "kind": "river", "lon": 89.76, "lat": 24.75},
+    {"name": "Brahmaputra", "name_bn": "ব্রহ্মপুত্র", "kind": "river", "lon": 89.76, "lat": 25.60},
+    {"name": "Padma (Ganges)", "name_bn": "পদ্মা", "kind": "river", "lon": 89.95, "lat": 23.62},
+    {"name": "Meghna", "name_bn": "মেঘনা", "kind": "river", "lon": 90.68, "lat": 23.35},
+    {"name": "Upper Meghna", "name_bn": "উচ্চ মেঘনা", "kind": "river", "lon": 90.95, "lat": 24.08},
+    {"name": "Surma", "name_bn": "সুরমা", "kind": "river", "lon": 91.62, "lat": 24.92},
+    {"name": "Kushiyara", "name_bn": "কুশিয়ারা", "kind": "river", "lon": 91.75, "lat": 24.62},
+    {"name": "Teesta", "name_bn": "তিস্তা", "kind": "river", "lon": 89.38, "lat": 25.88},
+    {"name": "Karnaphuli", "name_bn": "কর্ণফুলী", "kind": "river", "lon": 92.02, "lat": 22.40},
+    {"name": "Kaptai Lake", "name_bn": "কাপ্তাই হ্রদ", "kind": "river", "lon": 92.22, "lat": 22.65},
+    {"name": "Buriganga / Turag", "name_bn": "বুড়িগঙ্গা / তুরাগ", "kind": "river", "lon": 90.34, "lat": 23.75},
+    {"name": "Shitalakshya", "name_bn": "শীতলক্ষ্যা", "kind": "river", "lon": 90.58, "lat": 23.78},
+    {"name": "Gorai / Madhumati", "name_bn": "গড়াই / মধুমতি", "kind": "river", "lon": 89.62, "lat": 23.42},
+    {"name": "Arial Khan", "name_bn": "আড়িয়াল খাঁ", "kind": "river", "lon": 90.22, "lat": 23.22},
+    {"name": "Pashur / Rupsha", "name_bn": "পশুর / রূপসা", "kind": "river", "lon": 89.57, "lat": 22.42},
+    {"name": "Atrai", "name_bn": "আত্রাই", "kind": "river", "lon": 88.95, "lat": 24.72},
+    {"name": "Sangu", "name_bn": "সাঙ্গু", "kind": "river", "lon": 92.18, "lat": 22.08},
+    {"name": "Sundarbans", "name_bn": "সুন্দরবন", "kind": "sea", "lon": 89.38, "lat": 21.95},
+    {"name": "Bay of Bengal", "name_bn": "বঙ্গোপসাগর", "kind": "sea", "lon": 90.45, "lat": 21.05},
+    {"name": "Dhaka", "name_bn": "ঢাকা", "kind": "city", "lon": 90.4125, "lat": 23.8103},
+    {"name": "Chattogram", "name_bn": "চট্টগ্রাম", "kind": "city", "lon": 91.8317, "lat": 22.3569},
+    {"name": "Bogura", "name_bn": "বগুড়া", "kind": "city", "lon": 89.3711, "lat": 24.8465},
+    {"name": "Sirajganj", "name_bn": "সিরাজগঞ্জ", "kind": "city", "lon": 89.7000, "lat": 24.4534},
+    {"name": "Sylhet", "name_bn": "সিলেট", "kind": "city", "lon": 91.8687, "lat": 24.8949},
+    {"name": "Khulna", "name_bn": "খুলনা", "kind": "city", "lon": 89.5403, "lat": 22.8456},
+    {"name": "Rajshahi", "name_bn": "রাজশাহী", "kind": "city", "lon": 88.6042, "lat": 24.3745},
+    {"name": "Barishal", "name_bn": "বরিশাল", "kind": "city", "lon": 90.3535, "lat": 22.7010},
+    {"name": "Rangpur", "name_bn": "রংপুর", "kind": "city", "lon": 89.2508, "lat": 25.7439},
+    {"name": "Mymensingh", "name_bn": "ময়মনসিংহ", "kind": "city", "lon": 90.4203, "lat": 24.7471},
+    {"name": "Cumilla", "name_bn": "কুমিল্লা", "kind": "city", "lon": 91.1809, "lat": 23.4607},
+    {"name": "Cox's Bazar", "name_bn": "কক্সবাজার", "kind": "city", "lon": 91.9847, "lat": 21.4272},
 ]
 
 
@@ -294,6 +296,32 @@ def load_basemap_gzip_bytes() -> bytes:
     except OSError:
         pass
     return gz
+
+
+@lru_cache(maxsize=1)
+def load_place_labels() -> dict[str, Any]:
+    """Load prebuilt bilingual place labels from fixed local reference files."""
+    if PLACE_LABELS_PATH.is_file():
+        try:
+            return json.loads(PLACE_LABELS_PATH.read_text(encoding="utf-8"))
+        except (OSError, json.JSONDecodeError):
+            pass
+    if PLACE_LABELS_GZ_PATH.is_file():
+        try:
+            return json.loads(gzip.decompress(PLACE_LABELS_GZ_PATH.read_bytes()).decode("utf-8"))
+        except (OSError, json.JSONDecodeError):
+            pass
+    return {"count": 0, "labels": []}
+
+
+@lru_cache(maxsize=1)
+def load_place_labels_gzip_bytes() -> bytes:
+    """Return gzipped JSON bytes for place labels."""
+    if PLACE_LABELS_GZ_PATH.is_file():
+        return PLACE_LABELS_GZ_PATH.read_bytes()
+    payload = load_place_labels()
+    raw = json.dumps(payload, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
+    return gzip.compress(raw, compresslevel=9)
 
 
 def query_waterways_bbox(

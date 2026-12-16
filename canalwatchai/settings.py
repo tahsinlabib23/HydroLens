@@ -156,6 +156,44 @@ REGIONS = {
             "docs/guides/padma-rajshahi.md)."
         ),
     },
+    # Ganges between Kushtia and Pabna: CEGIS's 2026 forecast names five upazilas here (docs/guides/cegis-2026-check.md,
+    # ganges-kushtia-pabna.md). Same method as the rest of the Padma/Ganges (no change + band).
+    "ganges_hardinge": {
+        "label": "Ganges · Hardinge Bridge",
+        "module": "charlife",
+        "district": "Kushtia / Pabna",
+        "upazila": "Daulatpur / Ishwardi / Bheramara",
+        "center": [24.09, 88.93],
+        "bbox": [88.78, 24.01, 89.08, 24.18],
+        "aoi_source": "research_reach_erosion_backtest",
+        "aoi_scope": "Ganges upstream and downstream of Hardinge Bridge; Kushtia on the south bank, Pabna on the north. 1988-2026 post-monsoon masks.",
+        "river": "padma",
+        "bank_band_z": BANK_BAND_Z["padma"],
+        "bank_forecast_method": "no_change",
+        "bank_mask_root": "river_long_masks",
+        "bank_forecast_note": (
+            "No-change forecast with a band from this transect's own year-to-year moves, as on the rest of the "
+            "Padma/Ganges (docs/guides/ganges-kushtia-pabna.md)."
+        ),
+    },
+    "ganges_pabna": {
+        "label": "Ganges · Pabna / Kushtia",
+        "module": "charlife",
+        "district": "Pabna / Kushtia",
+        "upazila": "Pabna Sadar / Sujanagar / Kushtia Sadar / Kumarkhali",
+        "center": [23.93, 89.28],
+        "bbox": [89.08, 23.83, 89.46, 24.03],
+        "aoi_source": "research_reach_erosion_backtest",
+        "aoi_scope": "Ganges along Pabna town and Sujanagar (north bank) and Kushtia (south bank). 1988-2026 post-monsoon masks.",
+        "river": "padma",
+        "bank_band_z": BANK_BAND_Z["padma"],
+        "bank_forecast_method": "no_change",
+        "bank_mask_root": "river_long_masks",
+        "bank_forecast_note": (
+            "No-change forecast with a band from this transect's own year-to-year moves, as on the rest of the "
+            "Padma/Ganges (docs/guides/ganges-kushtia-pabna.md)."
+        ),
+    },
     "teesta_dalia": {
         "river": "teesta",
         "bank_band_z": BANK_BAND_Z["teesta"],

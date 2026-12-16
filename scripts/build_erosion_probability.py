@@ -52,6 +52,8 @@ EXTRA_SITES = [
     "padma_munshiganj",
     "padma_shariatpur",
     "padma_rajshahi",  # predicted with the production model; never in its training data
+    "ganges_hardinge",  # CEGIS 2026 Ganges sites; never in the model's training data
+    "ganges_pabna",
     "meghna_char_bhairabi",
     "meghna_bhola_east",
 ]

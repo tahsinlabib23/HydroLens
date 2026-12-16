@@ -42,6 +42,7 @@ RIVER_SITES = (
     "jamuna_sirajganj_hotspots", "chandpur_meghna", "padma_23p62_90p04", "haimchar_meghna", "teesta_26p05_89p11", "padma_rajshahi",
     "jamuna_chilmari", "jamuna_gaibandha", "jamuna_bahadurabad", "jamuna_chouhali", "jamuna_bera",
     "padma_rajbari", "padma_munshiganj", "padma_shariatpur", "meghna_char_bhairabi", "meghna_bhola_east",
+    "ganges_hardinge", "ganges_pabna",
 )
 TIMEOUTS = {"radar": 3600, "masks": 4 * 3600, "erosion": 2 * 3600, "scoring": 3600}
 
