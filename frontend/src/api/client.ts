@@ -265,6 +265,8 @@ export const api = {
     fetchJson<any>(`/api/v1/forecasts/flood/${encodeURIComponent(regionId)}`),
   getCanalFillForecast: (regionId: string) =>
     fetchJson<any>(`/api/v1/forecasts/canal-fill/${encodeURIComponent(regionId)}`),
+  getPondLoss: (regionId: string) =>
+    fetchJson<any>(`/api/v1/canal/pond-loss/${encodeURIComponent(regionId)}`),
   getErosion2D: (regionId: string) =>
     fetchJson<any>(`/api/v1/forecasts/erosion-2d/${encodeURIComponent(regionId)}`),
 };

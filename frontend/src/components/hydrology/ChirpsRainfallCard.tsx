@@ -140,9 +140,9 @@ export function ChirpsRainfallCard({ region }: { region: RegionItem | null }) {
             <CloudRain className="w-5 h-5" />
           </div>
           <div>
-            <h3 className="text-sm font-extrabold text-slate-900 inline-flex items-center gap-1.5">
-              Daily Rainfall History (5 km Satellite + Gauge)
-              <InfoTip text="UCSB CHIRPS v3.0 combines 5.6 km satellite estimates with weather stations to track heavy monsoon rainfall." />
+            <h3 className="text-base font-bold text-ink inline-flex items-center gap-1.5">
+              Rain each day (satellite and rain gauges)
+              <InfoTip text="Daily rain measured from space and checked against rain gauges (CHIRPS v3, about 5 km detail)." />
             </h3>
             <p className="text-xs text-slate-500 mt-0.5">
               {region?.label || 'Selected site'} · Daily rainfall near this site.
@@ -151,7 +151,7 @@ export function ChirpsRainfallCard({ region }: { region: RegionItem | null }) {
         </div>
 
         <div className="flex flex-wrap items-end gap-2">
-          <label className="grid gap-0.5 text-[10px] font-bold text-slate-500">
+          <label className="grid gap-0.5 text-2xs font-bold text-slate-500">
             From
             <input
               type="date"
@@ -160,7 +160,7 @@ export function ChirpsRainfallCard({ region }: { region: RegionItem | null }) {
               className="h-8 px-2 rounded-lg border border-slate-200 text-xs font-medium text-slate-700 bg-white"
             />
           </label>
-          <label className="grid gap-0.5 text-[10px] font-bold text-slate-500">
+          <label className="grid gap-0.5 text-2xs font-bold text-slate-500">
             To
             <input
               type="date"
@@ -184,25 +184,25 @@ export function ChirpsRainfallCard({ region }: { region: RegionItem | null }) {
         <>
           <div className="grid grid-cols-2 md:grid-cols-4 gap-2.5">
             <div className="rounded-xl bg-sky-50/60 border border-sky-200/70 p-3">
-              <div className="text-[10px] font-bold uppercase tracking-wide text-sky-800">Days Loaded</div>
+              <div className="text-2xs font-bold text-sky-800">Days Loaded</div>
               <div className="mt-0.5 text-lg font-extrabold text-slate-900 tabular-nums">
-                {summary.available_days} <span className="text-xs font-semibold text-slate-500">/ {summary.requested_days}</span>
+                {summary.available_days} <span className="text-xs font-semibold text-slate-600">/ {summary.requested_days}</span>
               </div>
             </div>
             <div className="rounded-xl bg-sky-50/60 border border-sky-200/70 p-3">
-              <div className="text-[10px] font-bold uppercase tracking-wide text-sky-800">Total Rain</div>
+              <div className="text-2xs font-bold text-sky-800">Total Rain</div>
               <div className="mt-0.5 text-lg font-extrabold text-slate-900 tabular-nums">
                 {summary.center_total_mm != null ? `${summary.center_total_mm.toFixed(1)} mm` : 'Partial'}
               </div>
             </div>
             <div className="rounded-xl bg-sky-50/60 border border-sky-200/70 p-3">
-              <div className="text-[10px] font-bold uppercase tracking-wide text-sky-800">Daily Average</div>
+              <div className="text-2xs font-bold text-sky-800">Daily Average</div>
               <div className="mt-0.5 text-lg font-extrabold text-slate-900 tabular-nums">
                 {summary.neighborhood_mean_mm_day != null ? `${summary.neighborhood_mean_mm_day.toFixed(1)} mm/d` : '—'}
               </div>
             </div>
             <div className="rounded-xl bg-sky-50/60 border border-sky-200/70 p-3">
-              <div className="text-[10px] font-bold uppercase tracking-wide text-sky-800">Data Coverage</div>
+              <div className="text-2xs font-bold text-sky-800">Data Coverage</div>
               <div className="mt-0.5 text-lg font-extrabold text-slate-900 tabular-nums">{summary.coverage_percent}%</div>
             </div>
           </div>
@@ -218,8 +218,8 @@ export function ChirpsRainfallCard({ region }: { region: RegionItem | null }) {
                     </linearGradient>
                   </defs>
                   <CartesianGrid strokeDasharray="3 3" stroke="#e2e8f0" />
-                  <XAxis dataKey="label" interval={Math.max(0, Math.floor(chartData.length / 7) - 1)} tick={{ fontSize: 10 }} />
-                  <YAxis unit=" mm" width={48} tick={{ fontSize: 10 }} />
+                  <XAxis dataKey="label" interval={Math.max(0, Math.floor(chartData.length / 7) - 1)} tick={{ fontSize: 12 }} />
+                  <YAxis unit=" mm" width={48} tick={{ fontSize: 12 }} />
                   <Tooltip
                     labelFormatter={(_, items) => items?.[0]?.payload?.date_utc || ''}
                     formatter={(value: any) => [value == null ? 'No data' : `${Number(value).toFixed(2)} mm/day`, 'Daily rainfall']}
@@ -254,7 +254,7 @@ export function ChirpsRainfallCard({ region }: { region: RegionItem | null }) {
         </summary>
         <div className="mt-3 space-y-3">
           <div className="rounded-xl border border-sky-100 bg-sky-50/60 p-3.5 space-y-2">
-            <div className="text-xs font-bold text-slate-800">Fetch additional CHIRPS v3 dates (up to 366 days)</div>
+            <div className="text-xs font-bold text-slate-800">Load more rain history (up to one year)</div>
             <div className="flex flex-wrap gap-2">
               <input
                 type="password"
@@ -276,7 +276,7 @@ export function ChirpsRainfallCard({ region }: { region: RegionItem | null }) {
           </div>
 
           {summary && (
-            <div className="text-[11px] leading-relaxed text-slate-500 space-y-1">
+            <div className="text-xs leading-relaxed text-slate-500 space-y-1">
               <p>{summary.notice}</p>
               <p>
                 {summary.attribution}{' '}

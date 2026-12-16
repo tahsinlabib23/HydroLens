@@ -243,6 +243,12 @@
 
       this.canvas = document.createElement('canvas');
       this.canvas.className = 'cw-map-canvas';
+      // Keyboard use: Tab to the map, arrows move it, + / - zoom, 0 shows all of Bangladesh
+      this.canvas.tabIndex = 0;
+      this.canvas.setAttribute('role', 'application');
+      this.canvas.setAttribute('aria-roledescription', 'map');
+      this.canvas.setAttribute('aria-label', 'Map. Use arrow keys to move, plus and minus to zoom, 0 to show all of Bangladesh.');
+      this.canvas.addEventListener('keydown', event => this._onKeyDown(event));
       this.container.appendChild(this.canvas);
       this.ctx = this.canvas.getContext('2d');
 
@@ -614,6 +620,32 @@
       );
       this.center = [clamp(nextLat, 18.5, 28.5), clamp(nextLng, 86.0, 94.5)];
       this.scheduleRender();
+    }
+
+    panBy(dx, dy) {
+      const scale = Math.pow(2, this.zoom);
+      const centerWorld = lngLatToWorld(this.center[1], this.center[0]);
+      const [lng, lat] = worldToLngLat(centerWorld[0] + dx / scale, centerWorld[1] + dy / scale);
+      this.center = [clamp(lat, 18.5, 28.5), clamp(lng, 86.0, 94.5)];
+      this._isInteracting = true;
+      this.scheduleRender();
+      this._scheduleCrispRedraw(120);
+    }
+
+    _onKeyDown(event) {
+      if (event.altKey || event.ctrlKey || event.metaKey) return;
+      const step = event.shiftKey ? 240 : 90;
+      const k = event.key;
+      if (k === 'ArrowLeft') this.panBy(-step, 0);
+      else if (k === 'ArrowRight') this.panBy(step, 0);
+      else if (k === 'ArrowUp') this.panBy(0, -step);
+      else if (k === 'ArrowDown') this.panBy(0, step);
+      else if (k === '+' || k === '=') this.zoomIn();
+      else if (k === '-' || k === '_') this.zoomOut();
+      else if (k === '0' || k === 'Home') this.fitBangladesh(true);
+      else if (k === 'Escape') this.closePopup();
+      else return;
+      event.preventDefault();
     }
 
     zoomIn() {

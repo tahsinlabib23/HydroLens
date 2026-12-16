@@ -135,7 +135,7 @@ export function HydrologyPanel({
                 ? 'Unavailable'
                 : '—'}
           </div>
-          <div className="text-[11px] text-slate-500">
+          <div className="text-xs text-slate-500">
             {weatherError
               ? 'Live weather temporarily offline.'
               : `Next 24h rain: ${weather?.next_24h_precipitation_mm ?? '—'} mm (${weather?.next_24h_max_precipitation_probability_percent ?? '—'}% chance)`}
@@ -150,7 +150,7 @@ export function HydrologyPanel({
           <div className="text-xl font-extrabold text-slate-900">
             {osmSummary?.mapped_length_km != null ? `${Number(osmSummary.mapped_length_km).toFixed(1)} km` : '—'}
           </div>
-          <div className="text-[11px] text-slate-500">
+          <div className="text-xs text-slate-500">
             {osmSummary?.feature_count ?? 0} mapped channels · {osmSummary?.topology?.connected_components ?? '—'} network(s)
           </div>
         </div>
@@ -159,12 +159,12 @@ export function HydrologyPanel({
           <div className="flex items-center gap-2 text-xs font-bold text-slate-700">
             <Mountain className="w-4 h-4 text-emerald-700" />
             Ground Elevation
-            <InfoTip text="Copernicus 30 m Digital Elevation Model height above sea level." />
+            <InfoTip text="Height of the ground above sea level (Copernicus, 30 m detail)." />
           </div>
           <div className="text-xl font-extrabold text-slate-900">
             {terrain?.elevation?.median_m != null ? `${Number(terrain.elevation.median_m).toFixed(1)} m` : '—'}
           </div>
-          <div className="text-[11px] text-slate-500">
+          <div className="text-xs text-slate-500">
             Height variation:{' '}
             {terrain?.elevation?.p90_minus_p10_relief_m != null
               ? `${Number(terrain.elevation.p90_minus_p10_relief_m).toFixed(1)} m`
@@ -176,14 +176,14 @@ export function HydrologyPanel({
           <div className="flex items-center gap-2 text-xs font-bold text-slate-700">
             <Compass className="w-4 h-4 text-amber-700" />
             Topsoil Clay Content
-            <InfoTip text="ISRIC SoilGrids 250 m topsoil clay fraction (0–5 cm). Lower clay means looser soil that erodes faster." />
+            <InfoTip text="How much clay is in the top soil. Less clay means looser soil that washes away faster. (ISRIC SoilGrids, 250 m.)" />
           </div>
           <div className="text-xl font-extrabold text-slate-900">
             {soil?.layers?.clay?.spatial_median != null
               ? `${Number(soil.layers.clay.spatial_median).toFixed(0)} ${soil.layers.clay.units || '%'}`
               : '—'}
           </div>
-          <div className="text-[11px] text-slate-500">
+          <div className="text-xs text-slate-500">
             Organic carbon: {soil?.layers?.soc?.spatial_median != null ? `${Number(soil.layers.soc.spatial_median).toFixed(1)} g/kg` : '—'}
           </div>
         </div>
@@ -201,9 +201,9 @@ export function HydrologyPanel({
                 <TrendingUp className="w-5 h-5" />
               </div>
               <div>
-                <h3 className="text-sm font-extrabold text-slate-900 inline-flex items-center gap-1.5">
-                  Riverbank Erosion Forecaster (90 Days – 3 Years)
-                  <InfoTip text="Combines 40-year satellite bankline history with 5 km CHIRPS rainfall, SoilGrids clay cohesion, and GloFAS water drawdown." />
+                <h3 className="text-base font-bold text-ink inline-flex items-center gap-1.5">
+                  How far the riverbank may move (3 months to 3 years)
+                  <InfoTip text="Uses 40 years of riverbank lines from satellites, recent rain, how sticky the soil is and how fast the river level drops." />
                 </h3>
                 <p className="text-xs text-slate-500 mt-0.5">
                   <strong>Step 1:</strong> Click <em>Draw line on map</em> and click from water to land across a riverbank ·{' '}
@@ -254,7 +254,7 @@ export function HydrologyPanel({
           )}
 
           {(forecast as any)?.monsoon_covariate?.applied_to_forecast === false && (
-            <div className="text-[11px] text-slate-600">
+            <div className="text-xs text-slate-600">
               <strong>Context only:</strong> these rain, soil and river-drop factors are shown for reference. They are not applied
               to the forecast, because their weights were never fitted or backtested. The forecast uses the half-trend method
               chosen by the 1988–2026 Jamuna backtest.
@@ -263,9 +263,9 @@ export function HydrologyPanel({
           {(forecast as any)?.monsoon_covariate && (
             <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 text-xs">
               <div className="p-3 rounded-xl bg-sky-50/70 border border-sky-200/80">
-                <div className="text-[10px] font-bold uppercase text-sky-800 inline-flex items-center gap-1">
-                  Live Rainfall &amp; Soil API
-                  <InfoTip text="Uses live 7-day forecast rain + soil moisture API. Cached CHIRPS >14 days old is shown as historical context only." />
+                <div className="text-2xs font-bold text-sky-800 inline-flex items-center gap-1">
+                  Rain and soil wetness
+                  <InfoTip text="Rain forecast for the next 7 days and how wet the soil already is. Rain data older than 14 days is shown only as history." />
                 </div>
                 <div className="font-extrabold text-slate-900 mt-0.5">
                   {!(forecast as any).monsoon_covariate.chirps_is_stale && (forecast as any).monsoon_covariate.chirps_mean_mm_day != null
@@ -276,7 +276,7 @@ export function HydrologyPanel({
                         ? `${(forecast as any).monsoon_covariate.imerg_7d_rainfall_mm} mm (7d)`
                         : 'Cached N/A'}
                 </div>
-                <div className="text-[10px] text-slate-500">
+                <div className="text-2xs text-slate-500">
                   {(forecast as any).monsoon_covariate.chirps_is_stale && (forecast as any).monsoon_covariate.chirps_latest_date_utc
                     ? `API ${(forecast as any).monsoon_covariate.soil_saturation_api_mm ?? 0} mm · CHIRPS: ${(forecast as any).monsoon_covariate.chirps_latest_date_utc} (historical)`
                     : (forecast as any).monsoon_covariate.chirps_total_mm != null
@@ -285,16 +285,16 @@ export function HydrologyPanel({
                 </div>
               </div>
               <div className="p-3 rounded-xl bg-amber-50/70 border border-amber-200/80">
-                <div className="text-[10px] font-bold uppercase text-amber-800 inline-flex items-center gap-1">
+                <div className="text-2xs font-bold text-amber-800 inline-flex items-center gap-1">
                   Bank Soil Weakness
-                  <InfoTip text="ISRIC SoilGrids (250 m): sand/clay texture factor (uncalibrated heuristic)." />
+                  <InfoTip text="How sandy or clayey the soil is. A rough guide only (ISRIC SoilGrids, 250 m)." />
                 </div>
                 <div className="font-extrabold text-slate-900 mt-0.5">
                   {(forecast as any).monsoon_covariate.soil_erodibility_factor != null
                     ? `${(forecast as any).monsoon_covariate.soil_erodibility_factor}×`
                     : '1.0×'}
                 </div>
-                <div className="text-[10px] text-slate-500">
+                <div className="text-2xs text-slate-500">
                   {(forecast as any).monsoon_covariate.soil_sand_median != null
                     ? `Sand ${(forecast as any).monsoon_covariate.soil_sand_median}% / Clay ${(forecast as any).monsoon_covariate.soil_clay_median}% (ratio ${(forecast as any).monsoon_covariate.soil_sand_clay_ratio}, uncalibrated)`
                     : (forecast as any).monsoon_covariate.soil_sand_clay_ratio != null
@@ -303,23 +303,23 @@ export function HydrologyPanel({
                 </div>
               </div>
               <div className="p-3 rounded-xl bg-cyan-50/70 border border-cyan-200/80">
-                <div className="text-[10px] font-bold uppercase text-cyan-800 inline-flex items-center gap-1">
+                <div className="text-2xs font-bold text-cyan-800 inline-flex items-center gap-1">
                   Post-Flood Water Drop
-                  <InfoTip text="Rapid river drop (GloFAS dQ/dt) leaves soaked sandy banks unsupported and triggers slumping." />
+                  <InfoTip text="When the river falls quickly after a flood, soaked sandy banks lose support and collapse." />
                 </div>
                 <div className="font-extrabold text-slate-900 mt-0.5">
                   {(forecast as any).monsoon_covariate.glofas_max_5d_drawdown_pct != null
                     ? `-${(forecast as any).monsoon_covariate.glofas_max_5d_drawdown_pct}% (5d)`
                     : 'Standby'}
                 </div>
-                <div className="text-[10px] text-slate-500">
+                <div className="text-2xs text-slate-500">
                   {(forecast as any).monsoon_covariate.glofas_peak_discharge_m3s != null
                     ? `Peak ${Number((forecast as any).monsoon_covariate.glofas_peak_discharge_m3s).toLocaleString()} m³/s`
                     : 'Post-peak slump factor'}
                 </div>
               </div>
               <div className="p-3 rounded-xl bg-emerald-50/70 border border-emerald-200/80">
-                <div className="text-[10px] font-bold uppercase text-emerald-800 inline-flex items-center gap-1">
+                <div className="text-2xs font-bold text-emerald-800 inline-flex items-center gap-1">
                   {(forecast as any).monsoon_covariate.applied_to_forecast === false ? 'Combined Factor (not applied)' : 'Combined Erosion Factor'}
                   <InfoTip text={(forecast as any).monsoon_covariate.applied_to_forecast === false
                     ? 'Heuristic multi-driver factor, shown for context only. It does not change the forecast.'
@@ -328,7 +328,7 @@ export function HydrologyPanel({
                 <div className="font-extrabold text-slate-900 mt-0.5">
                   {(forecast as any).monsoon_covariate.combined_90d_multiplier}×
                 </div>
-                <div className="text-[10px] text-slate-500">
+                <div className="text-2xs text-slate-500">
                   {String((forecast as any).monsoon_covariate.season_phase || '').replaceAll('_', ' ')}
                 </div>
               </div>
@@ -340,7 +340,7 @@ export function HydrologyPanel({
             if (!ru || !ru.status) return null;
             if (ru.status !== 'available') {
               return ru.notice ? (
-                <div className="text-[11px] text-slate-500 p-2 rounded-lg bg-slate-50 border border-slate-200">
+                <div className="text-xs text-slate-500 p-2 rounded-lg bg-slate-50 border border-slate-200">
                   November radar bankline: {ru.notice}
                 </div>
               ) : null;
@@ -349,17 +349,17 @@ export function HydrologyPanel({
             return (
               <div className={`p-3 rounded-xl border text-xs space-y-1 ${cut ? 'bg-amber-50 border-amber-200' : 'bg-slate-50 border-slate-200'}`}>
                 <div className="flex flex-wrap items-center justify-between gap-1.5">
-                  <span className="text-[10px] font-bold uppercase text-slate-500">Bank after this monsoon (Sentinel-1 radar)</span>
-                  <span className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${cut ? 'bg-amber-100 text-amber-800' : 'bg-emerald-100 text-emerald-800'}`}>
+                  <span className="text-2xs font-bold text-slate-600">Bank after this monsoon (radar images)</span>
+                  <span className={`px-2 py-0.5 rounded-full text-2xs font-bold ${cut ? 'bg-amber-100 text-amber-800' : 'bg-emerald-100 text-emerald-800'}`}>
                     {cut ? `${Math.abs(ru.change_since_last_optical_m)} m cut since last optical bank`
                       : ru.direction === 'accretion_toward_water' ? `${Math.abs(ru.change_since_last_optical_m)} m built out` : 'No clear change'}
                   </span>
                 </div>
-                <div className="text-[11px] text-slate-700">
+                <div className="text-xs text-slate-700">
                   Bank at <strong>{ru.position_m} m</strong> along the transect ({ru.window}, {ru.scenes} radar scenes);
                   last optical bank {forecast?.last_observed_position_m} m ({forecast?.last_observed_period}).
                 </div>
-                <div className="text-[10px] text-slate-500">
+                <div className="text-2xs text-slate-500">
                   Backtest: {ru.skill?.mae_radar_m} m mean error vs {ru.skill?.mae_half_trend_m} m for last December's forecast
                   ({ru.skill?.sites}, {ru.skill?.years}). Mostly shows what this monsoon already eroded; changes under ~30 m are within noise.
                 </div>
@@ -370,10 +370,10 @@ export function HydrologyPanel({
           {forecast?.horizons && (
             <div className="space-y-3">
               {(forecast.regime_shift || forecast.backtest?.status === 'available' || forecast.live_satellite_anchor_count != null) && (
-                <div className="flex flex-wrap items-center gap-2 text-[11px]">
+                <div className="flex flex-wrap items-center gap-2 text-xs">
                   {forecast.regime_shift?.regime && (
                     <span
-                      className={`px-2.5 py-0.5 rounded-full font-extrabold uppercase ${
+                      className={`px-2.5 py-0.5 rounded-full font-extrabold ${
                         forecast.regime_shift.regime === 'accelerating_cut'
                           ? 'bg-red-600 text-white'
                           : forecast.regime_shift.regime === 'accreting'
@@ -395,7 +395,7 @@ export function HydrologyPanel({
                     return (
                       <span className={`px-2.5 py-0.5 rounded-full font-bold inline-flex items-center gap-1 ${cls}`}>
                         {ra.label}: max {ra.max_3yr_retreat_m} m/yr (3-yr)
-                        <InfoTip text="Largest single-year retreat in the last 3 years (max3). Held-out AUC 0.64–0.79 for >50 m retreat next year; misses brand-new attack points on previously quiet banks." />
+                        <InfoTip text="The biggest one-year bank loss in the last 3 years. It warns well where banks are already eroding, but misses banks that start eroding for the first time." />
                       </span>
                     );
                   })()}
@@ -422,7 +422,7 @@ export function HydrologyPanel({
                   {forecast.backtest?.status === 'available' && (
                     <span className="px-2.5 py-0.5 rounded-full bg-slate-100 text-slate-700 font-semibold">
                       Backtest MAE: {forecast.backtest.mae_m} m
-                      {forecast.backtest.skill_vs_baseline_pct != null ? ` · Skill: ${forecast.backtest.skill_vs_baseline_pct}%` : ''}
+                      {forecast.backtest.skill_vs_baseline_pct != null ? ` · ${forecast.backtest.skill_vs_baseline_pct}% better than a simple guess` : ''}
                       {forecast.backtest.coverage_90_pct != null ? ` · 90% PI Cov: ${forecast.backtest.coverage_90_pct}%` : ''}
                     </span>
                   )}
@@ -439,10 +439,10 @@ export function HydrologyPanel({
                   return (
                     <div key={label} className="p-3.5 rounded-xl bg-violet-50/70 border border-violet-200 space-y-1.5">
                       <div className="flex items-center justify-between gap-1">
-                        <span className="text-[11px] font-bold uppercase text-violet-800">{label} projection</span>
+                        <span className="text-xs font-bold text-violet-800">{label} projection</span>
                         {exp?.available && (
                           <span
-                            className={`px-1.5 py-0.5 rounded text-[9px] font-extrabold uppercase ${
+                            className={`px-1.5 py-0.5 rounded text-2xs font-extrabold ${
                               exp.risk_tier === 'critical'
                                 ? 'bg-red-600 text-white'
                                 : exp.risk_tier === 'high'
@@ -459,19 +459,19 @@ export function HydrologyPanel({
                         {Number(shift).toFixed(1)} m
                       </div>
                       {low != null && high != null && (
-                        <div className="text-[11px] text-slate-600">
+                        <div className="text-xs text-slate-600">
                           Likely range: {Number(low).toFixed(0)} m – {Number(high).toFixed(0)} m
                         </div>
                       )}
                       {/* band-based cut risk had little skill (docs/guides/bank-band-calibration.md): only shown where
                           the calibrated combined bank-risk score is not available */}
                       {h.prob_retreat_gt_25m_pct != null && (forecast as any).combined_risk?.status !== 'available' && (
-                        <div className="text-[10px] text-violet-900 font-semibold">
+                        <div className="text-2xs text-violet-900 font-semibold">
                           Cut risk: &gt;25m {h.prob_retreat_gt_25m_pct}% · &gt;50m {h.prob_retreat_gt_50m_pct}% · &gt;100m {h.prob_retreat_gt_100m_pct}%
                         </div>
                       )}
                       {exp?.available && (
-                        <div className="pt-1.5 border-t border-violet-200/70 text-[11px] text-slate-700 space-y-0.5">
+                        <div className="pt-1.5 border-t border-violet-200/70 text-xs text-slate-700 space-y-0.5">
                           <div>
                             <strong>{exp.buildings ?? 0}</strong> buildings · ~<strong>{exp.estimated_residents ?? 0}</strong> residents
                           </div>
@@ -495,8 +495,8 @@ export function HydrologyPanel({
                 <GitBranch className="w-5 h-5" />
               </div>
               <div>
-                <h3 className="text-sm font-extrabold text-slate-900">
-                  Canal Blockage Impact Simulator
+                <h3 className="text-base font-bold text-ink">
+                  What happens if this canal is blocked?
                 </h3>
                 <p className="text-xs text-slate-500 mt-0.5">
                   <strong>Step 1:</strong> Click <em>Pick Spot on Map</em> and click any canal ·{' '}
@@ -557,8 +557,8 @@ export function HydrologyPanel({
       {/* 40-Year Water History Chart */}
       <div className="bg-white border border-emerald-950/10 rounded-2xl p-5 shadow-sm space-y-3">
         <div>
-          <h3 className="text-sm font-extrabold text-slate-900">
-            40-Year Water History (1984–2024) · {region?.label || ''}
+          <h3 className="text-base font-bold text-ink">
+            Water here over 40 years (1984–2024): {region?.label || ''}
           </h3>
           <p className="text-xs text-slate-500">
             Percentage of this area covered by open water each year (JRC Global Surface Water).
@@ -576,8 +576,8 @@ export function HydrologyPanel({
                   </linearGradient>
                 </defs>
                 <CartesianGrid strokeDasharray="3 3" stroke="#e2e8f0" />
-                <XAxis dataKey="year" tick={{ fontSize: 11 }} />
-                <YAxis unit="%" domain={[0, 100]} tick={{ fontSize: 11 }} />
+                <XAxis dataKey="year" tick={{ fontSize: 12 }} />
+                <YAxis unit="%" domain={[0, 100]} tick={{ fontSize: 12 }} />
                 <Tooltip formatter={(val: any) => [`${val}%`, 'Water coverage']} />
                 <Area type="monotone" dataKey="waterPct" stroke="#0e7490" strokeWidth={2.2} fill="url(#waterFill)" />
               </AreaChart>

@@ -50,7 +50,7 @@ export function GuidedTourOverlay({ stepIndex, onStepChange, onClose }: GuidedTo
         <button
           type="button"
           onClick={onClose}
-          className="w-6 h-6 rounded-md hover:bg-slate-800 grid place-items-center text-slate-400 hover:text-white"
+          className="w-6 h-6 rounded-md hover:bg-slate-800 grid place-items-center text-slate-500 hover:text-white"
           aria-label="Close guided tour"
         >
           <X className="w-4 h-4" />

@@ -86,10 +86,10 @@ export function SatelliteSwipeComparator({ analysis, regionId }: SatelliteSwipeC
             <Satellite className="w-4 h-4 text-brand-600" />
           )}
           <div>
-            <h3 className="text-sm font-extrabold text-slate-900">
+            <h3 className="text-base font-bold text-ink">
               {showingSar
-                ? 'All-Weather Optical & Sentinel-1 SAR Swipe Comparator'
-                : 'Before / After Satellite Swipe Comparator'}
+                ? 'Before and after: photo and radar'
+                : 'Before and after satellite photos'}
             </h3>
             <p className="text-xs text-slate-500">
               {mode === 'optical-vs-sar'
@@ -101,7 +101,7 @@ export function SatelliteSwipeComparator({ analysis, regionId }: SatelliteSwipeC
 
         <div className="flex flex-wrap items-center gap-2">
           {hasSarPair && hasOpticalPair && (
-            <div className="inline-flex rounded-lg border border-slate-200 bg-slate-50 p-0.5 text-[11px] font-bold">
+            <div className="inline-flex rounded-lg border border-slate-200 bg-slate-50 p-0.5 text-xs font-bold">
               <button
                 type="button"
                 onClick={() => setMode('optical')}
@@ -151,7 +151,7 @@ export function SatelliteSwipeComparator({ analysis, regionId }: SatelliteSwipeC
               draggable={false}
             />
           ) : (
-            <div className="absolute inset-0 grid place-items-center text-xs text-slate-400">
+            <div className="absolute inset-0 grid place-items-center text-xs text-slate-500">
               Right preview unavailable
             </div>
           )}
@@ -169,7 +169,7 @@ export function SatelliteSwipeComparator({ analysis, regionId }: SatelliteSwipeC
                 draggable={false}
               />
             ) : (
-              <div className="w-full h-full grid place-items-center bg-slate-800 text-xs text-slate-400">
+              <div className="w-full h-full grid place-items-center bg-slate-800 text-xs text-slate-500">
                 Left preview unavailable
               </div>
             )}
@@ -184,10 +184,10 @@ export function SatelliteSwipeComparator({ analysis, regionId }: SatelliteSwipeC
             </div>
           </div>
 
-          <div className="absolute top-3 left-3 px-2.5 py-1 rounded-md bg-slate-950/75 text-white text-[11px] font-bold pointer-events-none">
+          <div className="absolute top-3 left-3 px-2.5 py-1 rounded-md bg-slate-950/75 text-white text-xs font-bold pointer-events-none">
             {leftLabel}
           </div>
-          <div className="absolute top-3 right-3 px-2.5 py-1 rounded-md bg-slate-950/75 text-white text-[11px] font-bold pointer-events-none">
+          <div className="absolute top-3 right-3 px-2.5 py-1 rounded-md bg-slate-950/75 text-white text-xs font-bold pointer-events-none">
             {rightLabel}
           </div>
 
@@ -204,7 +204,7 @@ export function SatelliteSwipeComparator({ analysis, regionId }: SatelliteSwipeC
       )}
 
       {showingSar && (
-        <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-[11px] text-slate-600 bg-cyan-50/60 border border-cyan-200/70 rounded-lg px-3 py-1.5">
+        <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-slate-600 bg-cyan-50/60 border border-cyan-200/70 rounded-lg px-3 py-1.5">
           <span className="font-bold text-cyan-900">Sentinel-1 Dual-Pol Radar Key (100% Cloud-Penetrating):</span>
           <span className="inline-flex items-center gap-1">
             <i className="w-2.5 h-2.5 rounded-sm bg-blue-600 inline-block" /> Open water / monsoon flood

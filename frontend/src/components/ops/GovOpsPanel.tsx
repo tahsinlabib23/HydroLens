@@ -149,8 +149,8 @@ export function GovOpsPanel({ region, analysis }: GovOpsPanelProps) {
               <ShieldCheck className="w-5 h-5" />
             </div>
             <div>
-              <h3 className="text-sm font-extrabold text-slate-900">
-                Agency Action &amp; Case Tracker · {region?.label || 'All Pilots'}
+              <h3 className="text-base font-bold text-ink">
+                Follow-up by officials: {region?.label || 'All Pilots'}
               </h3>
               <p className="text-xs text-slate-600 mt-0.5">
                 Assign satellite-detected sites to BWDB, City Corporations, or Upazila officers and track action through resolution.
@@ -159,7 +159,7 @@ export function GovOpsPanel({ region, analysis }: GovOpsPanelProps) {
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
-            <label className="text-[11px] font-semibold text-slate-600 flex items-center gap-1.5">
+            <label className="text-xs font-semibold text-slate-600 flex items-center gap-1.5">
               <Shield className="w-3.5 h-3.5 text-brand-600" />
               Role:
               <select
@@ -210,12 +210,12 @@ export function GovOpsPanel({ region, analysis }: GovOpsPanelProps) {
         </div>
       )}
 
-      {/* Main 2-Column Workspace: Open/Track Cases + Recent Activity Timeline */}
+      {/* Main 2-Column Workspace: Open/Track Cases + Recent activity */}
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
         <div className="bg-white border border-emerald-950/10 rounded-2xl p-5 shadow-sm space-y-4">
           <div>
-            <h3 className="text-sm font-extrabold text-slate-900">
-              Open &amp; Track Enforcement Cases
+            <h3 className="text-base font-bold text-ink">
+              Open and track cases
             </h3>
             <p className="text-xs text-slate-500">
               Flagged → Field Inspected → Notice Issued → Cleared.
@@ -224,7 +224,7 @@ export function GovOpsPanel({ region, analysis }: GovOpsPanelProps) {
 
           <form onSubmit={handleCreateCase} className="space-y-2.5 bg-slate-50/80 border border-slate-200/70 rounded-xl p-3.5">
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-              <label className="text-[11px] font-semibold text-slate-600">
+              <label className="text-xs font-semibold text-slate-600">
                 Case Title
                 <input
                   type="text"
@@ -235,7 +235,7 @@ export function GovOpsPanel({ region, analysis }: GovOpsPanelProps) {
                   className="mt-1 w-full h-8 px-2.5 rounded-lg border border-slate-200 text-xs bg-white text-slate-900"
                 />
               </label>
-              <label className="text-[11px] font-semibold text-slate-600">
+              <label className="text-xs font-semibold text-slate-600">
                 Responsible Agency
                 <select
                   value={agency}
@@ -251,7 +251,7 @@ export function GovOpsPanel({ region, analysis }: GovOpsPanelProps) {
               </label>
             </div>
             <div className="flex flex-wrap gap-2 items-end">
-              <label className="flex-1 min-w-[180px] text-[11px] font-semibold text-slate-600">
+              <label className="flex-1 min-w-[180px] text-xs font-semibold text-slate-600">
                 Notes (optional)
                 <input
                   type="text"
@@ -288,11 +288,11 @@ export function GovOpsPanel({ region, analysis }: GovOpsPanelProps) {
                       <div className="space-y-0.5">
                         <div className="flex flex-wrap items-center gap-1.5">
                           <strong className="text-slate-900">{c.title}</strong>
-                          <span className={`px-2 py-0.5 rounded-full text-[10px] font-bold border ${stInfo.cls}`}>
+                          <span className={`px-2 py-0.5 rounded-full text-2xs font-bold border ${stInfo.cls}`}>
                             {stInfo.label}
                           </span>
                         </div>
-                        <div className="text-[11px] text-slate-500">
+                        <div className="text-xs text-slate-500">
                           {c.assigned_agency} · Opened by {c.created_by}
                           {c.area_ha != null ? ` · ${Number(c.area_ha).toFixed(2)} ha` : ''}
                         </div>
@@ -301,7 +301,7 @@ export function GovOpsPanel({ region, analysis }: GovOpsPanelProps) {
                         value={c.status}
                         onChange={(e) => handleTransitionCase(c.id, e.target.value)}
                         aria-label="Update case status"
-                        className="h-7 px-2 rounded-md border border-slate-300 bg-white text-[11px] font-bold text-slate-800"
+                        className="h-7 px-2 rounded-md border border-slate-300 bg-white text-xs font-bold text-slate-800"
                       >
                         {CASE_STATUSES.map((st) => (
                           <option key={st} value={st}>
@@ -318,14 +318,14 @@ export function GovOpsPanel({ region, analysis }: GovOpsPanelProps) {
           </div>
         </div>
 
-        {/* Recent Activity Timeline */}
+        {/* Recent activity */}
         <div className="bg-white border border-emerald-950/10 rounded-2xl p-5 shadow-sm space-y-3">
           <div className="flex items-center gap-2.5">
             <div className="w-9 h-9 rounded-xl bg-slate-100 text-slate-700 grid place-items-center shrink-0">
               <ScrollText className="w-4 h-4" />
             </div>
             <div>
-              <h3 className="text-sm font-extrabold text-slate-900">Recent Activity Timeline</h3>
+              <h3 className="text-base font-bold text-ink">Recent activity</h3>
               <p className="text-xs text-slate-500">
                 Permanent record of every case update and official review action.
               </p>
@@ -342,11 +342,11 @@ export function GovOpsPanel({ region, analysis }: GovOpsPanelProps) {
                 <div key={log.id} className="p-3 rounded-xl bg-slate-50 border border-slate-200/70 text-xs">
                   <div className="flex items-center justify-between gap-2">
                     <span className="font-bold text-slate-900">{log.actor_name}</span>
-                    <span className="text-[10px] font-mono text-slate-400">{String(log.created_at).slice(0, 16).replace('T', ' ')}</span>
+                    <span className="text-2xs font-mono text-slate-500">{String(log.created_at).slice(0, 16).replace('T', ' ')}</span>
                   </div>
                   <div className="text-slate-600 mt-0.5">
                     {friendlyAction(log.action, log.target_type)}{' '}
-                    <span className="text-[10px] text-slate-400">({String(log.actor_role).replaceAll('_', ' ')})</span>
+                    <span className="text-2xs text-slate-500">({String(log.actor_role).replaceAll('_', ' ')})</span>
                   </div>
                 </div>
               ))
@@ -366,7 +366,7 @@ export function GovOpsPanel({ region, analysis }: GovOpsPanelProps) {
               Optional admin token, DLRS/FFWC integration readiness, 2026 active-learning controls, and PostGIS/MinIO deployment info.
             </p>
           </div>
-          <ChevronDown className="w-4 h-4 text-slate-400 transition-transform group-open:rotate-180 shrink-0" />
+          <ChevronDown className="w-4 h-4 text-slate-500 transition-transform group-open:rotate-180 shrink-0" />
         </summary>
 
         <div className="mt-4 pt-4 border-t border-slate-100 space-y-4">
@@ -394,7 +394,7 @@ export function GovOpsPanel({ region, analysis }: GovOpsPanelProps) {
               <div className="text-xs text-slate-600">
                 FFWC/BWDB Gauges: <strong>{connectors.ffwc_bwdb_gauge?.status || 'api_key_required'}</strong>
               </div>
-              <p className="text-[11px] text-slate-500">{connectors.dlrs_cadastral?.note}</p>
+              <p className="text-xs text-slate-500">{connectors.dlrs_cadastral?.note}</p>
             </div>
 
             <div className="rounded-xl bg-slate-50 border border-slate-200/80 p-4 space-y-2">
@@ -416,7 +416,7 @@ export function GovOpsPanel({ region, analysis }: GovOpsPanelProps) {
                 <button
                   type="button"
                   onClick={handleIngestionCheck}
-                  className="px-2.5 py-1 rounded-lg bg-slate-900 text-white text-[11px] font-bold hover:bg-slate-800 inline-flex items-center gap-1"
+                  className="px-2.5 py-1 rounded-lg bg-slate-900 text-white text-xs font-bold hover:bg-slate-800 inline-flex items-center gap-1"
                 >
                   <RefreshCw className="w-3 h-3" />
                   Run 5-Pilot Sync
@@ -424,7 +424,7 @@ export function GovOpsPanel({ region, analysis }: GovOpsPanelProps) {
                 <button
                   type="button"
                   onClick={handleRetrainCheck}
-                  className="px-2.5 py-1 rounded-lg bg-violet-600 text-white text-[11px] font-bold hover:bg-violet-700 inline-flex items-center gap-1"
+                  className="px-2.5 py-1 rounded-lg bg-violet-600 text-white text-xs font-bold hover:bg-violet-700 inline-flex items-center gap-1"
                 >
                   <GitCommit className="w-3 h-3" />
                   Retrain Gate Check
@@ -443,7 +443,7 @@ export function GovOpsPanel({ region, analysis }: GovOpsPanelProps) {
               <div className="text-xs text-slate-600">
                 Storage: <strong>{infra.object_storage_backend || 'local_filesystem'}</strong> (MinIO/S3 ready)
               </div>
-              <div className="text-[11px] text-slate-500">
+              <div className="text-xs text-slate-500">
                 Docker stack: <code>docker compose -f docker-compose.prod.yml up -d</code>
               </div>
             </div>

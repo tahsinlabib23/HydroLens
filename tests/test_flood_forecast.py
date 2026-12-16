@@ -157,3 +157,45 @@ def test_sunamganj_surma_seeded_and_matches_ne_rain_model():
         ne_model = json.loads(path.read_text(encoding="utf-8"))
         dist, _, _ = ff._nearest_site(ne_model, lat, lon)
         assert dist <= ff.STATE_MODEL_MAX_DISTANCE_DEG
+
+
+def test_ne_premonsoon_head_structure_and_seasonal_gating(monkeypatch):
+    path = REAL_MODELS_DIR / "flood_exceedance_ne_rain_v1.json"
+    if not path.exists():
+        pytest.skip("northeast model not present in this checkout")
+    ne_model = json.loads(path.read_text(encoding="utf-8"))
+    pm = ne_model.get("premonsoon_head")
+    assert isinstance(pm, dict) and pm.get("active_window") == "03-15..05-31"
+    for lead in ("1d", "3d", "7d"):
+        w = pm["leads"][lead]["weights"]
+        assert all(w[f] > 0 for f in ("rain_next_local_log1p", "rain_next_cherrapunji_log1p", "rain_next_barak_hills_log1p"))
+        assert lead in pm["platt"] and lead in pm["decision_threshold"]
+
+    monkeypatch.setattr(ff, "EXCEEDANCE_MODEL_NE_PATH", path)
+    monkeypatch.setattr(ff, "_snap_glofas_main_channel", lambda cid, la, lo: (la, lo, {}))
+    monkeypatch.setattr(ff, "_fetch_glofas_climatology", lambda *a, **k: {"rp2_m3s": 1700.0})
+    monkeypatch.setattr(ff, "_forecast_rain_sums", lambda *a, **k: {1: 40.0, 3: 110.0, 7: 240.0})
+
+    def _run_for(today_iso: str, days: list[str]):
+        q_series = {d: 900.0 for d in days[:-1]}
+        monkeypatch.setattr(
+            ff,
+            "_fetch_glofas_forecast",
+            lambda *a, **k: {"daily": {"time": list(q_series), "river_discharge_median": list(q_series.values())}},
+        )
+        monkeypatch.setattr(
+            ff,
+            "_fetch_rain_window",
+            lambda *a, **k: {"daily": {"time": list(q_series), "precipitation_sum": [15.0] * len(q_series)}},
+        )
+        return ff._state_outlook(25.07, 91.40, today_iso, q_series, 1942.0, 95.0)
+
+    in_win = _run_for("2026-04-20", [f"2026-04-{d:02d}" for d in range(10, 21)])
+    assert in_win["status"] == "available"
+    assert set(in_win["premonsoon_exceedance_probability"]) == {"1d", "3d", "7d"}
+    assert set(in_win["premonsoon_alert"]) == {"1d", "3d", "7d"}
+
+    out_win = _run_for("2026-08-20", [f"2026-08-{d:02d}" for d in range(10, 21)])
+    assert out_win["status"] == "available"
+    assert out_win["premonsoon_exceedance_probability"] is None
+    assert out_win["premonsoon_alert"] is None

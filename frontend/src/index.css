@@ -3,8 +3,77 @@
 @tailwind utilities;
 
 @layer base {
+  html {
+    -webkit-text-size-adjust: 100%;
+  }
   body {
-    font-family: Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+    font-family: 'Inter Variable', Inter, 'Noto Sans Bengali', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+    font-feature-settings: 'cv11', 'ss01';
+    line-height: 1.5;
+  }
+  /* Bangla text gets a font with full conjunct support and a little more line height */
+  :lang(bn), [lang='bn'] {
+    font-family: 'Noto Sans Bengali', 'Inter Variable', sans-serif;
+    line-height: 1.65;
+  }
+  h1, h2, h3 {
+    text-wrap: balance;
+  }
+  /* numbers line up in tables and metric tiles */
+  table, .tabular {
+    font-variant-numeric: tabular-nums;
+  }
+  button, [role='button'], summary, select, label[for] {
+    cursor: pointer;
+  }
+  button:disabled {
+    cursor: not-allowed;
+  }
+
+  /* One clear keyboard-focus style everywhere (mouse clicks do not show it) */
+  :focus-visible {
+    outline: 3px solid #0f766e;
+    outline-offset: 2px;
+    border-radius: 6px;
+  }
+}
+
+/* The map root clips overflow, so draw the map's focus ring inside the canvas.
+   (Outside @layer on purpose: Tailwind drops layered rules for classes it cannot see in src/, and this
+   class is created by bangladesh-map.js.) */
+.cw-map-canvas:focus-visible {
+  outline: 3px solid #0f766e;
+  outline-offset: -4px;
+  border-radius: 0;
+}
+
+/* Skip link: first thing a keyboard or screen-reader user reaches */
+.skip-link {
+  position: absolute;
+  left: 12px;
+  top: -60px;
+  z-index: 100;
+  padding: 10px 16px;
+  border-radius: 10px;
+  background: #0a4a3c;
+  color: #fff;
+  font-weight: 700;
+  font-size: 14px;
+  transition: top 0.15s;
+}
+.skip-link:focus {
+  top: 12px;
+}
+
+/* Respect "reduce motion" in the operating system */
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
   }
 }
 
@@ -38,7 +107,7 @@
   border-radius: 6px;
   background: rgba(255, 255, 255, 0.97);
   color: #172620;
-  font-size: 12px;
+  font-size: 13px;
   font-weight: 600;
   box-shadow: 0 4px 12px rgba(15, 35, 28, 0.12);
   white-space: nowrap;
@@ -56,8 +125,8 @@
   border-radius: 10px;
   background: #ffffff;
   color: #172620;
-  font-size: 12.5px;
-  line-height: 1.5;
+  font-size: 13.5px;
+  line-height: 1.55;
   box-shadow: 0 12px 28px rgba(15, 35, 28, 0.16);
 }
 .cw-map-popup::after {
@@ -76,8 +145,8 @@
   position: absolute;
   top: 6px;
   right: 6px;
-  width: 24px;
-  height: 24px;
+  width: 32px;
+  height: 32px;
   border: 0;
   border-radius: 6px;
   background: transparent;
@@ -121,7 +190,7 @@
   border-radius: 6px;
   background: rgba(255, 255, 255, 0.92);
   color: #3a4f46;
-  font-size: 11px;
+  font-size: 12px;
   font-weight: 600;
   font-variant-numeric: tabular-nums;
 }
@@ -145,7 +214,7 @@
   background: rgba(255, 255, 255, 0.92);
   pointer-events: none;
   color: #172620;
-  font-size: 10px;
+  font-size: 12px;
   font-weight: 700;
 }
 .cw-map-north svg {
@@ -162,10 +231,40 @@
   padding: 2px 8px;
   border-radius: 5px;
   background: rgba(255, 255, 255, 0.86);
-  color: #5b6d64;
-  font-size: 10.5px;
+  color: #3f5249;
+  font-size: 12px;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
   pointer-events: none;
+}
+
+/* Print only the summary sheet when it is open (everything else in the app is hidden) */
+@media print {
+  body.printing-brief #root {
+    display: none !important;
+  }
+  body.printing-brief .brief-overlay {
+    position: static !important;
+    display: block !important;
+    padding: 0 !important;
+    background: none !important;
+    overflow: visible !important;
+  }
+  body.printing-brief .brief-sheet {
+    max-width: none !important;
+    border: 0 !important;
+    border-radius: 0 !important;
+    box-shadow: none !important;
+  }
+  @page {
+    size: A4;
+    margin: 12mm;
+  }
+}
+@media print {
+  body.printing-brief .brief-sheet {
+    max-height: none !important;
+    overflow: visible !important;
+  }
 }

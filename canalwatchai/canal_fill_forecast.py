@@ -797,15 +797,17 @@ def forecast_region(region: dict[str, Any]) -> dict[str, Any]:
                          "roughly one year after the latest scan, not a fixed calendar date."}
     ml_phrase = ""
     if ml_fill_risk is not None and corridor_ml.get("ml_fill_prob_pct") is not None:
-        ml_phrase = (f" Model chance of a canal-water pixel being filled within {ml_window['label']} of the "
+        ml_phrase = (f" Model chance of a canal-water pixel showing persistent water loss within {ml_window['label']} of the "
                      f"{latest['date']} scan: {float(corridor_ml['ml_fill_prob_pct']):.0f}% "
                      f"(typical canal pixel: {base_fill:.0f}%).")
     plain_summary = (
-        f"Overall canal encroachment/choking risk is {_risk_tier(overall_score).upper()} ({overall_score:.0f}/100). "
-        f"Earth/built filling risk: {earth_fill_score:.0f}/100 ({_risk_tier(earth_fill_score)}); "
-        f"vegetation choking risk: {veg_choking_score:.0f}/100 ({_risk_tier(veg_choking_score)}). "
+        f"Overall canal water-shrink risk is {_risk_tier(overall_score).upper()} ({overall_score:.0f}/100). "
+        f"Drier/bare-ground signal: {earth_fill_score:.0f}/100 ({_risk_tier(earth_fill_score)}); "
+        f"more-plants signal: {veg_choking_score:.0f}/100 ({_risk_tier(veg_choking_score)}). "
         f"Current trend projects ~{projections[1]['projected_loss_ha']:.2f} ha "
-        f"({projections[1]['projected_loss_katha']:.1f} katha) further water loss over the next 12 months.{ml_phrase}{multiyr_note}"
+        f"({projections[1]['projected_loss_katha']:.1f} katha) further water loss over the next 12 months.{ml_phrase}{multiyr_note} "
+        "This forecasts satellite-seen water loss, which includes seasonal fields, chars and silt; it is not a check of "
+        "illegal filling (see docs/guides/canal-label-audit-khulna.md)."
     )
 
     return {

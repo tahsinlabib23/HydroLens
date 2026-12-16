@@ -66,8 +66,8 @@ export function SatelliteMLPanel({
     setFusionRunning(true);
     setFusionMessage(
       mode === 'sar'
-        ? `Searching cloud-penetrating Sentinel-1 C-band SAR scenes for ${region.label}…`
-        : `Pairing Sentinel-2 optical + Sentinel-1 SAR radar for ${region.label}…`
+        ? `Looking for radar images (they see through cloud) for ${region.label}…`
+        : `Matching photo and radar images for ${region.label}…`
     );
     try {
       const queued = await api.runAutoFusionAnalysis({
@@ -188,24 +188,24 @@ export function SatelliteMLPanel({
           </div>
           <div>
             <div className="flex flex-wrap items-center gap-2">
-              <h3 className="text-sm font-extrabold text-slate-900">
-                AI Satellite Land-Cover Scanner
+              <h3 className="text-base font-bold text-ink">
+                AI check of land and water
               </h3>
-              <span className="px-2 py-0.5 rounded-full bg-violet-100 text-violet-800 text-[10px] font-bold">
-                PyTorch U-Net v3
+              <span className="px-2 py-0.5 rounded-full bg-violet-100 text-violet-800 text-2xs font-bold">
+                AI model
               </span>
             </div>
             <p className="text-xs text-slate-500 mt-0.5">
               Automatically classifies open water, bare earth/built fill, and vegetation blockage from 10 m satellite imagery. Outputs are early indicators—confirm on the ground.
             </p>
             {(mlResult?.caveat?.startsWith('Radar') ? mlResult.caveat : modelStatus?.sar_label_caveat) && (
-              <p className="mt-2 text-[11px] leading-snug text-amber-900 bg-amber-50 border border-amber-200 rounded-lg px-2.5 py-1.5">
+              <p className="mt-2 text-xs leading-snug text-amber-900 bg-amber-50 border border-amber-200 rounded-lg px-2.5 py-1.5">
                 <strong>Radar model caveat:</strong>{' '}
                 {mlResult?.caveat?.startsWith('Radar') ? mlResult.caveat : modelStatus?.sar_label_caveat}
               </p>
             )}
             {modelStatus && (
-              <div className="mt-2 flex flex-wrap gap-2 text-[11px]">
+              <div className="mt-2 flex flex-wrap gap-2 text-xs">
                 <span className="px-2 py-0.5 rounded-full bg-violet-50 text-violet-800 font-semibold border border-violet-200">
                   AI Engine: {modelStatus.pytorch_available === false ? 'Unavailable' : 'Ready'}
                 </span>
@@ -266,23 +266,23 @@ export function SatelliteMLPanel({
           <div className="bg-white border border-emerald-950/10 rounded-2xl p-5 shadow-sm space-y-3">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div>
-                <h3 className="text-sm font-extrabold text-slate-900 inline-flex items-center gap-1.5">
-                  {`AI Accuracy Benchmark · Baseline v1 vs. Active ${activeShort}`}
-                  <InfoTip text="mIoU (Mean Intersection over Union) measures how accurately the AI separates water, bare fill, buildings, and plants compared to ground reference." />
+                <h3 className="text-base font-bold text-ink inline-flex items-center gap-1.5">
+                  {`How accurate the AI is: first model vs. current ${activeShort}`}
+                  <InfoTip text="How well the AI's map of water, bare earth, buildings and plants matches a reference map. 100% would be a perfect match. (mIoU)" />
                 </h3>
                 <p className="text-xs text-slate-500">
-                  Higher % means better accuracy separating water, buildings, and vegetation on unseen Bangladesh satellite tiles. Active model:{' '}
+                  Higher % means the AI tells water, buildings and plants apart better on images it has not seen. Model in use:{' '}
                   <strong>{activeCkpt || '—'}</strong>
                 </p>
               </div>
               {miouDelta != null && miouDelta > 0 && (
-                <div className="flex flex-wrap gap-1.5 text-[11px]">
+                <div className="flex flex-wrap gap-1.5 text-xs">
                   <span className="px-2.5 py-0.5 rounded-full bg-emerald-50 text-emerald-800 font-bold border border-emerald-200">
-                    +{miouDelta.toFixed(1)} pts Test mIoU
+                    +{miouDelta.toFixed(1)} points more accurate
                   </span>
                   {vegDelta != null && vegDelta > 0 && (
                     <span className="px-2.5 py-0.5 rounded-full bg-teal-50 text-teal-800 font-bold border border-teal-200">
-                      +{vegDelta.toFixed(1)} pts Vegetation Blockage IoU
+                      +{vegDelta.toFixed(1)} points better at spotting plant-choked water
                     </span>
                   )}
                 </div>
@@ -295,20 +295,20 @@ export function SatelliteMLPanel({
                   <BarChart
                     data={featured.map((e) => ({
                       name: e.checkpoint === activeCkpt ? `${e.version} ★` : e.version,
-                      'Val mIoU (%)': e.val_miou != null ? Number((e.val_miou * 100).toFixed(1)) : 0,
-                      'Test mIoU (%)': e.test_miou != null ? Number((e.test_miou * 100).toFixed(1)) : 0,
+                      'Practice score (%)': e.val_miou != null ? Number((e.val_miou * 100).toFixed(1)) : 0,
+                      'Test score (%)': e.test_miou != null ? Number((e.test_miou * 100).toFixed(1)) : 0,
                       'Test Pixel Acc (%)':
                         e.test_pixel_accuracy != null ? Number((e.test_pixel_accuracy * 100).toFixed(1)) : 0,
                     }))}
                     margin={{ top: 8, right: 16, left: -12, bottom: 4 }}
                   >
                     <CartesianGrid strokeDasharray="3 3" stroke="#e2e8f0" />
-                    <XAxis dataKey="name" tick={{ fontSize: 11 }} />
-                    <YAxis domain={[0, 100]} unit="%" tick={{ fontSize: 11 }} />
+                    <XAxis dataKey="name" tick={{ fontSize: 12 }} />
+                    <YAxis domain={[0, 100]} unit="%" tick={{ fontSize: 12 }} />
                     <Tooltip />
                     <Legend wrapperStyle={{ fontSize: '12px' }} />
-                    <Bar dataKey="Val mIoU (%)" fill="#7c3aed" radius={[4, 4, 0, 0]} maxBarSize={48} />
-                    <Bar dataKey="Test mIoU (%)" fill="#0e7490" radius={[4, 4, 0, 0]} maxBarSize={48} />
+                    <Bar dataKey="Practice score (%)" fill="#7c3aed" radius={[4, 4, 0, 0]} maxBarSize={48} />
+                    <Bar dataKey="Test score (%)" fill="#0e7490" radius={[4, 4, 0, 0]} maxBarSize={48} />
                     <Bar dataKey="Test Pixel Acc (%)" fill="#0e5f4d" radius={[4, 4, 0, 0]} maxBarSize={48} />
                   </BarChart>
                 </ResponsiveContainer>
@@ -330,9 +330,9 @@ export function SatelliteMLPanel({
                       <div className="flex items-center justify-between gap-2">
                         <span className="font-bold text-slate-900">{e.version}</span>
                         <span
-                          className={`px-2 py-0.5 rounded-full text-[10px] font-extrabold uppercase tracking-wide ${
+                          className={`px-2 py-0.5 rounded-full text-2xs font-extrabold ${
                             isActive
-                              ? 'bg-emerald-600 text-white'
+                              ? 'bg-emerald-800 text-white'
                               : 'bg-slate-200 text-slate-700'
                           }`}
                         >
@@ -340,11 +340,11 @@ export function SatelliteMLPanel({
                         </span>
                       </div>
                       <div className="text-slate-600 flex justify-between">
-                        <span>Val mIoU:</span>
+                        <span>Practice score:</span>
                         <strong>{e.val_miou != null ? `${(e.val_miou * 100).toFixed(1)}%` : '—'}</strong>
                       </div>
                       <div className="text-slate-600 flex justify-between">
-                        <span>Held-out Test mIoU:</span>
+                        <span>Test score (new images):</span>
                         <strong className={isActive ? 'text-emerald-800' : ''}>
                           {e.test_miou != null ? `${(e.test_miou * 100).toFixed(1)}%` : '—'}
                         </strong>
@@ -357,7 +357,7 @@ export function SatelliteMLPanel({
                       </div>
                       {vegIou != null && (
                         <div className="text-slate-600 flex justify-between pt-1 border-t border-slate-200/70">
-                          <span>Vegetation Blockage IoU:</span>
+                          <span>Spotting plant-choked water:</span>
                           <strong className={isActive ? 'text-teal-800' : ''}>
                             {(vegIou * 100).toFixed(1)}%
                           </strong>
@@ -381,15 +381,15 @@ export function SatelliteMLPanel({
             </div>
             <div>
               <div className="flex flex-wrap items-center gap-2">
-                <h3 className="text-sm font-extrabold text-slate-900">
-                  Cloud-Proof Radar + Optical Scan
+                <h3 className="text-base font-bold text-ink">
+                  Radar and photo check (works through cloud)
                 </h3>
-                <span className="px-2 py-0.5 rounded-full bg-cyan-700 text-white text-[10px] font-extrabold uppercase">
+                <span className="px-2 py-0.5 rounded-full bg-cyan-700 text-white text-2xs font-extrabold">
                   Cloud-Proof
                 </span>
               </div>
               <p className="text-xs text-slate-600 mt-0.5">
-                Uses Sentinel-1 radar to see through monsoon clouds when regular optical satellites are blocked.
+                Radar sees through monsoon clouds when normal satellite photos are blocked.
               </p>
             </div>
           </div>
@@ -401,7 +401,7 @@ export function SatelliteMLPanel({
               className="px-3.5 py-2 rounded-xl bg-cyan-700 text-white text-xs font-bold hover:bg-cyan-800 disabled:opacity-45 inline-flex items-center gap-1.5 shadow-sm"
             >
               <Radio className="w-3.5 h-3.5" />
-              {fusionRunning ? 'Processing…' : 'Run Optical + SAR Fusion'}
+              {fusionRunning ? 'Working…' : 'Check with photo + radar'}
             </button>
             <button
               type="button"
@@ -410,7 +410,7 @@ export function SatelliteMLPanel({
               className="px-3.5 py-2 rounded-xl border border-cyan-700/30 bg-white text-cyan-900 text-xs font-bold hover:bg-cyan-50 disabled:opacity-45 inline-flex items-center gap-1.5"
             >
               <CloudOff className="w-3.5 h-3.5" />
-              100% Cloud-Proof SAR Only
+              Radar only (works in cloud)
             </button>
           </div>
         </div>
@@ -418,25 +418,25 @@ export function SatelliteMLPanel({
         {(analysis as any)?.radar && (
           <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 pt-1 text-xs">
             <div className="p-2.5 rounded-xl bg-white/90 border border-cyan-200/70">
-              <div className="text-[10px] font-bold uppercase text-cyan-800">Cloud-Free Radar Coverage</div>
+              <div className="text-2xs font-bold text-cyan-800">Area covered by radar</div>
               <div className="font-extrabold text-slate-900 mt-0.5">
                 {(analysis as any).radar.valid_sar_coverage_percent ?? '—'}%
               </div>
             </div>
             <div className="p-2.5 rounded-xl bg-white/90 border border-cyan-200/70">
-              <div className="text-[10px] font-bold uppercase text-cyan-800">Radar Signal (VV / VH)</div>
+              <div className="text-2xs font-bold text-cyan-800">Radar signal strength</div>
               <div className="font-extrabold text-slate-900 mt-0.5">
                 {(analysis as any).radar.vv_after_mean_db ?? '—'} / {(analysis as any).radar.vh_after_mean_db ?? '—'}
               </div>
             </div>
             <div className="p-2.5 rounded-xl bg-white/90 border border-cyan-200/70">
-              <div className="text-[10px] font-bold uppercase text-cyan-800">Radar Water Shift</div>
+              <div className="text-2xs font-bold text-cyan-800">Radar Water Shift</div>
               <div className="font-extrabold text-slate-900 mt-0.5">
                 {(analysis as any).radar.sdwi_change_mean ?? '—'}
               </div>
             </div>
             <div className="p-2.5 rounded-xl bg-white/90 border border-cyan-200/70">
-              <div className="text-[10px] font-bold uppercase text-cyan-800">New Built / Fill Radar Area</div>
+              <div className="text-2xs font-bold text-cyan-800">New Built / Fill Radar Area</div>
               <div className="font-extrabold text-slate-900 mt-0.5">
                 {formatAreaMetric((analysis as any).radar.high_vv_structure_gain)}
               </div>
@@ -459,8 +459,8 @@ export function SatelliteMLPanel({
         <div className="bg-white border border-emerald-950/10 rounded-2xl p-5 shadow-sm space-y-3">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div>
-              <h3 className="text-sm font-extrabold text-slate-900">
-                Paired-Scene Screening Metrics · {dhakaIsoDate(analysis.before?.datetime)} →{' '}
+              <h3 className="text-base font-bold text-ink">
+                What changed, {dhakaIsoDate(analysis.before?.datetime)} →{' '}
                 {dhakaIsoDate(analysis.after?.datetime)}
               </h3>
               <p className="text-xs text-slate-500">
@@ -487,25 +487,25 @@ export function SatelliteMLPanel({
 
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
             <div className="p-3 rounded-xl bg-red-50/70 border border-red-200/70">
-              <div className="text-[11px] font-bold text-red-800">Water → Land change</div>
+              <div className="text-xs font-bold text-red-800">Water → Land change</div>
               <div className="text-sm font-extrabold text-slate-900 mt-1">
                 {formatAreaMetric(metrics.water_to_land_change)}
               </div>
             </div>
             <div className="p-3 rounded-xl bg-cyan-50/70 border border-cyan-200/70">
-              <div className="text-[11px] font-bold text-cyan-800">New water extent</div>
+              <div className="text-xs font-bold text-cyan-800">New water extent</div>
               <div className="text-sm font-extrabold text-slate-900 mt-1">
                 {formatAreaMetric(metrics.new_water_extent)}
               </div>
             </div>
             <div className="p-3 rounded-xl bg-amber-50/70 border border-amber-200/70">
-              <div className="text-[11px] font-bold text-amber-800">Possible vegetation / sediment</div>
+              <div className="text-xs font-bold text-amber-800">Possible vegetation / sediment</div>
               <div className="text-sm font-extrabold text-slate-900 mt-1">
                 {formatAreaMetric(metrics.possible_vegetation_blockage)}
               </div>
             </div>
             <div className="p-3 rounded-xl bg-slate-50 border border-slate-200">
-              <div className="text-[11px] font-bold text-slate-700">Possible bare / built fill</div>
+              <div className="text-xs font-bold text-slate-700">Possible bare / built fill</div>
               <div className="text-sm font-extrabold text-slate-900 mt-1">
                 {formatAreaMetric(metrics.possible_bare_or_built_fill)}
               </div>
@@ -518,15 +518,15 @@ export function SatelliteMLPanel({
       <div className="bg-white border border-emerald-950/10 rounded-2xl p-5 shadow-sm space-y-3">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div>
-            <h3 className="text-sm font-extrabold text-slate-900">
+            <h3 className="text-base font-bold text-ink">
               {candidateHistory
-                ? `Hotspot #${Number(candidateHistory.feature_index) + 1} · 2-Year Water & Vegetation Trend`
+                ? `Spot #${Number(candidateHistory.feature_index) + 1} · water and plants over 2 years`
                 : `2-Year Water & Vegetation Trend · ${region?.label || ''}`}
             </h3>
             <p className="text-xs text-slate-500">
               {candidateHistoryLoading
                 ? 'Loading monthly satellite trend for this spot…'
-                : 'Blue = Water (MNDWI) · Green = Plants/Hyacinth (NDVI) · Red = Concrete/Bare Fill (NDBI). Hover any month to inspect.'}
+                : 'Blue = water · Green = plants or water hyacinth · Red = concrete or bare earth. Point at a month to see the values.'}
             </p>
           </div>
           {candidateHistory && (
@@ -535,7 +535,7 @@ export function SatelliteMLPanel({
               onClick={onClearCandidateHistory}
               className="px-3 py-1 rounded-lg border border-slate-200 text-xs font-semibold text-slate-700 hover:bg-slate-50"
             >
-              Back to AOI average
+              Back to whole-area average
             </button>
           )}
         </div>
@@ -545,8 +545,8 @@ export function SatelliteMLPanel({
             <ResponsiveContainer width="100%" height="100%">
               <LineChart data={chartData} margin={{ top: 8, right: 16, left: -12, bottom: 4 }}>
                 <CartesianGrid strokeDasharray="3 3" stroke="#e2e8f0" />
-                <XAxis dataKey="period" tick={{ fontSize: 11 }} />
-                <YAxis domain={[-1, 1]} tick={{ fontSize: 11 }} />
+                <XAxis dataKey="period" tick={{ fontSize: 12 }} />
+                <YAxis domain={[-1, 1]} tick={{ fontSize: 12 }} />
                 <Tooltip />
                 <Legend wrapperStyle={{ fontSize: '12px' }} />
                 <Line type="monotone" dataKey="MNDWI" stroke="#0e7490" strokeWidth={2.2} dot={{ r: 3 }} connectNulls />
@@ -565,7 +565,7 @@ export function SatelliteMLPanel({
       {/* Satellite Catalog Search & Paired Runner */}
       <div className="bg-white border border-emerald-950/10 rounded-2xl p-5 shadow-sm space-y-4">
         <div>
-          <h3 className="text-sm font-extrabold text-slate-900">Compare Two Custom Satellite Dates</h3>
+          <h3 className="text-base font-bold text-ink">Compare any two dates</h3>
           <p className="text-xs text-slate-500">
             Search public Sentinel-2, Landsat, or cloud-proof Sentinel-1 radar imagery for {region?.label || 'this site'}.
           </p>

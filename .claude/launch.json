@@ -4,8 +4,30 @@
     {
       "name": "canalwatch-preview",
       "runtimeExecutable": ".venv/Scripts/python.exe",
-      "runtimeArgs": ["-m", "uvicorn", "canalwatchai.main:app", "--host", "127.0.0.1", "--port", "8031"],
+      "runtimeArgs": [
+        "-m",
+        "uvicorn",
+        "canalwatchai.main:app",
+        "--host",
+        "127.0.0.1",
+        "--port",
+        "8031"
+      ],
       "port": 8031
+    },
+    {
+      "name": "pilot-viewer",
+      "runtimeExecutable": ".venv/Scripts/python.exe",
+      "runtimeArgs": [
+        "-m",
+        "http.server",
+        "8095",
+        "--bind",
+        "127.0.0.1",
+        "--directory",
+        ".data/pilot_viewer"
+      ],
+      "port": 8095
     }
   ]
 }

@@ -87,9 +87,10 @@ def read_forecast_file(path: Path) -> dict[str, Any]:
     import netCDF4
     with netCDF4.Dataset(path) as ds:
         names = list(ds.variables)
-        vname = next((n for n in names if n.lower().startswith("dis")), None)
+        # dis24 before the GloFAS v5 form change (10 Dec 2026), avg_dis ("average river discharge") after it
+        vname = next((n for n in names if n.lower().startswith("dis") or n.lower() == "avg_dis"), None)
         if vname is None:
-            raise ValueError(f"{path.name}: no discharge variable (dis24) among {names}")
+            raise ValueError(f"{path.name}: no discharge variable (dis24 / avg_dis) among {names}")
         var = ds.variables[vname]
         dims = list(var.dimensions)
         lat_n, lon_n = _find(names, "latitude", "lat"), _find(names, "longitude", "lon")

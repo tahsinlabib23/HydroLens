@@ -43,17 +43,28 @@ PRODUCTS = {
 }
 
 
+# EWDS form since the GloFAS v5 release (10 Dec 2026; checked against the dataset's constraints.json, 12 Dec 2026):
+# v4 reforecasts are addressed by a reference date in 2025 whose month/day equal the hindcast month/day, run days
+# 01, 05, ..., 29 only, hindcast years 2005-2024, timespan "time_mean" for 24-h discharge, variable renamed.
+V4_REFERENCE_YEAR = "2025"
+V4_RUN_DAYS = [1, 5, 9, 13, 17, 21, 25, 29]
+V4_HINDCAST_YEARS = range(2005, 2025)
+
+
 def default_request(kind: str, product: str, year: int, month: int, days: list[int], month_style: str) -> dict:
     month_value = calendar.month_name[month].lower() if month_style == "name" else f"{month:02d}"
     day_values = [f"{d:02d}" for d in days]
     if kind == "reforecast":
         return {
-            "system_version": "version_4_0",
-            "hydrological_model": "lisflood",
-            "product_type": PRODUCTS[kind][product],
-            "variable": "river_discharge_in_the_last_24_hours",
-            "hyear": str(year),
-            "hmonth": month_value,
+            "system_version": ["version_4_0"],
+            "product_type": [PRODUCTS[kind][product]],
+            "timespan": ["time_mean"],
+            "variable": "average_river_discharge_in_the_last_24_hours",
+            "year": [V4_REFERENCE_YEAR],
+            "month": [month_value],
+            "day": day_values,
+            "hyear": [str(year)],
+            "hmonth": [month_value],
             "hday": day_values,
             "leadtime_hour": LEADTIMES,
             "area": AREA_NWSE,
@@ -192,7 +203,7 @@ def main() -> None:
         """Request a block; if EWDS says it is too large, split by month, then product, then days."""
         nonlocal skipped
         tag = (f"m{mlist[0]:02d}-{mlist[-1]:02d}_{'-'.join(plist)}"
-               + ("" if days == list(range(1, 32)) else f"_d{days[0]:02d}-{days[-1]:02d}"))
+               + ("" if days in (list(range(1, 32)), V4_RUN_DAYS) else f"_d{days[0]:02d}-{days[-1]:02d}"))
         target = out_dir / f"jamuna_{year}_{tag}.nc"
         if target.exists() and target.stat().st_size > 0:
             skipped += 1
@@ -200,8 +211,12 @@ def main() -> None:
         request = (from_template(template, args.kind, plist[0], year, mlist[0], days) if template
                    else default_request(args.kind, plist[0], year, mlist[0], days, args.month_style))
         mkey = "hmonth" if "hmonth" in request else "month"
-        named = not str(request[mkey]).isdigit()
+        sample = request[mkey][0] if isinstance(request[mkey], list) else request[mkey]
+        named = not str(sample).isdigit()
         request[mkey] = [calendar.month_name[m].lower() if named else f"{m:02d}" for m in mlist]
+        if args.kind == "reforecast" and "hmonth" in request and "month" in request:
+            request["month"] = list(request["hmonth"])      # v4 reference date = hindcast month/day
+            request["day"] = list(request["hday"]) if isinstance(request.get("hday"), list) else request.get("hday")
         request["product_type"] = [PRODUCTS[args.kind][p] for p in plist]
         if args.dry_run:
             print(json.dumps({"dataset": dataset, "target": target.name, "request": request}))
@@ -222,13 +237,25 @@ def main() -> None:
         else:
             failures.append(f"{year} {tag}: still too large at the smallest split")
 
+    run_days = V4_RUN_DAYS if args.kind == "reforecast" and not template else list(range(1, 32))
+
+    def available(y: int) -> bool:
+        if args.kind == "reforecast" and not template and y not in V4_HINDCAST_YEARS:
+            msg = f"{y}: not offered for GloFAS v4 reforecasts any more (EWDS now has 2005-2024); skipped"
+            print(msg, flush=True)
+            failures.append(msg)
+            return False
+        return True
+
     if args.per_year and args.year_months:
         for ym in [x.strip() for x in args.year_months.split(",") if x.strip()]:
             y, m = (int(v) for v in ym.split("-"))
-            chunk(y, [m], products, list(range(1, 32)))
+            if available(y):
+                chunk(y, [m], products, run_days)
     elif args.per_year:
         for year in years:
-            chunk(year, months, products, list(range(1, 32)))
+            if available(year):
+                chunk(year, months, products, run_days)
     if args.per_year:
         print(f"done: {done} downloaded, {skipped} already present, {len(failures)} failed -> {out_dir}")
         if failures:

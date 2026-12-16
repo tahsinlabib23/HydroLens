@@ -15,6 +15,7 @@ export type LayerKey =
   | 'erosion-probability'
   | 'bank-risk'
   | 'canal-fill-risk'
+  | 'pond-loss'
   | 'admin-boundaries'
   | 'detail'
   | 'high-vv'

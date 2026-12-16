@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Compass, Languages, Printer } from 'lucide-react';
+import { ChevronDown, Compass, Globe2, Languages, MapPin, Printer } from 'lucide-react';
 import { api } from './api/client';
 import { CommunityPanel } from './components/community/CommunityPanel';
 import { HydrologyPanel } from './components/hydrology/HydrologyPanel';
@@ -39,12 +39,22 @@ const DEFAULT_LAYERS: Record<LayerKey, boolean> = {
   'erosion-probability': false,
   'bank-risk': false,
   'canal-fill-risk': true,
+  'pond-loss': true,
   'admin-boundaries': false,
   detail: false,
   'high-vv': false,
   aoi: true,
   microzones: false,
 };
+
+function SectionIntro({ title, text }: { title: string; text: string }) {
+  return (
+    <div className="max-w-3xl">
+      <h2 className="text-xl font-bold text-ink">{title}</h2>
+      <p className="text-sm text-ink-soft mt-1 leading-relaxed">{text}</p>
+    </div>
+  );
+}
 
 export function App() {
   const mapRef = useRef<BangladeshMapHandle>(null);
@@ -78,6 +88,7 @@ export function App() {
   const [erosionProb, setErosionProb] = useState<GeoJSON.FeatureCollection | null>(null);
   const [bankRisk, setBankRisk] = useState<GeoJSON.FeatureCollection | null>(null);
   const [canalFillRisk, setCanalFillRisk] = useState<GeoJSON.FeatureCollection | null>(null);
+  const [pondLoss, setPondLoss] = useState<any>(null);
   const [adminBoundaries, setAdminBoundaries] = useState<any>(null);
   const [microzones, setMicrozones] = useState<GeoJSON.FeatureCollection | null>(null);
   const [observations, setObservations] = useState<ObservationItem[]>([]);
@@ -118,6 +129,8 @@ export function App() {
     } catch {}
   }, []);
   const t = UI_TEXT[lang];
+  const bnMode = lang === 'bn';
+  const tt = (en: string, bn: string) => (bnMode ? bn : en);
 
   const activeRegion = useMemo(
     () => regions.find((r) => r.id === activeRegionId) || regions[0] || null,
@@ -143,22 +156,47 @@ export function App() {
   }, []);
 
   // Load pilot overlays & analyses when activeRegionId changes
+  // Each place switch gets a number; answers for an older switch are ignored, so a slow reply for the
+  // previous place can never overwrite the place now on screen.
+  const pilotRequestSeq = useRef(0);
+  const loadedRegionRef = useRef<string | null>(null);
+  // A check that must be opened once its place has loaded (set by Scan Anywhere before switching place)
+  const preferredAfterSwitch = useRef<string | null>(null);
+  const [pilotLoading, setPilotLoading] = useState(false);
   const refreshPilotData = useCallback((regionId: string, preferredAnalysisId?: string) => {
+    const seq = ++pilotRequestSeq.current;
+    const current = () => seq === pilotRequestSeq.current;
     setMlResult(null);
     setMlStatusNote(null);
     setCandidateHistory(null);
+    // Clear the previous place's check at once, so its numbers and spots are never shown under the new place's name
+    setPilotLoading(true);
+    const placeChanged = loadedRegionRef.current !== regionId;
+    loadedRegionRef.current = regionId;
+    if (placeChanged) {
+      setAnalyses([]);
+      setSelectedAnalysisId(null);
+      setSelectedAnalysisDetail(null);
+      setAnalysisGeoJson(null);
+      setAnalysisExposure(null);
+    }
 
-    api.getOsmWaterwaysGeoJson(regionId).then(setOsmWaterways).catch(() => setOsmWaterways(null));
-    api.getOsmWetlandsGeoJson(regionId).then(setOsmWetlands).catch(() => setOsmWetlands(null));
-    api.getHydroRiversGeoJson(regionId).then(setHydroRivers).catch(() => setHydroRivers(null));
-    api.getHydroBasinsGeoJson(regionId).then(setHydroBasins).catch(() => setHydroBasins(null));
-    api.getAdminBoundariesGeoJson(regionId).then(setAdminBoundaries).catch(() => setAdminBoundaries(null));
-    api.getMicrozonesGeoJson(regionId).then(setMicrozones).catch(() => setMicrozones(null));
-    api.getObservations(regionId, 50).then(setObservations).catch(() => setObservations([]));
+    const only = <T,>(set: (v: T) => void) => (v: T) => {
+      if (current()) set(v);
+    };
+    api.getOsmWaterwaysGeoJson(regionId).then(only(setOsmWaterways)).catch(() => only(setOsmWaterways)(null));
+    api.getOsmWetlandsGeoJson(regionId).then(only(setOsmWetlands)).catch(() => only(setOsmWetlands)(null));
+    api.getHydroRiversGeoJson(regionId).then(only(setHydroRivers)).catch(() => only(setHydroRivers)(null));
+    api.getHydroBasinsGeoJson(regionId).then(only(setHydroBasins)).catch(() => only(setHydroBasins)(null));
+    api.getAdminBoundariesGeoJson(regionId).then(only(setAdminBoundaries)).catch(() => only(setAdminBoundaries)(null));
+    api.getMicrozonesGeoJson(regionId).then(only(setMicrozones)).catch(() => only(setMicrozones)(null));
+    api.getObservations(regionId, 50).then(only(setObservations)).catch(() => only(setObservations)([]));
 
     api
       .getAnalyses(regionId, 100)
       .then((rows) => {
+        if (!current()) return;
+        setPilotLoading(false);
         setAnalyses(rows);
         if (!rows.length) {
           setSelectedAnalysisId(null);
@@ -173,6 +211,8 @@ export function App() {
         setSelectedAnalysisId(target.id);
       })
       .catch(() => {
+        if (!current()) return;
+        setPilotLoading(false);
         setAnalyses([]);
         setSelectedAnalysisId(null);
       });
@@ -180,7 +220,9 @@ export function App() {
 
   useEffect(() => {
     if (!activeRegionId) return;
-    refreshPilotData(activeRegionId);
+    const preferred = preferredAfterSwitch.current;
+    preferredAfterSwitch.current = null;
+    refreshPilotData(activeRegionId, preferred || undefined);
   }, [activeRegionId, refreshPilotData]);
 
   // Nationwide REAL erosion-rate layer: fetched once, the first time it is switched on
@@ -223,6 +265,25 @@ export function App() {
     };
   }, [activeRegionId, activeModule, visibleLayers]);
 
+  useEffect(() => {
+    if (!activeRegionId || activeModule !== 'canalwatch' || !visibleLayers['pond-loss']) {
+      setPondLoss(null);
+      return;
+    }
+    let cancelled = false;
+    api
+      .getPondLoss(activeRegionId)
+      .then((d) => {
+        if (!cancelled) setPondLoss(d ?? null);
+      })
+      .catch(() => {
+        if (!cancelled) setPondLoss(null);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [activeRegionId, activeModule, visibleLayers]);
+
   // Load full analysis detail + GeoJSON + OSM Exposure when selectedAnalysisId changes
   useEffect(() => {
     if (!selectedAnalysisId) {
@@ -233,10 +294,39 @@ export function App() {
     }
     setMlResult(null);
     setMlStatusNote(null);
-    api.getAnalysisDetail(selectedAnalysisId).then(setSelectedAnalysisDetail).catch(() => {});
-    api.getAnalysisGeoJson(selectedAnalysisId).then(setAnalysisGeoJson).catch(() => setAnalysisGeoJson(null));
-    api.getAnalysisExposure(selectedAnalysisId, 150).then(setAnalysisExposure).catch(() => setAnalysisExposure(null));
+    // Ignore replies that arrive after another check was chosen. (A place change already cleared the old
+    // place's data; between checks of the same place the previous layer stays until the new one arrives.)
+    let cancelled = false;
+    const id = selectedAnalysisId;
+    api.getAnalysisDetail(id).then((d) => !cancelled && setSelectedAnalysisDetail(d)).catch(() => {});
+    api
+      .getAnalysisGeoJson(id)
+      .then((g) => !cancelled && setAnalysisGeoJson(g))
+      .catch(() => !cancelled && setAnalysisGeoJson(null));
+    api
+      .getAnalysisExposure(id, 150)
+      .then((e) => !cancelled && setAnalysisExposure(e))
+      .catch(() => !cancelled && setAnalysisExposure(null));
+    return () => {
+      cancelled = true;
+    };
   }, [selectedAnalysisId]);
+
+  const currentAnalysis =
+    (selectedAnalysisDetail?.id === selectedAnalysisId ? selectedAnalysisDetail : null) ||
+    analyses.find((a) => a.id === selectedAnalysisId) ||
+    null;
+
+  const placeOptions = useMemo(() => {
+    const seen: Record<string, number> = {};
+    return [...regions]
+      .sort((a, b) => a.label.localeCompare(b.label))
+      .map((region) => {
+        seen[region.label] = (seen[region.label] || 0) + 1;
+        const n = seen[region.label];
+        return { region, label: n > 1 ? `${region.label} (scan ${n})` : region.label };
+      });
+  }, [regions]);
 
   const handleSelectPilot = useCallback((pilot: RegionItem) => {
     setActiveModule(pilot.module || 'charlife');
@@ -359,6 +449,8 @@ export function App() {
           setScanStatusNote(null);
           if (rid) {
             if (newRegion) setActiveModule(newRegion.module || 'canalwatch');
+            // If the place changes, the place-change effect reloads it; it must still open this new check
+            preferredAfterSwitch.current = aid || null;
             setActiveRegionId(rid);
             setMapViewMode('pilot');
             refreshPilotData(rid, aid);
@@ -462,7 +554,10 @@ export function App() {
   }, [mlResult]);
 
   return (
-    <div className="min-h-screen flex flex-col lg:flex-row bg-[#f3f6f3] text-[#172620]">
+    <div className="min-h-dvh flex flex-col lg:flex-row bg-surface-sunk text-ink">
+      <a href="#main" className="skip-link">
+        {t.skipToMain}
+      </a>
       <Sidebar
         activeTab={activeTab}
         activeModule={activeModule}
@@ -476,136 +571,168 @@ export function App() {
         onOpenReports={() => setReportsOpen(true)}
       />
 
-      <main className="flex-1 min-w-0 p-4 sm:p-6 space-y-5 max-w-[1600px] mx-auto w-full">
-        {/* Top Bar + 1-Click 5-Pilot Quick Switcher */}
-        <header className="space-y-3 print:hidden">
-          <div className="flex flex-wrap items-center justify-between gap-3">
-            <div>
-              <div className="text-[10px] font-bold uppercase tracking-widest text-brand-600">
+      <main
+        id="main"
+        tabIndex={-1}
+        lang={lang}
+        className="flex-1 min-w-0 p-4 sm:p-6 space-y-5 max-w-[1600px] mx-auto w-full focus:outline-none"
+      >
+        <header className="space-y-4 print:hidden">
+          <div className="flex flex-wrap items-start justify-between gap-x-6 gap-y-3">
+            <div className="min-w-0 max-w-3xl">
+              <p className="text-sm font-semibold text-brand-700">
                 {activeModule === 'charlife' ? t.headerCharlife : t.headerCanalwatch}
-              </div>
-              <h1 className="text-xl sm:text-2xl font-extrabold tracking-tight text-slate-900">
-                {t.mainTitle}
-              </h1>
+              </p>
+              <h1 className="text-2xl sm:text-3xl font-extrabold tracking-tight text-ink mt-0.5">{t.mainTitle}</h1>
+              <p className="text-sm text-ink-soft mt-1.5 leading-relaxed">
+                {activeModule === 'charlife' ? t.subtitleCharlife : t.subtitleCanalwatch}
+              </p>
             </div>
             <div className="flex flex-wrap items-center gap-2">
               <button
                 type="button"
                 onClick={() => handleTourStepChange(0)}
-                className="h-8 px-3 rounded-lg bg-slate-900 text-white text-xs font-bold hover:bg-slate-800 inline-flex items-center gap-1.5 shadow-sm"
+                className="h-10 px-4 rounded-xl bg-ink text-white text-sm font-semibold hover:bg-slate-800 inline-flex items-center gap-2 shadow-sm"
               >
-                <Compass className="w-3.5 h-3.5 text-emerald-400" />
+                <Compass className="w-4 h-4" aria-hidden="true" />
                 {t.guidedTour}
               </button>
               <button
                 type="button"
                 onClick={() => toggleGuide(false)}
-                className="h-8 px-2.5 rounded-lg border border-slate-200 bg-white text-slate-700 text-xs font-bold hover:border-brand-600 hover:text-brand-700"
+                className="h-10 px-3.5 rounded-xl border border-surface-line bg-white text-ink-soft text-sm font-semibold hover:border-brand-600 hover:text-brand-700"
               >
-                Quick Guide
+                {t.help}
               </button>
               <button
                 type="button"
                 onClick={() => setBriefOpen(true)}
-                className="h-8 px-3 rounded-lg border border-slate-200 bg-white text-slate-700 text-xs font-bold hover:border-brand-600 hover:text-brand-700 inline-flex items-center gap-1.5"
+                className="h-10 px-3.5 rounded-xl border border-surface-line bg-white text-ink-soft text-sm font-semibold hover:border-brand-600 hover:text-brand-700 inline-flex items-center gap-2"
               >
-                <Printer className="w-3.5 h-3.5" />
+                <Printer className="w-4 h-4" aria-hidden="true" />
                 {t.execBrief}
               </button>
               <button
                 type="button"
                 onClick={() => setLang((prev) => (prev === 'en' ? 'bn' : 'en'))}
-                className="h-8 px-2.5 rounded-lg border border-emerald-900/20 bg-emerald-50 text-emerald-900 text-xs font-bold hover:bg-emerald-100 inline-flex items-center gap-1.5"
-                title="Switch interface language between English and Bangla"
+                className="h-10 px-3.5 rounded-xl border border-emerald-900/20 bg-emerald-50 text-emerald-900 text-sm font-semibold hover:bg-emerald-100 inline-flex items-center gap-2"
+                aria-label={t.languageToggle}
+                lang={lang === 'en' ? 'bn' : 'en'}
               >
-                <Languages className="w-3.5 h-3.5" />
-                {lang === 'en' ? 'বাংলা' : 'EN'}
+                <Languages className="w-4 h-4" aria-hidden="true" />
+                {lang === 'en' ? 'বাংলা' : 'English'}
               </button>
             </div>
           </div>
 
-          <nav className="flex flex-wrap items-center gap-1.5" aria-label="Quick pilot switcher">
+          {/* Place picker: one compact control instead of a wall of buttons */}
+          <div className="flex flex-wrap items-center gap-2 p-2 rounded-2xl bg-white border border-surface-line shadow-sm">
             <button
               type="button"
+              aria-pressed={mapViewMode === 'bangladesh'}
               onClick={() => {
                 setActiveTab('overview');
                 setMapViewMode('bangladesh');
               }}
-              className={`px-3 py-1.5 rounded-full text-xs font-bold border transition inline-flex items-center gap-1.5 ${
+              className={`h-10 px-4 rounded-xl text-sm font-semibold border transition-colors inline-flex items-center gap-2 ${
                 mapViewMode === 'bangladesh'
-                  ? 'bg-brand-600 text-white border-brand-600 shadow-sm'
-                  : 'bg-white text-slate-700 border-slate-200 hover:border-brand-600'
+                  ? 'bg-brand-600 text-white border-brand-600'
+                  : 'bg-white text-ink-soft border-surface-line hover:border-brand-600'
               }`}
             >
-              <span className="w-2 h-2 rounded-full bg-emerald-400" />
+              <Globe2 className="w-4 h-4" aria-hidden="true" />
               {t.allBangladesh}
             </button>
-
-            {regions.map((pilot) => {
-              const active = mapViewMode === 'pilot' && activeRegionId === pilot.id;
-              return (
-                <button
-                  key={pilot.id}
-                  type="button"
-                  onClick={() => {
+            <label htmlFor="place-picker" className="text-sm font-semibold text-ink-soft pl-2">
+              {t.placeLabel}
+            </label>
+            <div className="relative flex-1 min-w-[220px] max-w-md">
+              <MapPin className="w-4 h-4 text-ink-muted absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" aria-hidden="true" />
+              <select
+                id="place-picker"
+                value={mapViewMode === 'pilot' ? activeRegionId : ''}
+                onChange={(e) => {
+                  const pilot = regions.find((r) => r.id === e.target.value);
+                  if (pilot) {
+                    setActiveTab('overview');
                     handleSelectPilot(pilot);
-                  }}
-                  className={`px-3 py-1.5 rounded-full text-xs font-bold border transition inline-flex items-center gap-1.5 ${
-                    active
-                      ? 'bg-slate-900 text-white border-slate-900 shadow-sm'
-                      : 'bg-white text-slate-700 border-slate-200 hover:border-slate-400'
-                  }`}
-                >
-                  <span
-                    className={`w-2 h-2 rounded-full ${
-                      pilot.module === 'charlife' ? 'bg-char-500' : 'bg-canal-500'
-                    }`}
-                  />
-                  {pilot.label}
-                </button>
-              );
-            })}
-          </nav>
+                  }
+                }}
+                className="w-full h-10 pl-9 pr-8 rounded-xl border border-surface-line bg-surface-sunk text-sm font-semibold text-ink hover:border-brand-600 appearance-none"
+              >
+                <option value="" disabled>
+                  {t.placePick}
+                </option>
+                {(['charlife', 'canalwatch'] as const).map((mod) => (
+                  <optgroup key={mod} label={mod === 'charlife' ? t.placeGroupCharlife : t.placeGroupCanalwatch}>
+                    {placeOptions
+                      .filter((o) => (o.region.module || 'charlife') === mod)
+                      .map((o) => (
+                        <option key={o.region.id} value={o.region.id}>
+                          {o.label}
+                        </option>
+                      ))}
+                  </optgroup>
+                ))}
+              </select>
+              <ChevronDown className="w-4 h-4 text-ink-muted absolute right-3 top-1/2 -translate-y-1/2 pointer-events-none" aria-hidden="true" />
+            </div>
+          </div>
         </header>
 
         {/* Map & Overview Section (kept mounted so Canvas stays instant across tabs) */}
         <section className={activeTab === 'overview' ? 'space-y-5' : 'hidden'}>
           {!guideDismissed && (
-            <div className="bg-gradient-to-r from-emerald-50/90 via-white to-cyan-50/70 border border-emerald-900/15 rounded-2xl px-4 py-3.5 shadow-sm flex flex-col gap-2.5 print:hidden">
-              <div className="flex items-center justify-between gap-2">
-                <div className="text-xs font-extrabold text-slate-900">
-                  How to use HydroLens (3 quick steps)
-                </div>
+            <section
+              aria-labelledby="guide-heading"
+              className="bg-white border border-surface-line rounded-2xl p-4 sm:p-5 shadow-sm print:hidden"
+            >
+              <div className="flex items-start justify-between gap-3">
+                <h2 id="guide-heading" className="text-base font-bold text-ink">
+                  {tt('How to use HydroLens in 3 steps', '৩ ধাপে হাইড্রোলেন্স ব্যবহার করুন')}
+                </h2>
                 <button
                   type="button"
                   onClick={() => toggleGuide(true)}
-                  className="text-xs font-semibold text-slate-500 hover:text-slate-800 px-2 py-0.5 rounded hover:bg-white"
+                  className="h-9 px-3 -mt-1 rounded-lg text-sm font-semibold text-ink-muted hover:text-ink hover:bg-surface-sunk"
                 >
-                  Dismiss ×
+                  {tt('Hide', 'লুকান')}
                 </button>
               </div>
-              <div className="grid grid-cols-1 md:grid-cols-3 gap-2.5 text-xs">
-                <div className="p-2.5 rounded-xl bg-white/90 border border-emerald-200/70">
-                  <div className="font-bold text-emerald-900">1. Pick a site or Scan Anywhere</div>
-                  <p className="text-[11px] text-slate-600 mt-0.5">
-                    Click any pilot pill above or click <strong>Scan Anywhere</strong> to inspect any river or khal in Bangladesh.
+              <ol className="mt-3 grid grid-cols-1 md:grid-cols-3 gap-3">
+                <li className="p-3.5 rounded-xl bg-surface-sunk">
+                  <div className="text-sm font-bold text-ink">{tt('1. Choose a place', '১. একটি এলাকা বাছুন')}</div>
+                  <p className="text-sm text-ink-soft mt-1 leading-relaxed">
+                    {bnMode ? (
+                      <>উপরের <strong>এলাকা</strong> তালিকা থেকে বাছুন, অথবা মানচিত্রে <strong>যেকোনো জায়গা দেখুন</strong> চেপে যেকোনো নদী বা খাল দেখুন।</>
+                    ) : (
+                      <>Pick one from the <strong>Place</strong> list above, or press <strong>Scan Anywhere</strong> on the map to check any river or canal.</>
+                    )}
                   </p>
-                </div>
-                <div className="p-2.5 rounded-xl bg-white/90 border border-emerald-200/70">
-                  <div className="font-bold text-slate-900">2. Read the map colors</div>
-                  <p className="text-[11px] text-slate-600 mt-0.5">
-                    <span className="font-bold text-red-700">Red</span> = water turned into land (fill or sandbar);{' '}
-                    <span className="font-bold text-cyan-700">Blue</span> = new water or riverbank cut.
+                </li>
+                <li className="p-3.5 rounded-xl bg-surface-sunk">
+                  <div className="text-sm font-bold text-ink">{tt('2. Read the colours', '২. রং বুঝুন')}</div>
+                  <p className="text-sm text-ink-soft mt-1 leading-relaxed">
+                    <span className="inline-block w-3 h-3 rounded-sm bg-red-600 align-middle mr-1" aria-hidden="true" />
+                    <strong className="text-red-800">{tt('Red', 'লাল')}</strong>: {tt('water became land (filled, or a new sandbar).', 'পানি থেকে মাটি হয়েছে (ভরাট বা নতুন চর)।')}{' '}
+                    <span className="inline-block w-3 h-3 rounded-sm bg-cyan-600 align-middle mr-1" aria-hidden="true" />
+                    <strong className="text-cyan-800">{tt('Blue', 'নীল')}</strong>: {tt('land became water (bank cut or flooding).', 'মাটি থেকে পানি হয়েছে (তীর ভাঙন বা জলাবদ্ধতা)।')}
                   </p>
-                </div>
-                <div className="p-2.5 rounded-xl bg-white/90 border border-emerald-200/70">
-                  <div className="font-bold text-slate-900">3. Check impact &amp; evidence</div>
-                  <p className="text-[11px] text-slate-600 mt-0.5">
-                    Review nearby buildings &amp; schools on the right, swipe Before/After imagery, or download a PDF report.
+                </li>
+                <li className="p-3.5 rounded-xl bg-surface-sunk">
+                  <div className="text-sm font-bold text-ink">{tt('3. See who is affected', '৩. কারা ক্ষতিগ্রস্ত দেখুন')}</div>
+                  <p className="text-sm text-ink-soft mt-1 leading-relaxed">
+                    {tt(
+                      'The panel beside the map counts nearby homes and schools. Compare before and after photos, or print a summary.',
+                      'মানচিত্রের পাশের অংশে আশেপাশের বাড়ি ও স্কুল গোনা হয়। আগে ও পরের ছবি তুলনা করুন, অথবা সারাংশ প্রিন্ট করুন।'
+                    )}
                   </p>
-                </div>
-              </div>
-            </div>
+                </li>
+              </ol>
+              <p className="mt-3 text-xs text-ink-muted">
+                {tt('Satellite results are early warnings. Please check on the ground before acting.', 'স্যাটেলাইটের ফল প্রাথমিক সতর্কতা। ব্যবস্থা নেওয়ার আগে মাঠে যাচাই করুন।')}
+              </p>
+            </section>
           )}
 
           <div className="grid grid-cols-1 xl:grid-cols-[1fr_360px] gap-5">
@@ -619,7 +746,7 @@ export function App() {
             mapViewMode={mapViewMode}
             visibleLayers={visibleLayers}
             analyses={analyses}
-            selectedAnalysis={selectedAnalysisDetail || analyses.find((a) => a.id === selectedAnalysisId) || null}
+            selectedAnalysis={currentAnalysis}
             analysisGeoJson={analysisGeoJson}
             mlGeoJson={mlGeoJson}
             mlRunning={mlRunning}
@@ -633,6 +760,7 @@ export function App() {
             erosionProb={erosionProb}
             bankRisk={bankRisk}
             canalFillRisk={visibleLayers['canal-fill-risk'] ? canalFillRisk : null}
+            pondLoss={visibleLayers['pond-loss'] ? pondLoss : null}
             adminBoundaries={adminBoundaries}
             microzones={microzones}
             observations={observations}
@@ -647,9 +775,11 @@ export function App() {
             onCandidateHistoryClick={handleCandidateHistoryClick}
           />
             <InspectorPanel
+              lang={lang}
+              loading={pilotLoading || (!!selectedAnalysisId && !currentAnalysis)}
               region={activeRegion}
               activeModule={activeModule}
-              analysis={selectedAnalysisDetail || analyses.find((a) => a.id === selectedAnalysisId) || null}
+              analysis={currentAnalysis}
               analysisExposure={analysisExposure}
               scanTarget={scanTarget}
               scanRadiusKm={scanRadiusKm}
@@ -690,9 +820,12 @@ export function App() {
 
         {/* Satellite & PyTorch ML Tab */}
         {activeTab === 'review' && (
+          <SectionIntro title={tt('Before and after satellite images', 'আগে ও পরের স্যাটেলাইট ছবি')} text={tt('Slide between two dates to see what changed. Red means water became land; blue means land became water. The AI tools below give a second opinion.', 'দুই তারিখের মধ্যে স্লাইড করে দেখুন কী বদলেছে। লাল মানে পানি থেকে মাটি; নীল মানে মাটি থেকে পানি। নিচের এআই টুল দ্বিতীয় মত দেয়।')} />
+        )}
+        {activeTab === 'review' && (
           <SatelliteMLPanel
             region={activeRegion}
-            analysis={selectedAnalysisDetail || analyses.find((a) => a.id === selectedAnalysisId) || null}
+            analysis={currentAnalysis}
             mlResult={mlResult}
             mlRunning={mlRunning}
             onRunMl={handleRunMlClassifier}
@@ -704,6 +837,9 @@ export function App() {
         )}
 
         {/* Hydrology & Bank-Shift Tab */}
+        {activeTab === 'hydrology' && (
+          <SectionIntro title={tt('Flood, rain and riverbank warnings', 'বন্যা, বৃষ্টি ও নদীভাঙনের সতর্কতা')} text={tt('Rain so far, the chance of flooding in the next two weeks, and where riverbanks or canals are changing. These are estimates; follow official FFWC and BWDB warnings.', 'এ পর্যন্ত বৃষ্টি, আগামী দুই সপ্তাহে বন্যার সম্ভাবনা, আর কোথায় নদীতীর বা খাল বদলাচ্ছে। এগুলো অনুমান; সরকারি FFWC ও পানি উন্নয়ন বোর্ডের সতর্কতা মেনে চলুন।')} />
+        )}
         {activeTab === 'hydrology' && (
           <HydrologyPanel
             region={activeRegion}
@@ -745,6 +881,9 @@ export function App() {
 
         {/* Community, Microzones & Bangla SMS Tab */}
         {activeTab === 'community' && (
+          <SectionIntro title={tt('Reports from people on the ground', 'মাঠ থেকে মানুষের রিপোর্ট')} text={tt('Seen a canal being filled or a bank collapsing? Take a photo, mark the place and send it. Officials can check satellite alerts against your reports.', 'খাল ভরাট বা তীর ভাঙতে দেখেছেন? ছবি তুলুন, জায়গা চিহ্নিত করে পাঠান। কর্মকর্তারা আপনার রিপোর্টের সাথে স্যাটেলাইট সতর্কতা মিলিয়ে দেখতে পারেন।')} />
+        )}
+        {activeTab === 'community' && (
           <CommunityPanel
             region={activeRegion}
             microzoneVertices={microzoneVertices}
@@ -771,9 +910,12 @@ export function App() {
         )}
         {/* Government Operations, RBAC Case Lifecycle & MLOps Tab */}
         {activeTab === 'ops' && (
+          <SectionIntro title={tt('What officials are doing', 'কর্মকর্তারা কী করছেন')} text={tt('Cases opened from satellite alerts and citizen reports, who is handling them, and what has happened so far.', 'স্যাটেলাইট সতর্কতা ও নাগরিক রিপোর্ট থেকে খোলা কেস, কে দেখছেন, আর এ পর্যন্ত কী হয়েছে।')} />
+        )}
+        {activeTab === 'ops' && (
           <GovOpsPanel
             region={activeRegion}
-            analysis={selectedAnalysisDetail || analyses.find((a) => a.id === selectedAnalysisId) || null}
+            analysis={currentAnalysis}
           />
         )}
       </main>
@@ -781,7 +923,7 @@ export function App() {
       <EvidenceModal
         open={reportsOpen}
         region={activeRegion}
-        analysis={selectedAnalysisDetail || analyses.find((a) => a.id === selectedAnalysisId) || null}
+        analysis={currentAnalysis}
         onClose={() => setReportsOpen(false)}
         onExportGeoJson={handleExportGeoJson}
       />
@@ -790,7 +932,7 @@ export function App() {
         open={briefOpen}
         region={activeRegion}
         activeModule={activeModule}
-        analysis={selectedAnalysisDetail || analyses.find((a) => a.id === selectedAnalysisId) || null}
+        analysis={currentAnalysis}
         onClose={() => setBriefOpen(false)}
       />
 
@@ -801,6 +943,6 @@ export function App() {
       />
     </div>
   );
-}
+    }
 
 export default App;

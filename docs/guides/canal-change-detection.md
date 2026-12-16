@@ -1,0 +1,167 @@
+# Canal / pond water loss from full-year time series (Dec 2026)
+
+**Status:** research only, not in the app. The app's canal layer is the unchanged 12-month model, now labelled "water-shrink risk" because it does not single out real filling (see `canal-label-audit-khulna.md`).
+
+## Idea
+
+A two-image comparison mistakes seasonal paddy, chars and muddy water for filling. This test uses every clear Sentinel-2 image and every Sentinel-1 radar image in the year before and the year after each labelled pair. Filled land should be water most of the year before and never water afterwards, in any season and on radar.
+
+## Data
+
+- `scripts/canal_timeseries_extract.py` reads the time series at all 436 labelled points from Planetary Computer. Each point gets about 80–170 clear S2 dates and 90–165 S1 dates. Per-point values are kept in `.data/research/canal_labels/timeseries/`.
+- Features and the rule are in `canalwatchai/canal_change_detect.py`. The test is `scripts/canal_timeseries_test.py`.
+- Points with ≥ 60% water in the 50 m window around them count as "wide water" (`wide_water.json`).
+
+## Results (353 judged points, 73 real filling/choking, 25 sites, each site held out)
+
+| Method | AUC real vs water + field | Top-20 % precision (base 21 %) |
+|---|---|---|
+| Two images, 32 raster bands (earlier test) | 0.69 | 39 % |
+| **Full-year S2 + S1, logistic** | **0.72** | 37 % |
+| — wide water only (210 pts, 38 real) | 0.74 | 45 % |
+| — narrow channels only | 0.68 | 43 % |
+
+Best single measures: after-year NDVI median (0.75), dry-season water frequency after (0.74), water frequency after (0.73). Radar measures are weaker on their own (0.60–0.64).
+
+**Strict rule** (water ≥ 60% of the year before; ≤ 15% after, including the monsoon; radar agrees):
+- It flagged 9 points, and 7 are real (78%). Six of the 9 are in one site, Ramchandrapur.
+- It caught only 7 of the 73 real changes.
+
+## Verdict
+
+The full-year series is a small improvement (AUC 0.69 → 0.72; 0.74 on wide water). It is not reliable enough to show as a "detected filling" layer:
+- The ranking is still weak.
+- The precise rule misses 90% of real changes.
+- Its 78% precision rests on 9 points, mostly from one site.
+
+A general "detected filling" layer was not added. The labels are Claude's and still need the user's check (`.data/pilot_viewer/review.html`); re-run `canal_timeseries_test.py` after that.
+
+## Update: more labels and the pond/wetland layer (13 Dec 2026)
+
+### More labels
+
+- 163 "active" points were added: the 3 top-scored pond/wetland core pixels per site-year (`scripts/canal_active_sample.py`).
+- They were not richer in real change than random points: 21 real of 119 judgeable (18%).
+- Total now: 472 points with a full-year series, 94 of them real.
+
+| Held out by site | AUC | Real among top 20% | Real at random |
+|---|---|---|---|
+| All water | 0.723 | 36% | 20% |
+| Wide water (ponds, wetlands) | 0.738 | 48% | 18% |
+| Narrow | 0.705 | 38% | 21% |
+
+The strict rule flagged 10 points; 8 were real, but it caught only 8 of the 94 real changes.
+
+### Size cut-off
+
+- Water bodies of 0.3–100 ha are kept. This means connected before-water, MNDWI ≥ `WATER_THRESHOLD`.
+- Above 100 ha (big rivers, large beels), the model has no skill: seasonal rise and fall swamps any filling.
+- A cut-off on width alone did not help.
+
+Trained on the 207 labelled points in that size range (47 real, 22 sites):
+- **AUC:** 0.749, testing each site with a model that never saw it.
+- **Threshold:** set to flag the top 20% of points.
+- **At that threshold:** 48% of flagged points are real (precision), and it finds 43% of all real changes (recall).
+- **Base rate:** 23% of points are real.
+- **Saved to:** `.data/models/pond_loss_logistic.joblib`.
+
+### App layer: "Pond / Wetland Water-Loss Candidates"
+
+Built by `scripts/build_pond_loss_layers.py` and served at `GET /api/v1/canal/pond-loss/{site}`. For each canal site:
+1. **Pick the scan pair.** Use the latest year-scale scan pair that has a full year of images after it (after date ≤ today − 300 days). Currently this is 2024-12-16 → 2025-12-18.
+2. **Choose pixels.** Take channel-core pixels in a 0.3–100 ha water body, up to 6,000 per site, sampled if there are more.
+3. **Score.** Score each pixel on every Sentinel-2 and Sentinel-1 image, then flag it if it scores above the threshold.
+4. **Group into spots.** Flagged pixels within 25 m become one spot. A lone flagged pixel is dropped. The 40 strongest spots are kept, ranked by pixels × score.
+   - Per-pixel layers are kept in `.data/research/pond_loss/raw/`.
+   - `--regroup` redoes the grouping without new satellite reads.
+
+Results across 31 sites:
+- 21 sites have at least one spot. 10 have none: Barishal, Bogura, Feni, Pabna, Joydebpur, Madari Khal, Rajshahi, Sonargaon, Chaktai, and Dholai, whose only flagged pixel was a lone one.
+- Most sites have 1–22 spots.
+- Arial Beel has 200 spots, and the app shows the 40 strongest. As a large seasonal wetland, it most likely contains many seasonal false alarms.
+
+**Spot check, Ramchandrapur (Esri sub-metre imagery):**
+- Spot 1 (1.5 ha) was real water-hyacinth choking beside sand filling and a new embankment.
+- Spot 2 (0.7 ha) was already partly covered in plants before, so it is ongoing choking rather than new.
+
+### What the canal layers predict, and how they help
+
+| Layer | What it says | Use |
+|---|---|---|
+| 12-mo Canal Water-Shrink Risk (`canal_fill_gbdt_v2`) | Chance that satellites see persistent water loss along the canal in the next 12 months. This includes silt, sandbars, seasonal drying and plants as well as filling. Against real filling it scores about 0.5 AUC (no better than chance). | Plan dredging, clearing and waterlogging work before the monsoon. |
+| Pond / Wetland Water-Loss Candidates | Ponds and wetlands that were water most of the last-but-one year and rarely water in the last year. About half are real filling or plant choking. | A short field-check list for city corporations, RAJUK, DoE and BWDB. Natural water reservoirs are protected under the Playground, Open Space, Park and Natural Water Reservoir Conservation Act 2000, so a confirmed spot can be acted on. |
+
+### Limits
+
+- Canals narrower than about 30 m are below what 10 m imagery can resolve.
+- The layer looks back one year. It is not a forecast.
+- 403 points were checked by the user (15–16 Dec 2026): the 254 review-page points and 149 of the model-picked points. The older sheets (canal_strict) and 14 model-picked points without clear images are still Claude's calls only.
+- Sites with more than 6,000 candidate pixels are sampled, so their spots are sparser than the true extent.
+
+## Update: the user's label check (15 Dec 2026)
+
+The user checked all 254 points on the review page (`.data/pilot_viewer/review.html`). Their answers are in `.data/research/canal_labels/user_checks.csv`, and `canal_timeseries_test.labels()` now prefers them over Claude's.
+
+**How the check compared with Claude's labels:**
+- Exact agreement on 208 of 254 points (82%).
+- On real versus not real, 20 flipped: 10 of Claude's "real" were not real, and 10 of Claude's "not real" were real.
+- Most corrections were Claude's "not water to begin with", "field" or "unclear" points that the user saw as still water.
+- 22 points that Claude left unusable now have a label.
+
+**Results after the check (each site held out):**
+
+| | Before the check | After |
+|---|---|---|
+| Full-year model, all water | AUC 0.723 | AUC 0.796 |
+| Wide water (ponds, wetlands) | AUC 0.738 | AUC 0.850 |
+| Narrow | AUC 0.705 | AUC 0.751 |
+| Pond model (0.3–100 ha; 228 points, 50 real) | AUC 0.749, precision 0.48 at the top-20% threshold | AUC 0.804, precision 0.48, recall 0.44 |
+
+The ranking improved clearly: real changes now sit higher in the list. Precision at the flag threshold stayed about the same, so "about half of flagged spots are real" still holds.
+
+All 31 site layers were rebuilt with the new model (16 Dec 2026). The previous model is backed up in the session scratchpad.
+
+- 22 sites have spots, 220 shown in all.
+- The most are at Arial Beel (40, the cap), North Sylhet (29), Savar (28), Mirpur/Turag and Dinajpur (19 each) and West Jashore (16).
+- 9 sites have none: Barishal, Bogura, Feni, Joydebpur, Madari Khal, Rajshahi, Shyamasundari, Sonargaon and Chaktai.
+- If the network drops, the builder now skips that site and keeps its old layer. Re-run those sites with `--sites`.
+
+## Update: second check round (16 Dec 2026)
+
+The user checked the 149 model-picked ("active") points that had images, added to the review page as points 255–403.
+- Exact agreement with Claude was 121 of 149.
+- On 9 of Claude's 21 "real" calls, the user said not real. The user added no new real ones.
+
+**Bug fixed.** The active points had no entry in `water_body_size.json` or `wide_water.json`. Because of that, the pond model and the wide-water test had silently left them out. Their sizes are now computed the same way as the others:
+- body size = the connected before-water body;
+- width = distance to the nearest non-water pixel;
+- wide = share of water in the 50 m window.
+
+All 163 fall in the 0.3–100 ha range, as they were picked from it.
+
+**Results, testing each site with a model that never saw it:**
+
+| | After round 1 | After round 2 |
+|---|---|---|
+| Full-year model, all water (509 pts, 85 real) | 0.796 | 0.813 |
+| Wide water (267 pts, 39 real) | 0.850 | 0.843 |
+| Narrow | 0.751 | 0.778 |
+| Pond model | 228 pts / 50 real / 22 sites, AUC 0.804, precision 0.48, recall 0.44, base 0.22 | 362 pts / 62 real / 26 sites, AUC 0.818, precision 0.44, recall 0.52, base 0.17 |
+
+Precision at the flag threshold is now about 4 in 10, against a base rate under 2 in 10. The app wording now says "about 4 in 10". The previous model is backed up in the session scratchpad.
+
+All 31 layers were rebuilt with this model (16 Dec 2026).
+- 23 sites have spots, 266 shown in all.
+- Arial Beel, North Sylhet and Savar each reach the cap of 40. Dinajpur has 30, Mirpur/Turag 20 and West Jashore 19.
+- 8 sites have none: Barishal, Bogura, Feni, Joydebpur, Madari Khal, Shyamasundari, Sonargaon and Chaktai.
+
+## Radar cause tagging (`likely_plants` vs `likely_fill`)
+
+Script: `scripts/tag_pond_loss_causes.py` (also runnable via `scripts/build_pond_loss_layers.py --tag-causes`). Map UI: `frontend/src/components/map/BangladeshMap.tsx`.
+
+1. **Separating plants from earth fill on real spots (`choked` vs `filled`):**
+   - `sar_v3_no_prior` (`unet_sar_monsoon_v3.pt`, radar-only 2-date Sentinel-1 with optical priors zeroed) scores **AUC `0.779`** across all 85 labelled choked/filled points (`53` choked, `32` filled) and **`0.802`** on the 46 user-verified points.
+   - Thresholds (`P(choked) >= 0.45` $\to$ `Likely plants`; `<= 0.15` $\to$ `Likely fill`; middle $\to$ `Unclear / mixed`) yield `83%` plants precision and `75%` fill precision on the 85-point test.
+   - Tagged across all **23/23** sites with purple spots (**266** spots): **`31` likely plants, `73` likely fill, `162` unclear / mixed**.
+2. **Why `sar_v3` was NOT added as a ranking feature to `pond_loss_logistic.joblib`:**
+   - Testing `sar_v3` `P(choked)` and `1 - P(water)` inside the leave-one-site-out pond model (362 pts / 62 real in 0.3–100 ha) moved held-out AUC from **`0.8183` $\to$ `0.8143–0.8154`** (no gain), so candidate scoring stays purely full-year S2 + S1 time series while radar U-Net runs post-hoc on the final 266 purple spots.

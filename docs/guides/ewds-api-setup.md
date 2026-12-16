@@ -80,3 +80,16 @@ EWDS warned that the GloFAS reforecast form changes with the v5 release on 10 De
 3. Rerun the same command with `--request-template <that file>`. The script fills in the dates, leads, area and product; files already downloaded are skipped.
 
 Keep using v4 for the skill test if the form still offers it, so results stay comparable with the 1997–2024 GloFAS v4 reanalysis used everywhere else.
+
+## EWDS form change (GloFAS v5 release, 10 Dec 2026)
+
+`scripts/download_glofas_reforecast.py` now sends the new form, checked against the dataset's `constraints.json` on 12 Dec 2026:
+
+- `timespan: time_mean` is now required.
+- The variable is renamed to `average_river_discharge_in_the_last_24_hours`.
+- `hydrological_model` is gone.
+- Version 4 reforecasts are addressed by a **reference date in 2025**, with the same month and day as the hindcast date (`year`/`month`/`day` plus `hyear`/`hmonth`/`hday`).
+- Runs exist only on days 01, 05, 09, 13, 17, 21, 25 and 29.
+- **Hindcast years are now 2005–2024.** 2004 is no longer offered for v4, so the script skips it.
+
+Files downloaded before the change came from the earlier reference cycle (same v4 model, a different reforecast run). Treat them as one set unless a comparison shows otherwise.

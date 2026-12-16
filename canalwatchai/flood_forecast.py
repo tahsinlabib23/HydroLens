@@ -680,6 +680,34 @@ def _series_by_day(payload: dict[str, Any] | None) -> dict[str, float]:
     return out
 
 
+def _score_exceedance_leads(
+    leads_cfg: dict[str, Any],
+    platt_cfg: dict[str, Any],
+    features: list[str],
+    base_feats: dict[str, float],
+    rain_sums: dict[str, dict[int, float]],
+    default_mean: dict[str, float] | None = None,
+    default_std: dict[str, float] | None = None,
+) -> dict[str, float]:
+    """Evaluate standardized logistic weights + Platt calibration across model leads."""
+    probs: dict[str, float] = {}
+    for lead, coef in leads_cfg.items():
+        mean = coef.get("feature_mean") or default_mean or {}
+        std = coef.get("feature_std") or default_std or {}
+        lead_feats = dict(base_feats)
+        for name, sums in rain_sums.items():
+            lead_feats[f"rain_next_{name}_log1p"] = math.log1p(sums[int(lead.rstrip("d"))])
+        z = float(coef["intercept"])
+        for f in features:
+            z += float(coef["weights"][f]) * (lead_feats[f] - float(mean[f])) / (float(std[f]) or 1.0)
+        if lead in platt_cfg:  # out-of-fold Platt recalibration
+            p_raw = 1.0 / (1.0 + math.exp(-max(-30.0, min(30.0, z))))
+            p_raw = min(max(p_raw, 1e-6), 1 - 1e-6)
+            z = float(platt_cfg[lead]["a"]) * math.log(p_raw / (1 - p_raw)) + float(platt_cfg[lead]["b"])
+        probs[lead] = round(1.0 / (1.0 + math.exp(-max(-30.0, min(30.0, z)))), 3)
+    return probs
+
+
 def _state_outlook(
     lat: float,
     lon: float,
@@ -767,22 +795,23 @@ def _state_outlook(
                 return {"status": "rain_forecast_unavailable"}
             rain_sums[name] = sums
     platt = model.get("platt") or {}
-    probs: dict[str, float] = {}
-    for lead, coef in model["leads"].items():
-        mean = coef.get("feature_mean") or model["feature_mean"]
-        std = coef.get("feature_std") or model["feature_std"]
-        lead_feats = dict(feats)
-        for name, sums in rain_sums.items():
-            lead_feats[f"rain_next_{name}_log1p"] = math.log1p(sums[int(lead.rstrip("d"))])
-        z = float(coef["intercept"])
-        for f in model["features"]:
-            z += float(coef["weights"][f]) * (lead_feats[f] - float(mean[f])) / (float(std[f]) or 1.0)
-        if lead in platt:  # out-of-fold Platt recalibration (v2)
-            p_raw = 1.0 / (1.0 + math.exp(-max(-30.0, min(30.0, z))))
-            p_raw = min(max(p_raw, 1e-6), 1 - 1e-6)
-            z = float(platt[lead]["a"]) * math.log(p_raw / (1 - p_raw)) + float(platt[lead]["b"])
-        probs[lead] = round(1.0 / (1.0 + math.exp(-max(-30.0, min(30.0, z)))), 3)
+    probs = _score_exceedance_leads(
+        model["leads"], platt, model["features"], feats, rain_sums,
+        model.get("feature_mean"), model.get("feature_std"),
+    )
     thresholds = model.get("decision_threshold") or {}
+
+    pm_head = model.get("premonsoon_head")
+    pm_probs: dict[str, float] | None = None
+    pm_thr: dict[str, float] | None = None
+    pm_alert: dict[str, bool] | None = None
+    if isinstance(pm_head, dict) and feats.get("premonsoon") == 1.0 and isinstance(pm_head.get("leads"), dict):
+        pm_probs = _score_exceedance_leads(
+            pm_head["leads"], pm_head.get("platt") or {}, model["features"], feats, rain_sums,
+        )
+        pm_thr = pm_head.get("decision_threshold") or {}
+        pm_alert = {lead: pm_probs[lead] >= float(pm_thr.get(lead, 0.5)) for lead in pm_probs}
+
     return {
         "status": "available",
         "model": model.get("model"),
@@ -791,6 +820,9 @@ def _state_outlook(
         "exceedance_probability": probs,
         "decision_threshold": thresholds,
         "alert": {lead: probs[lead] >= float(thresholds.get(lead, 0.5)) for lead in probs},
+        "premonsoon_exceedance_probability": pm_probs,
+        "premonsoon_decision_threshold": pm_thr,
+        "premonsoon_alert": pm_alert,
         "loyo_skill": model.get("loyo_skill"),
         "upstream_discharge_m3s": round(up_q[up_past[-1]], 1),
         "upstream_vs_rp2_pct": round(up_q[up_past[-1]] / float(up_rp2) * 100.0, 1),
@@ -993,12 +1025,13 @@ def forecast_region(region: dict[str, Any]) -> dict[str, Any]:
         state_outlook = {"status": "error", "notice": type(exc).__name__}
     state_probs = state_outlook.get("exceedance_probability") or {}
     state_thr = state_outlook.get("decision_threshold") or {}
+    pm_alert = state_outlook.get("premonsoon_alert") or {}
 
-    def _state_for_lead(lead_days: int) -> tuple[float | None, float | None]:
+    def _state_for_lead(lead_days: int) -> tuple[float | None, float | None, bool]:
         for key, n in (("1d", 1), ("3d", 3), ("7d", 7)):
             if lead_days <= n and key in state_probs:
-                return float(state_probs[key]), float(state_thr.get(key, 0.5))
-        return None, None
+                return float(state_probs[key]), float(state_thr.get(key, 0.5)), bool(pm_alert.get(key))
+        return None, None, False
 
     calibrated = rp2_val is not None
     danger_equiv = _danger_level_equivalent(lat, lon, rp2_val) if calibrated else None
@@ -1031,12 +1064,14 @@ def forecast_region(region: dict[str, Any]) -> dict[str, Any]:
         legacy_score = round(max(0.0, min(100.0, composite)), 1)
 
         p_rp2 = _ensemble_exceedance_probability(row, rp2_val)
-        p_state, state_cut = _state_for_lead(lead_idx)
+        p_state, state_cut, pm_watch = _state_for_lead(lead_idx)
         if calibrated:
             # Risk score = chance (0-100) that discharge reaches the 2-year flood.
             probs = [p for p in (p_rp2, p_state) if p is not None]
             score = round(100.0 * max(probs), 1) if probs else 0.0
             tier = _calibrated_tier(q_med, p_rp2, rp2_val, rp5_val, p_state, state_cut)
+            if pm_watch and tier == "normal":
+                tier = "watch"  # pre-monsoon Mar-May Haor flash-flood alert
             if dl_q is not None and q_med is not None and q_med >= dl_q and tier == "normal":
                 tier = "watch"  # forecast median at FFWC danger-level-equivalent discharge
         else:

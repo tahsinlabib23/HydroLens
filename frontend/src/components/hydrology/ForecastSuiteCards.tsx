@@ -85,7 +85,7 @@ export function ForecastSuiteCards({ region, activeModule }: ForecastSuiteCardsP
 
   return (
     <div className="space-y-5">
-      {/* 1. 14-Day Flood Risk Forecast Card */}
+      {/* 1. Chance of flooding in the next 14 days Card */}
       <div className="bg-white border border-emerald-950/10 rounded-2xl p-5 shadow-sm space-y-4">
         <div className="flex flex-wrap items-start justify-between gap-3">
           <div className="flex items-start gap-3">
@@ -93,12 +93,12 @@ export function ForecastSuiteCards({ region, activeModule }: ForecastSuiteCardsP
               <Waves className="w-5 h-5" />
             </div>
             <div>
-              <h3 className="text-sm font-extrabold text-slate-900 inline-flex items-center gap-1.5">
-                14-Day Flood Risk Forecast
-                <InfoTip text="Snaps to the highest-flow GloFAS main river channel near this site, blends upstream catchment rain, soil saturation (API), JRC flood frequency, and OSM residents/buildings." />
+              <h3 className="text-base font-bold text-ink inline-flex items-center gap-1.5">
+                Chance of flooding in the next 14 days
+                <InfoTip text="Uses the forecast flow of the nearest big river, rain falling upstream, how wet the soil already is, how often this place flooded before, and the homes nearby. (Sources: GloFAS, JRC, OpenStreetMap.)" />
               </h3>
               <p className="text-xs text-slate-500 mt-0.5">
-                Main-channel river flow + upstream catchment rain + soil saturation for <strong>{region?.label || 'this area'}</strong>.
+                Based on how much water the main river carries, rain upstream and how wet the soil is near <strong>{region?.label || 'this area'}</strong>.
               </p>
               <p className="text-xs text-slate-700 mt-1">
                 Experimental flood estimate. See{' '}
@@ -111,11 +111,11 @@ export function ForecastSuiteCards({ region, activeModule }: ForecastSuiteCardsP
           {flood?.status === 'available' && (
             <div className="flex flex-wrap items-center gap-2">
               {flood.snapped_channel_coordinate?.snapped_from_center && (
-                <span className="px-2 py-0.5 rounded-full bg-sky-50 text-sky-800 border border-sky-200 text-[10px] font-bold">
+                <span className="px-2 py-0.5 rounded-full bg-sky-50 text-sky-800 border border-sky-200 text-2xs font-bold">
                   Main-Channel Snapped
                 </span>
               )}
-              <span className={`px-2.5 py-1 rounded-full text-[11px] font-extrabold uppercase ${tierBadge(flood.peak_risk_tier)}`}>
+              <span className={`px-2.5 py-1 rounded-full text-xs font-extrabold capitalize ${tierBadge(flood.peak_risk_tier)}`}>
                 {floodScoreLabels[flood.peak_risk_tier] || 'Model score'} ·{' '}
                 {flood.model_mode === 'glofas_rp2_exceedance_v4'
                   ? `${Math.round(flood.peak_risk_score)}% chance of 2-yr flood`
@@ -123,7 +123,7 @@ export function ForecastSuiteCards({ region, activeModule }: ForecastSuiteCardsP
               </span>
               {flood.statistical_outlook?.status === 'available' && (
                 <span
-                  className="px-2 py-0.5 rounded-full bg-slate-50 text-slate-700 border border-slate-200 text-[10px] font-bold"
+                  className="px-2 py-0.5 rounded-full bg-slate-50 text-slate-700 border border-slate-200 text-2xs font-bold"
                   title={flood.statistical_outlook.notice}
                 >
                   Statistical outlook · 1d {Math.round(100 * flood.statistical_outlook.exceedance_probability['1d'])}% ·
@@ -133,7 +133,7 @@ export function ForecastSuiteCards({ region, activeModule }: ForecastSuiteCardsP
               )}
               {flood.statistical_outlook?.status === 'available' && flood.statistical_outlook?.forecast_rain_mm && (
                 <span
-                  className="px-2 py-0.5 rounded-full bg-indigo-50 text-indigo-800 border border-indigo-200 text-[10px] font-bold"
+                  className="px-2 py-0.5 rounded-full bg-indigo-50 text-indigo-800 border border-indigo-200 text-2xs font-bold"
                   title={Object.entries(flood.statistical_outlook.forecast_rain_mm)
                     .map(([k, v]: [string, any]) => `${k.replace(/_/g, ' ').replace(/\b\w/g, (c) => c.toUpperCase())}: 7d ${v?.['7d'] ?? '—'} mm`)
                     .join(' · ')}
@@ -141,13 +141,25 @@ export function ForecastSuiteCards({ region, activeModule }: ForecastSuiteCardsP
                   NE Flash-Flood Rain
                 </span>
               )}
+              {flood.statistical_outlook?.status === 'available' &&
+                flood.statistical_outlook?.premonsoon_exceedance_probability && (
+                  <span
+                    className="px-2 py-0.5 rounded-full bg-amber-50 text-amber-800 border border-amber-200 text-2xs font-bold"
+                    title="Calibrated probability of exceeding the Mar–May 2-year Haor flash-flood level (pre-monsoon RP2)"
+                  >
+                    Haor flash-flood (Mar–May) · 1d{' '}
+                    {Math.round(100 * flood.statistical_outlook.premonsoon_exceedance_probability['1d'])}% · 3d{' '}
+                    {Math.round(100 * flood.statistical_outlook.premonsoon_exceedance_probability['3d'])}% · 7d{' '}
+                    {Math.round(100 * flood.statistical_outlook.premonsoon_exceedance_probability['7d'])}%
+                  </span>
+                )}
             </div>
           )}
         </div>
 
         {floodLoading ? (
           <div className="h-24 rounded-xl bg-slate-50 animate-pulse grid place-items-center text-xs text-slate-500">
-            Loading 14-day GloFAS ensemble &amp; upstream catchment forecast…
+            Loading the 14-day river and rain forecast…
           </div>
         ) : flood?.status === 'available' ? (
           <>
@@ -157,28 +169,28 @@ export function ForecastSuiteCards({ region, activeModule }: ForecastSuiteCardsP
 
             <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 text-xs">
               <div className="p-3 rounded-xl bg-slate-50 border border-slate-200/70">
-                <div className="text-[10px] font-bold uppercase text-slate-500">Main River Flow (14d)</div>
+                <div className="text-2xs font-bold text-slate-600">Highest river flow, next 14 days</div>
                 <div className="font-extrabold text-slate-900 mt-0.5">
                   {flood.peak_discharge_m3s != null ? `${Number(flood.peak_discharge_m3s).toLocaleString()} m³/s` : '—'}
                 </div>
-                <div className="text-[10px] text-slate-500 capitalize">
+                <div className="text-2xs text-slate-500 capitalize">
                   {flood.discharge_trend || 'steady'} · {flood.peak_discharge_date?.slice(5)}
                 </div>
               </div>
               <div className="p-3 rounded-xl bg-slate-50 border border-slate-200/70">
-                <div className="text-[10px] font-bold uppercase text-slate-500">Local + Upstream Rain</div>
+                <div className="text-2xs font-bold text-slate-600">Rain here + upstream (7 days)</div>
                 <div className="font-extrabold text-slate-900 mt-0.5">
-                  {flood.rain_7d_forecast_mm ?? 0} mm · Up {flood.upstream_7d_rain_mm ?? '—'} mm
+                  {flood.rain_7d_forecast_mm ?? 0} mm here · {flood.upstream_7d_rain_mm ?? '—'} mm upstream
                 </div>
-                <div className="text-[10px] text-slate-500 truncate">
-                  {flood.upstream_station_name || `Soil API ${flood.soil_saturation_api_mm ?? 0} mm`}
+                <div className="text-2xs text-slate-500 truncate">
+                  {flood.upstream_station_name || `Soil wetness ${flood.soil_saturation_api_mm ?? 0} mm`}
                 </div>
               </div>
               <div className="p-3 rounded-xl bg-slate-50 border border-slate-200/70">
-                <div className="text-[10px] font-bold uppercase text-slate-500">
+                <div className="text-2xs font-bold text-slate-500">
                   {flood.historical_thresholds?.rp2_m3s != null
-                    ? `${flood.historical_thresholds?.years_count || 28}-Yr Bankfull (2-Yr)`
-                    : 'Model Flow (95th Percentile)'}
+                    ? 'River full to the banks (happens every ~2 years)'
+                    : 'High flow (top 5% of days)'}
                 </div>
                 <div className="font-extrabold text-slate-900 mt-0.5">
                   {flood.historical_thresholds?.rp2_m3s != null
@@ -187,18 +199,18 @@ export function ForecastSuiteCards({ region, activeModule }: ForecastSuiteCardsP
                       ? `${Number(flood.historical_thresholds.q95_m3s).toLocaleString()} m³/s`
                       : '—'}
                 </div>
-                <div className="text-[10px] text-slate-500">
+                <div className="text-2xs text-slate-500">
                   {flood.historical_thresholds?.q95_m3s != null
-                    ? `Q95: ${Number(flood.historical_thresholds.q95_m3s).toLocaleString()} m³/s · JRC ${flood.jrc_water_occurrence_pct ?? 0}%`
-                    : `JRC water freq: ${flood.jrc_water_occurrence_pct ?? 0}%`}
+                    ? `High flow ${Number(flood.historical_thresholds.q95_m3s).toLocaleString()} m³/s · under water ${flood.jrc_water_occurrence_pct ?? 0}% of the time`
+                    : `Under water ${flood.jrc_water_occurrence_pct ?? 0}% of the time (1984–2024)`}
                 </div>
               </div>
               <div className="p-3 rounded-xl bg-slate-50 border border-slate-200/70">
-                <div className="text-[10px] font-bold uppercase text-slate-500">Exposed in Zone</div>
+                <div className="text-2xs font-bold text-slate-600">People in the flood area</div>
                 <div className="font-extrabold text-slate-900 mt-0.5">
                   ~{(flood.exposure?.estimated_residents ?? 0).toLocaleString()} people
                 </div>
-                <div className="text-[10px] text-slate-500">
+                <div className="text-2xs text-slate-500">
                   {(flood.exposure?.buildings ?? 0).toLocaleString()} buildings · {flood.exposure?.schools ?? 0} schools
                 </div>
               </div>
@@ -207,7 +219,7 @@ export function ForecastSuiteCards({ region, activeModule }: ForecastSuiteCardsP
             {flood.statistical_outlook?.status === 'available' && flood.statistical_outlook?.forecast_rain_mm && (
               <div className="px-3 py-2 rounded-xl bg-indigo-50/70 border border-indigo-200/80 text-xs text-indigo-950 flex flex-wrap items-center justify-between gap-2">
                 <span className="font-bold">Northeast Flash-Flood Hill Rain (7d forecast):</span>
-                <span className="font-mono text-[11px]">
+                <span className="font-mono text-xs">
                   {Object.entries(flood.statistical_outlook.forecast_rain_mm)
                     .map(([name, sums]: [string, any]) => {
                       const label = name.replace(/_/g, ' ').replace(/\b\w/g, (c) => c.toUpperCase());
@@ -223,24 +235,24 @@ export function ForecastSuiteCards({ region, activeModule }: ForecastSuiteCardsP
                 {flood.historical_thresholds?.rp2_m3s != null && (
                   <div className="p-3 rounded-xl bg-slate-50 border border-slate-200/70 space-y-2">
                     <div className="flex flex-wrap items-center justify-between gap-1.5">
-                      <span className="text-[10px] font-bold uppercase text-slate-500">
-                        {flood.historical_thresholds.source || '28-Yr Flood Return Periods'}
+                      <span className="text-2xs font-bold text-slate-500">
+                        How big past floods were{flood.historical_thresholds.source ? ` (${flood.historical_thresholds.source})` : ''}
                       </span>
                       {flood.return_period_assessment?.label && (
-                        <span className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${tierBadge(flood.return_period_assessment.category)}`}>
+                        <span className={`px-2 py-0.5 rounded-full text-2xs font-bold capitalize ${tierBadge(flood.return_period_assessment.category)}`}>
                           {flood.return_period_assessment.label}
                         </span>
                       )}
                     </div>
-                    <div className="grid grid-cols-4 gap-1.5 text-[11px]">
+                    <div className="grid grid-cols-4 gap-1.5 text-xs">
                       <div className="rounded-lg bg-white border border-slate-200/70 px-2 py-1">
-                        <div className="text-[10px] text-slate-500">2-yr</div>
+                        <div className="text-2xs text-slate-500">2-yr</div>
                         <div className="font-bold text-slate-900">
                           {Number(flood.historical_thresholds.rp2_m3s).toLocaleString()}
                         </div>
                       </div>
                       <div className="rounded-lg bg-white border border-slate-200/70 px-2 py-1">
-                        <div className="text-[10px] text-slate-500">5-yr</div>
+                        <div className="text-2xs text-slate-500">5-yr</div>
                         <div className="font-bold text-slate-900">
                           {flood.historical_thresholds.rp5_m3s != null
                             ? Number(flood.historical_thresholds.rp5_m3s).toLocaleString()
@@ -248,7 +260,7 @@ export function ForecastSuiteCards({ region, activeModule }: ForecastSuiteCardsP
                         </div>
                       </div>
                       <div className="rounded-lg bg-white border border-slate-200/70 px-2 py-1">
-                        <div className="text-[10px] text-slate-500">10-yr</div>
+                        <div className="text-2xs text-slate-500">10-yr</div>
                         <div className="font-bold text-slate-900">
                           {flood.historical_thresholds.rp10_m3s != null
                             ? Number(flood.historical_thresholds.rp10_m3s).toLocaleString()
@@ -256,7 +268,7 @@ export function ForecastSuiteCards({ region, activeModule }: ForecastSuiteCardsP
                         </div>
                       </div>
                       <div className="rounded-lg bg-white border border-slate-200/70 px-2 py-1">
-                        <div className="text-[10px] text-slate-500">20-yr</div>
+                        <div className="text-2xs text-slate-500">20-yr</div>
                         <div className="font-bold text-slate-900">
                           {flood.historical_thresholds.rp20_m3s != null
                             ? Number(flood.historical_thresholds.rp20_m3s).toLocaleString()
@@ -265,7 +277,7 @@ export function ForecastSuiteCards({ region, activeModule }: ForecastSuiteCardsP
                       </div>
                     </div>
                     {flood.historical_thresholds.historical_peak_m3s != null && (
-                      <div className="text-[10px] text-slate-500">
+                      <div className="text-2xs text-slate-500">
                         Record peak ({flood.historical_thresholds.historical_peak_year}):{' '}
                         <strong className="text-slate-700">
                           {Number(flood.historical_thresholds.historical_peak_m3s).toLocaleString()} m³/s
@@ -281,10 +293,10 @@ export function ForecastSuiteCards({ region, activeModule }: ForecastSuiteCardsP
                 {flood.nearest_bwdb_station && (
                   <div className="p-3 rounded-xl bg-slate-50 border border-slate-200/70 space-y-1.5">
                     <div className="flex flex-wrap items-center justify-between gap-1.5">
-                      <span className="text-[10px] font-bold uppercase text-slate-500">
+                      <span className="text-2xs font-bold text-slate-500">
                         Nearest BWDB Benchmark Gauge
                       </span>
-                      <span className="px-2 py-0.5 rounded-full bg-white border border-slate-200 text-[10px] font-bold text-slate-700">
+                      <span className="px-2 py-0.5 rounded-full bg-white border border-slate-200 text-2xs font-bold text-slate-700">
                         {flood.nearest_bwdb_station.station_id} · {flood.nearest_bwdb_station.distance_km} km
                       </span>
                     </div>
@@ -292,12 +304,12 @@ export function ForecastSuiteCards({ region, activeModule }: ForecastSuiteCardsP
                       {flood.nearest_bwdb_station.station_name}
                       <span className="font-normal text-slate-500"> · {flood.nearest_bwdb_station.basin}</span>
                     </div>
-                    <div className="text-[11px] text-slate-700">
+                    <div className="text-xs text-slate-700">
                       Danger Level: <strong>{flood.nearest_bwdb_station.danger_level_m_pwd} mPWD</strong>
                       {' · '}
                       Record High: <strong>{flood.nearest_bwdb_station.recorded_highest_level_m_pwd} mPWD</strong>
                     </div>
-                    <div className="flex flex-wrap items-center justify-between gap-1 text-[10px] text-slate-500 pt-0.5">
+                    <div className="flex flex-wrap items-center justify-between gap-1 text-2xs text-slate-500 pt-0.5">
                       <span>
                         Static BWDB benchmark ·{' '}
                         <a
@@ -325,8 +337,8 @@ export function ForecastSuiteCards({ region, activeModule }: ForecastSuiteCardsP
               return (
                 <div className={`p-3 rounded-xl border text-xs space-y-1.5 ${above ? 'bg-amber-50 border-amber-200' : 'bg-slate-50 border-slate-200/70'}`}>
                   <div className="flex flex-wrap items-center justify-between gap-1.5">
-                    <span className="text-[10px] font-bold uppercase text-slate-500">FFWC Danger-Level Outlook</span>
-                    <span className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${above ? 'bg-amber-100 text-amber-800' : 'bg-emerald-100 text-emerald-800'}`}>
+                    <span className="text-2xs font-bold text-slate-500">FFWC Danger-Level Outlook</span>
+                    <span className={`px-2 py-0.5 rounded-full text-2xs font-bold ${above ? 'bg-amber-100 text-amber-800' : 'bg-emerald-100 text-emerald-800'}`}>
                       {above ? `Likely above on ${dl.days_likely_above} of 14 days` : 'Not expected to reach'}
                     </span>
                   </div>
@@ -334,12 +346,12 @@ export function ForecastSuiteCards({ region, activeModule }: ForecastSuiteCardsP
                     {dl.station_name}
                     <span className="font-normal text-slate-500"> · danger level {dl.danger_level_m_pwd} mPWD</span>
                   </div>
-                  <div className="text-[11px] text-slate-700">
+                  <div className="text-xs text-slate-700">
                     Danger level ≈ <strong>{Number(dl.threshold_m3s).toLocaleString()} m³/s</strong> ({dl.multiple_of_rp2} × 2-yr flood)
                     {above && dl.first_day_likely_above ? <> · first day <strong>{dl.first_day_likely_above}</strong></> : null}
                     {pct != null ? <> · peak chance <strong>{pct}%</strong></> : null}
                   </div>
-                  <div className="text-[10px] text-slate-500">
+                  <div className="text-2xs text-slate-500">
                     Discharge equivalent of the FFWC danger level, fitted on {dl.years_tested} years of FFWC annual reports
                     {dl.fit_basis ? ` (${dl.fit_basis})` : ''}. Screening only; check FFWC for official warnings.
                   </div>
@@ -358,8 +370,8 @@ export function ForecastSuiteCards({ region, activeModule }: ForecastSuiteCardsP
                       </linearGradient>
                     </defs>
                     <CartesianGrid strokeDasharray="3 3" stroke="#e2e8f0" />
-                    <XAxis dataKey="day" tick={{ fontSize: 10 }} />
-                    <YAxis tick={{ fontSize: 10 }} />
+                    <XAxis dataKey="day" tick={{ fontSize: 12 }} />
+                    <YAxis tick={{ fontSize: 12 }} />
                     <Tooltip
                       formatter={(val: any, name: any) => [
                         `${Number(val).toLocaleString()} ${name === 'risk' ? (flood?.model_mode === 'glofas_rp2_exceedance_v4' ? '% chance of 2-yr flood' : '/100') : 'm³/s'}`,
@@ -373,8 +385,8 @@ export function ForecastSuiteCards({ region, activeModule }: ForecastSuiteCardsP
               </div>
             )}
             {(flood.daily_series || []).some((d: any) => d.forecast_confidence === 'low') && (
-              <div className="text-[10px] text-slate-500">
-                Forecast confidence: days 1–7 higher, 8–11 moderate, 12–14 low (GloFAS skill near chance beyond day 11 in a Jamuna reforecast check).
+              <div className="text-2xs text-slate-500">
+                How sure: days 1–7 fairly reliable, days 8–11 less so, days 12–14 close to a guess (checked on past Jamuna forecasts).
               </div>
             )}
           </>
@@ -394,18 +406,18 @@ export function ForecastSuiteCards({ region, activeModule }: ForecastSuiteCardsP
                 <MapPin className="w-5 h-5" />
               </div>
               <div>
-                <h3 className="text-sm font-extrabold text-slate-900 inline-flex items-center gap-1.5">
-                  Automatic 2D Riverbank Erosion &amp; Bend Risk
-                  <InfoTip text="Automatically finds where land eroded into river across the whole area (no manual line drawing required) and counts OSM buildings & people behind the top 5 fastest-cutting bends." />
+                <h3 className="text-base font-bold text-ink inline-flex items-center gap-1.5">
+                  Where the riverbank has been washed away
+                  <InfoTip text="Finds where the river has eaten into the land across the whole area, and counts the homes and people behind the 5 fastest-moving bends." />
                 </h3>
                 <p className="text-xs text-slate-500 mt-0.5">
-                  {erosion2d?.source_basis || 'Comparing multi-year 10 m river bank contours'}
+                  {'Comparing the riverbank line in satellite images over several years'}
                   {erosion2d?.period ? ` · ${erosion2d.period[0]} → ${erosion2d.period[1]} (${erosion2d.span_years} yrs)` : ''}
                 </p>
               </div>
             </div>
             {erosion2d?.status === 'available' && (
-              <div className="flex flex-wrap gap-1.5 text-[11px]">
+              <div className="flex flex-wrap gap-1.5 text-xs">
                 <span className="px-2.5 py-0.5 rounded-full bg-red-50 text-red-800 border border-red-200 font-bold">
                   Eroded: {erosion2d.total_eroded_ha} ha
                 </span>
@@ -418,7 +430,7 @@ export function ForecastSuiteCards({ region, activeModule }: ForecastSuiteCardsP
 
           {erosionLoading ? (
             <div className="h-16 rounded-xl bg-slate-50 animate-pulse grid place-items-center text-xs text-slate-500">
-              Scanning 2D riverbank contours &amp; exposed settlements…
+              Finding where the bank moved and who lives nearby…
             </div>
           ) : (
             <>
@@ -431,14 +443,14 @@ export function ForecastSuiteCards({ region, activeModule }: ForecastSuiteCardsP
                     <div key={`${b.rank}-${b.lat}-${b.lon}`} className="p-3 rounded-xl bg-slate-50 border border-slate-200/80 text-xs space-y-1">
                       <div className="flex items-center justify-between">
                         <span className="font-extrabold text-slate-900">Bend #{b.rank} · ~{b.retreat_rate_m_yr} m/yr</span>
-                        <span className="px-2 py-0.5 rounded-full bg-red-100 text-red-800 font-bold text-[10px]">
+                        <span className="px-2 py-0.5 rounded-full bg-red-100 text-red-800 font-bold text-2xs">
                           -{b.eroded_ha} ha
                         </span>
                       </div>
-                      <div className="text-[11px] text-slate-700">
+                      <div className="text-xs text-slate-700">
                         Behind bank: <strong>{b.buildings_at_risk}</strong> bldgs · ~<strong>{b.residents_at_risk}</strong> residents
                       </div>
-                      <div className="text-[10px] text-slate-500 font-mono">
+                      <div className="text-2xs text-slate-500 font-mono">
                         {b.lat}°N, {b.lon}°E · {b.schools_at_risk} school(s)
                       </div>
                     </div>
@@ -458,32 +470,54 @@ export function ForecastSuiteCards({ region, activeModule }: ForecastSuiteCardsP
               <Layers className="w-5 h-5" />
             </div>
             <div>
-              <h3 className="text-sm font-extrabold text-slate-900 inline-flex items-center gap-1.5">
-                Canal Filling &amp; Choking Predictor (6–12 Months)
-                <InfoTip text="Masks analysis strictly to OSM 80 m mapped canal corridors, combines 2018–2026 trends + trained CanalFillMLP ML probabilities + U-Net v4 + OSM urban pressure." />
+              <h3 className="text-base font-bold text-ink inline-flex items-center gap-1.5">
+                Canals likely to hold less water (next 6–12 months)
+                <InfoTip text="Looks only along mapped canals. Combines how the water changed since 2018, an AI model and how built-up the area is. (OpenStreetMap canal lines, 80 m wide.)" />
               </h3>
               <p className="text-xs text-slate-500 mt-0.5">
-                Forecasts corridor narrowing rate &amp; identifies highest-risk canal encroachment spots.
+                Forecasts where canal water area is likely to shrink. This includes seasonal fields, sandbars and silt, not only filling: on 353 image-checked points it could not single out real encroachment.
               </p>
+              <details className="mt-1.5 text-xs text-slate-600">
+                <summary className="cursor-pointer font-bold text-teal-800">What the canal layers tell you, and how to use them</summary>
+                <ul className="mt-1 ml-4 list-disc space-y-1">
+                  <li>
+                    <b>12-mo water-shrink risk</b> (this card, orange/red map patches): where satellites are likely to see less canal
+                    water next year. Good for planning dredging, drainage and monsoon water-logging checks, because shrinking water
+                    area means less room for rain run-off. It does not tell illegal filling apart from silt, seasonal fields or sandbars.
+                  </li>
+                  <li>
+                    <b>Pond / wetland water-loss candidates</b> (purple map patches): ponds and wetlands (0.3–100 ha) along waterways
+                    that were water most of last year and have barely been water since, on every optical and radar image. About 4 in 10
+                    of these were real filling or plant choking when checked in high-resolution images, so treat them as a short list
+                    for a site visit or an image check, not as proof.
+                  </li>
+                  <li>
+                    <b>How this helps:</b> city corporations, RAJUK, the Department of Environment and BWDB can start from a ranked
+                    short list instead of searching every canal and pond. Natural water bodies such as ponds and wetlands are protected under the Playground, Open Space, Park and
+                    Natural Water Reservoir Conservation Act 2000, and losing them worsens urban flooding. Narrow canals under about 30 m wide are below what
+                    the free 10 m satellites can judge reliably.
+                  </li>
+                </ul>
+              </details>
             </div>
           </div>
 
           {canal?.status === 'available' && (
             <div className="flex flex-wrap items-center gap-2">
               {canal.osm_corridor_masked && (
-                <span className="px-2 py-0.5 rounded-full bg-teal-50 text-teal-800 border border-teal-200 text-[10px] font-bold">
-                  OSM 80m Corridor Masked
+                <span className="px-2 py-0.5 rounded-full bg-teal-50 text-teal-800 border border-teal-200 text-2xs font-bold">
+                  Only along mapped canals
                 </span>
               )}
               {canal.ml_honest_evaluation?.leave_one_pilot_out?.mlp?.auc != null && (
                 <span
-                  className="px-2 py-0.5 rounded-full bg-violet-50 text-violet-800 border border-violet-200 text-[10px] font-bold"
+                  className="px-2 py-0.5 rounded-full bg-violet-50 text-violet-800 border border-violet-200 text-2xs font-bold"
                   title="Held-out test on canal sites the model never trained on. Labels are threshold rules, not field-checked encroachment."
                 >
-                  ML AUC {Number(canal.ml_honest_evaluation.leave_one_pilot_out.mlp.auc).toFixed(2)} on unseen sites
+                  Accuracy on new places: {Number(canal.ml_honest_evaluation.leave_one_pilot_out.mlp.auc).toFixed(2)} (0.5 = guess, 1 = perfect)
                 </span>
               )}
-              <span className={`px-2.5 py-1 rounded-full text-[11px] font-extrabold uppercase ${tierBadge(canal.overall_risk_tier)}`}>
+              <span className={`px-2.5 py-1 rounded-full text-xs font-extrabold capitalize ${tierBadge(canal.overall_risk_tier)}`}>
                 {canal.overall_risk_tier} · {Math.round(canal.overall_risk_score)}/100
               </span>
             </div>
@@ -501,7 +535,7 @@ export function ForecastSuiteCards({ region, activeModule }: ForecastSuiteCardsP
             </div>
 
             {(canal.narrowing_rate_basis || canal.change_signal_source) && (
-              <div className="text-[11px] text-slate-600 space-y-0.5">
+              <div className="text-xs text-slate-600 space-y-0.5">
                 {canal.narrowing_rate_basis && (
                   <div>
                     <strong>Narrowing rate:</strong> {canal.narrowing_rate_ha_yr != null ? `${canal.narrowing_rate_ha_yr} ha/yr · ` : ''}
@@ -526,14 +560,14 @@ export function ForecastSuiteCards({ region, activeModule }: ForecastSuiteCardsP
                     <AlertTriangle className="w-3.5 h-3.5 text-amber-600" />
                     Illegal Earth / Concrete Filling Risk
                   </span>
-                  <span className={`px-2 py-0.5 rounded-full text-[10px] font-extrabold uppercase ${tierBadge(canal.earth_fill_risk_tier)}`}>
+                  <span className={`px-2 py-0.5 rounded-full text-2xs font-extrabold capitalize ${tierBadge(canal.earth_fill_risk_tier)}`}>
                     {Math.round(canal.earth_fill_risk_score)}/100
                   </span>
                 </div>
                 <div className="h-2 rounded-full bg-slate-200 overflow-hidden">
                   <div className={`h-full rounded-full ${barColor(canal.earth_fill_risk_score)}`} style={{ width: `${Math.min(100, canal.earth_fill_risk_score)}%` }} />
                 </div>
-                <div className="text-[11px] text-slate-500">
+                <div className="text-xs text-slate-500">
                   Corridor fill: <strong>{canal.drivers?.latest_bare_fill_ha ?? 0} ha</strong>
                   {canal.ml_fill_prob_pct != null
                     ? ` · ML chance of fill within ~12 months of the ${canal.latest_scan_date} scan: ${canal.ml_fill_prob_pct}%${canal.ml_probabilities_calibrated ? ' (calibrated)' : ''}`
@@ -547,14 +581,14 @@ export function ForecastSuiteCards({ region, activeModule }: ForecastSuiteCardsP
                     <Droplets className="w-3.5 h-3.5 text-emerald-700" />
                     Vegetation / Hyacinth Choking Risk
                   </span>
-                  <span className={`px-2 py-0.5 rounded-full text-[10px] font-extrabold uppercase ${tierBadge(canal.vegetation_choking_risk_tier)}`}>
+                  <span className={`px-2 py-0.5 rounded-full text-2xs font-extrabold capitalize ${tierBadge(canal.vegetation_choking_risk_tier)}`}>
                     {Math.round(canal.vegetation_choking_risk_score)}/100
                   </span>
                 </div>
                 <div className="h-2 rounded-full bg-slate-200 overflow-hidden">
                   <div className={`h-full rounded-full ${barColor(canal.vegetation_choking_risk_score)}`} style={{ width: `${Math.min(100, canal.vegetation_choking_risk_score)}%` }} />
                 </div>
-                <div className="text-[11px] text-slate-500">
+                <div className="text-xs text-slate-500">
                   Corridor veg: <strong>{canal.drivers?.latest_vegetation_blockage_ha ?? 0} ha</strong>
                   {canal.ml_choke_prob_pct != null
                     ? ` · ML chance of choking within ~12 months of the ${canal.latest_scan_date} scan: ${canal.ml_choke_prob_pct}%${canal.ml_probabilities_calibrated ? ' (calibrated)' : ''}`
@@ -567,21 +601,21 @@ export function ForecastSuiteCards({ region, activeModule }: ForecastSuiteCardsP
               <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 text-xs">
                 {canal.projections.map((p: any) => (
                   <div key={p.horizon} className="p-3 rounded-xl bg-emerald-50/50 border border-emerald-200/70">
-                    <div className="text-[10px] font-bold uppercase text-emerald-800">{p.label}</div>
+                    <div className="text-2xs font-bold text-emerald-800">{p.label}</div>
                     <div className="text-base font-extrabold text-slate-900 mt-0.5">
                       -{Number(p.projected_loss_ha).toFixed(2)} ha
                     </div>
-                    <div className="text-[10px] text-slate-600">
+                    <div className="text-2xs text-slate-600">
                       ~{p.projected_loss_katha} katha ({p.band_ha?.[0]}–{p.band_ha?.[1]} ha)
                     </div>
                   </div>
                 ))}
                 <div className="p-3 rounded-xl bg-slate-50 border border-slate-200/80">
-                  <div className="text-[10px] font-bold uppercase text-slate-600">Time to 25% Loss</div>
+                  <div className="text-2xs font-bold text-slate-600">Time to 25% Loss</div>
                   <div className="text-base font-extrabold text-slate-900 mt-0.5">
                     {canal.estimated_years_to_25pct_loss != null ? `${canal.estimated_years_to_25pct_loss} yrs` : 'Slow / Stable'}
                   </div>
-                  <div className="text-[10px] text-slate-500">
+                  <div className="text-2xs text-slate-500">
                     {canal.multiyr_sentinel2_dates ? `${canal.multiyr_sentinel2_dates} S2 (${canal.multiyr_sentinel2_span})` : `${canal.analyses_used} scan(s)`}
                   </div>
                 </div>
@@ -590,7 +624,7 @@ export function ForecastSuiteCards({ region, activeModule }: ForecastSuiteCardsP
 
             {canal.top_hotspots?.length > 0 && (
               <div className="space-y-1.5">
-                <div className="text-[11px] font-bold uppercase tracking-wide text-slate-500">
+                <div className="text-xs font-bold text-slate-500">
                   Top Priority Canal Inspection Spots
                 </div>
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
@@ -606,12 +640,12 @@ export function ForecastSuiteCards({ region, activeModule }: ForecastSuiteCardsP
                               : 'Water Loss'}
                         </span>
                         {hs.lat != null && hs.lon != null && (
-                          <div className="text-[10px] text-slate-500 font-mono">
+                          <div className="text-2xs text-slate-500 font-mono">
                             {hs.lat}°N, {hs.lon}°E · {hs.area_katha} katha
                           </div>
                         )}
                       </div>
-                      <span className={`px-2 py-0.5 rounded-full text-[10px] font-extrabold ${tierBadge(hs.risk_score >= 70 ? 'critical' : hs.risk_score >= 45 ? 'high' : 'moderate')}`}>
+                      <span className={`px-2 py-0.5 rounded-full text-2xs font-extrabold capitalize ${tierBadge(hs.risk_score >= 70 ? 'critical' : hs.risk_score >= 45 ? 'high' : 'moderate')}`}>
                         {Math.round(hs.risk_score)}
                       </span>
                     </div>

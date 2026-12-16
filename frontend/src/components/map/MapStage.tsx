@@ -50,6 +50,7 @@ interface MapStageProps {
   erosionProb: GeoJSON.FeatureCollection | null;
   bankRisk: GeoJSON.FeatureCollection | null;
   canalFillRisk: GeoJSON.FeatureCollection | null;
+  pondLoss: any;
   adminBoundaries: any;
   microzones: GeoJSON.FeatureCollection | null;
   observations: ObservationItem[];
@@ -64,35 +65,37 @@ interface MapStageProps {
   onCandidateHistoryClick: (analysisId: string, featureIndex: number) => void;
 }
 
-const QUICK_CHIPS: Array<{ key: LayerKey; label: string }> = [
-  { key: 'water-loss', label: 'Lost Water (Red)' },
-  { key: 'new-water', label: 'New Water (Blue)' },
-  { key: 'ml-prob', label: 'AI Land Cover' },
-  { key: 'canal-fill-risk', label: '12-mo Fill Risk' },
-  { key: 'osm-waterways', label: 'Canals & Khals' },
-  { key: 'hydrorivers', label: 'Major River Lines' },
-  { key: 'detail', label: 'Fill vs. Plants' },
-  { key: 'microzones', label: 'Watch Zones' },
+const QUICK_CHIPS: Array<{ key: LayerKey; label: string; bn: string }> = [
+  { key: 'water-loss', label: 'Water lost (red)', bn: 'হারানো পানি (লাল)' },
+  { key: 'new-water', label: 'New water (blue)', bn: 'নতুন পানি (নীল)' },
+  { key: 'ml-prob', label: 'AI land map', bn: 'এআই ভূমি মানচিত্র' },
+  { key: 'canal-fill-risk', label: 'Canals may shrink (12 mo)', bn: 'খাল সরু হওয়ার ঝুঁকি (১২ মাস)' },
+  { key: 'pond-loss', label: 'Ponds that lost water', bn: 'পানি হারানো পুকুর' },
+  { key: 'osm-waterways', label: 'Canals', bn: 'খাল' },
+  { key: 'hydrorivers', label: 'Main rivers', bn: 'প্রধান নদী' },
+  { key: 'detail', label: 'Filled or plants', bn: 'ভরাট না গাছপালা' },
+  { key: 'microzones', label: 'Watch zones', bn: 'নজরদারি এলাকা' },
 ];
 
-const ALL_LAYER_LABELS: Array<{ key: LayerKey; label: string }> = [
-  { key: 'water-loss', label: 'Lost Water (Red · Suspected Fill / Sandbar)' },
-  { key: 'new-water', label: 'New Water / Bank Cut (Blue)' },
-  { key: 'ml-prob', label: 'AI Land-Cover Mask (PyTorch U-Net)' },
-  { key: 'detail', label: 'Fill vs. Plants Subclasses' },
-  { key: 'high-vv', label: 'Radar Built/Fill Signal (SAR)' },
-  { key: 'aoi', label: 'Monitoring Area Outline' },
-  { key: 'osm-waterways', label: 'Mapped Canals & Khals (OSM)' },
-  { key: 'osm-wetlands', label: 'Mapped Wetlands / Haors (OSM)' },
-  { key: 'hydrorivers', label: 'Coarse Major River Lines' },
-  { key: 'hydrobasins', label: 'Watershed Subbasins' },
-  { key: 'real-erosion', label: 'River Bank Erosion Rate 2000–2019 (REAL)' },
-  { key: 'cegis-hotspots', label: 'CEGIS Predicted Erosion Hotspots (Jamuna)' },
-  { key: 'erosion-probability', label: 'Erosion Probability Next Year (AI, river reaches)' },
-  { key: 'bank-risk', label: 'Bank Risk Strips (>50 m retreat chance, banks and chars)' },
-  { key: 'canal-fill-risk', label: '12-mo Canal Fill Risk (AI hotspots)' },
-  { key: 'admin-boundaries', label: 'Upazila & Union Borders' },
-  { key: 'microzones', label: 'Local Watch Zones' },
+const ALL_LAYER_LABELS: Array<{ key: LayerKey; label: string; bn: string }> = [
+  { key: 'water-loss', label: 'Red: water that became land (fill or sandbar)', bn: 'লাল: পানি থেকে মাটি (ভরাট বা চর)' },
+  { key: 'new-water', label: 'Blue: land that became water (bank cut)', bn: 'নীল: মাটি থেকে পানি (তীর ভাঙন)' },
+  { key: 'ml-prob', label: 'AI land-cover map', bn: 'এআই ভূমি-আচ্ছাদন মানচিত্র' },
+  { key: 'detail', label: 'Filled vs. choked by plants', bn: 'ভরাট নাকি গাছপালায় আটকানো' },
+  { key: 'high-vv', label: 'Radar sign of new building or fill', bn: 'রাডারে নতুন স্থাপনা বা ভরাটের চিহ্ন' },
+  { key: 'aoi', label: 'Outline of the watched area', bn: 'নজরদারি এলাকার সীমারেখা' },
+  { key: 'osm-waterways', label: 'Mapped canals and khals', bn: 'মানচিত্রে থাকা খাল' },
+  { key: 'osm-wetlands', label: 'Mapped wetlands and haors', bn: 'মানচিত্রে থাকা জলাভূমি ও হাওর' },
+  { key: 'hydrorivers', label: 'Main rivers (outline)', bn: 'প্রধান নদী (রেখা)' },
+  { key: 'hydrobasins', label: 'River catchment areas', bn: 'নদীর অববাহিকা' },
+  { key: 'real-erosion', label: 'Past riverbank erosion, 2000–2019 (measured)', bn: 'আগের নদীভাঙন, ২০০০–২০১৯ (মাপা)' },
+  { key: 'cegis-hotspots', label: 'Erosion hotspots predicted by CEGIS (Jamuna)', bn: 'সিইজিআইএস-এর ভাঙন-প্রবণ এলাকা (যমুনা)' },
+  { key: 'erosion-probability', label: 'Chance of erosion next year (AI)', bn: 'আগামী বছর ভাঙনের সম্ভাবনা (এআই)' },
+  { key: 'bank-risk', label: 'Banks and chars likely to lose over 50 m (AI)', bn: '৫০ মিটারের বেশি ভাঙতে পারে এমন তীর ও চর (এআই)' },
+  { key: 'canal-fill-risk', label: 'Canals likely to hold less water in 12 months (AI)', bn: '১২ মাসে পানি কমতে পারে এমন খাল (এআই)' },
+  { key: 'pond-loss', label: 'Ponds and wetlands that lost water last year (to check)', bn: 'গত বছর পানি হারানো পুকুর ও জলাভূমি (যাচাই করুন)' },
+  { key: 'admin-boundaries', label: 'Upazila and union borders', bn: 'উপজেলা ও ইউনিয়নের সীমানা' },
+  { key: 'microzones', label: 'Local watch zones', bn: 'স্থানীয় নজরদারি এলাকা' },
 ];
 
 export function MapStage({
@@ -119,6 +122,7 @@ export function MapStage({
   erosionProb,
   bankRisk,
   canalFillRisk,
+  pondLoss,
   adminBoundaries,
   microzones,
   observations,
@@ -164,6 +168,8 @@ export function MapStage({
   };
 
   const t = UI_TEXT[lang];
+  const bnMode = lang === 'bn';
+  const tt = (en: string, bn: string) => (bnMode ? bn : en);
   const canalMode = activeModule === 'canalwatch';
   const lossHa = selectedAnalysis?.metrics?.water_to_land_change?.area_hectares;
   const gainHa = selectedAnalysis?.metrics?.new_water_extent?.area_hectares;
@@ -173,17 +179,14 @@ export function MapStage({
       {/* Map Header */}
       <div className="px-4 py-3 border-b border-emerald-950/10 flex flex-wrap items-center justify-between gap-3">
         <div className="flex items-center gap-3">
-          <span className="w-7 h-7 rounded-lg bg-brand-50 text-brand-600 font-bold text-xs grid place-items-center">
-            01
-          </span>
           <div>
-            <h2 className="text-sm font-bold text-slate-900 leading-tight">
-              {mapViewMode === 'bangladesh' ? 'Bangladesh Rivers & Pilot Atlas' : activeRegion?.label || 'Bangladesh'}
+            <h2 className="text-base font-bold text-ink leading-tight">
+              {mapViewMode === 'bangladesh' ? tt('Map of Bangladesh', 'বাংলাদেশের মানচিত্র') : activeRegion?.label || 'Bangladesh'}
             </h2>
-            <p className="text-xs text-slate-500">
+            <p className="text-sm text-ink-muted">
               {mapViewMode === 'bangladesh'
-                ? '544 Upazilas · 176,295 1:1 OSM rivers & canals · Click anywhere to AI scan'
-                : `${activeRegion?.upazila || ''}, ${activeRegion?.district || ''} · Bangladesh`}
+                ? tt('Every river and canal. Choose a pin, or press Scan Anywhere and click on a river.', 'সব নদী ও খাল। একটি পিন বাছুন, অথবা “যেকোনো জায়গা দেখুন” চেপে নদীর উপর ক্লিক করুন।')
+                : [activeRegion?.upazila, activeRegion?.district].filter((x) => x && !/Nationwide/i.test(String(x))).join(', ')}
             </p>
           </div>
         </div>
@@ -191,16 +194,17 @@ export function MapStage({
         <div className="flex flex-wrap items-center gap-2">
           {/* Upazila / Pilot Search */}
           <div className="relative">
-            <Search className="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+            <Search aria-hidden="true" className="w-4 h-4 text-slate-500 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
             <input
               type="search"
               value={searchQuery}
               onChange={(e) => handleSearchChange(e.target.value)}
               placeholder={t.searchPlaceholder}
-              className="h-8 pl-8 pr-3 w-44 sm:w-52 text-xs rounded-lg border border-slate-200 bg-slate-50 focus:bg-white focus:border-brand-600 focus:outline-none"
+              aria-label={t.searchPlaceholder}
+              className="h-10 pl-9 pr-3 w-52 sm:w-60 text-sm rounded-xl border border-surface-line bg-surface-sunk focus:bg-white focus:border-brand-600"
             />
             {searchResults.length > 0 && (
-              <div className="absolute right-0 top-9 z-40 w-64 max-h-60 overflow-y-auto rounded-xl border border-slate-200 bg-white shadow-lg">
+              <div className="absolute right-0 top-11 z-40 w-64 max-h-60 overflow-y-auto rounded-xl border border-slate-200 bg-white shadow-lg">
                 {searchResults.map((item, idx) => (
                   <button
                     key={`${item.name}-${idx}`}
@@ -212,8 +216,8 @@ export function MapStage({
                     }}
                     className="w-full text-left px-3 py-2 hover:bg-brand-50 border-b border-slate-100 last:border-0"
                   >
-                    <div className="text-xs font-semibold text-slate-900">{item.name}</div>
-                    {item.subtitle && <div className="text-[11px] text-slate-500">{item.subtitle}</div>}
+                    <div className="text-sm font-semibold text-slate-900">{item.name}</div>
+                    {item.subtitle && <div className="text-xs text-slate-500">{item.subtitle}</div>}
                   </button>
                 ))}
               </div>
@@ -223,40 +227,41 @@ export function MapStage({
           <button
             type="button"
             onClick={onToggleScanAnywhere}
-            className={`h-8 px-2.5 rounded-lg border text-xs font-bold inline-flex items-center gap-1.5 transition ${
+            className={`h-10 px-3 rounded-xl border text-sm font-semibold inline-flex items-center gap-1.5 transition ${
               drawMode === 'scan-anywhere'
                 ? 'border-emerald-600 bg-emerald-600 text-white shadow-sm'
                 : 'border-emerald-600/40 bg-emerald-50 text-emerald-800 hover:bg-emerald-100'
             }`}
-            title="Click any river, canal, or upazila in Bangladesh to run live AI + SAR + exposure scan"
+            aria-pressed={drawMode === 'scan-anywhere'}
+            title={tt('Then click any river or canal on the map to check it with satellite images', 'তারপর মানচিত্রে যেকোনো নদী বা খালে ক্লিক করুন')}
           >
-            <Sparkles className="w-3.5 h-3.5" />
-            {drawMode === 'scan-anywhere' ? 'Cancel Scan' : 'Scan Anywhere'}
+            <Sparkles className="w-4 h-4" aria-hidden="true" />
+            {drawMode === 'scan-anywhere' ? tt('Cancel', 'বাতিল') : tt('Scan Anywhere', 'যেকোনো জায়গা দেখুন')}
           </button>
 
           <button
             type="button"
             onClick={() => onSetMapViewMode('bangladesh')}
-            className={`h-8 px-2.5 rounded-lg border text-xs font-semibold inline-flex items-center gap-1.5 transition ${
+            className={`h-10 px-3 rounded-xl border text-sm font-semibold inline-flex items-center gap-1.5 transition ${
               mapViewMode === 'bangladesh'
                 ? 'border-brand-600 bg-brand-50 text-brand-700'
                 : 'border-slate-200 bg-white text-slate-600 hover:border-slate-300'
             }`}
           >
-            <Globe2 className="w-3.5 h-3.5" />
+            <Globe2 className="w-4 h-4" aria-hidden="true" />
             {t.bangladeshBtn}
           </button>
 
           <button
             type="button"
             onClick={() => onSetMapViewMode('pilot')}
-            className={`h-8 px-2.5 rounded-lg border text-xs font-semibold inline-flex items-center gap-1.5 transition ${
+            className={`h-10 px-3 rounded-xl border text-sm font-semibold inline-flex items-center gap-1.5 transition ${
               mapViewMode === 'pilot'
                 ? 'border-brand-600 bg-brand-50 text-brand-700'
                 : 'border-slate-200 bg-white text-slate-600 hover:border-slate-300'
             }`}
           >
-            <Crosshair className="w-3.5 h-3.5" />
+            <Crosshair className="w-4 h-4" aria-hidden="true" />
             {t.pilotZoomBtn}
           </button>
 
@@ -268,30 +273,36 @@ export function MapStage({
                 `HydroLens · ${activeRegion?.label || 'Bangladesh'}`
               )
             }
-            className="h-8 px-2.5 rounded-lg border border-slate-200 bg-white text-xs font-semibold text-slate-600 hover:border-brand-600 hover:text-brand-700 inline-flex items-center gap-1.5"
-            title="Download map PNG"
+            className="h-10 px-3 rounded-xl border border-slate-200 bg-white text-sm font-semibold text-slate-600 hover:border-brand-600 hover:text-brand-700 inline-flex items-center gap-1.5"
+            title={tt('Save the map as a picture (PNG)', 'মানচিত্রটি ছবি হিসেবে রাখুন (PNG)')}
           >
-            <Download className="w-3.5 h-3.5" />
-            PNG
+            <Download className="w-4 h-4" aria-hidden="true" />
+            {tt('Save image', 'ছবি রাখুন')}
           </button>
 
           <button
             type="button"
             onClick={() => setLayersOpen((o) => !o)}
-            className={`h-8 px-2.5 rounded-lg border text-xs font-semibold inline-flex items-center gap-1.5 ${
+            aria-expanded={layersOpen}
+            aria-controls="map-layers-panel"
+            className={`h-10 px-3 rounded-xl border text-sm font-semibold inline-flex items-center gap-1.5 ${
               layersOpen
                 ? 'border-brand-600 bg-brand-50 text-brand-700'
                 : 'border-slate-200 bg-white text-slate-600 hover:border-slate-300'
             }`}
           >
-            <Layers className="w-3.5 h-3.5" />
+            <Layers className="w-4 h-4" aria-hidden="true" />
             {t.layersBtn}
           </button>
         </div>
       </div>
 
       {/* Canvas Map Stage */}
-      <div className="relative h-[500px] lg:h-[560px] bg-[#cfe1e4]">
+      <div
+        className="relative h-[440px] sm:h-[500px] lg:h-[560px] bg-[#cfe1e4]"
+        role="region"
+        aria-label={`Map: ${mapViewMode === 'bangladesh' ? 'all of Bangladesh' : activeRegion?.label || 'Bangladesh'}. Use the zoom buttons, the place list or the search box to move around.`}
+      >
         <BangladeshMap
           ref={mapRef}
           basemap={basemap}
@@ -312,6 +323,7 @@ export function MapStage({
           erosionProb={erosionProb}
           bankRisk={bankRisk}
           canalFillRisk={canalFillRisk}
+          pondLoss={pondLoss}
           adminBoundaries={adminBoundaries}
           microzones={microzones}
           observations={observations}
@@ -326,8 +338,8 @@ export function MapStage({
           <span className="w-2 h-2 rounded-full bg-brand-600" />
           <span>
             {mapViewMode === 'bangladesh'
-              ? 'All of Bangladesh · Click any pin, or click Scan Anywhere'
-              : `Viewing site · ${activeRegion?.label || ''}`}
+              ? tt('Whole country: choose a pin to open a place', 'সারা দেশ: কোনো এলাকা খুলতে পিন বাছুন')
+              : `${tt('Showing', 'দেখানো হচ্ছে')}: ${activeRegion?.label || ''}`}
           </span>
         </div>
 
@@ -339,11 +351,11 @@ export function MapStage({
             </span>
             <span className="text-slate-300">·</span>
             <span className="text-[#b93829]">
-              {canalMode ? 'Suspected fill' : 'Exposed char'}: {formatHectares(lossHa)}
+              {canalMode ? tt('Maybe filled', 'সম্ভাব্য ভরাট') : tt('New sandbar', 'নতুন চর')}: {formatHectares(lossHa)}
             </span>
             <span className="text-slate-300">·</span>
             <span className="text-[#0e7490]">
-              {canalMode ? 'New water' : 'New water / cut'}: {formatHectares(gainHa)}
+              {canalMode ? tt('New water', 'নতুন পানি') : tt('Bank washed away', 'তীর ভেঙেছে')}: {formatHectares(gainHa)}
             </span>
           </div>
         )}
@@ -356,8 +368,8 @@ export function MapStage({
             }`}
           >
             {drawMode === 'scan-anywhere'
-              ? 'Nationwide AI Scan — click any river, khal, or upazila in Bangladesh'
-              : `Drawing mode active (${drawMode.replace('-', ' ')}) — click on the map`}
+              ? tt('Now click any river or canal on the map to check it', 'এখন মানচিত্রে যেকোনো নদী বা খালে ক্লিক করুন')
+              : tt('Click on the map to place points', 'বিন্দু বসাতে মানচিত্রে ক্লিক করুন')}
           </div>
         )}
 
@@ -366,24 +378,24 @@ export function MapStage({
           <button
             type="button"
             onClick={() => mapRef.current?.zoomIn()}
-            className="w-8 h-8 grid place-items-center text-slate-700 hover:bg-brand-50 hover:text-brand-700 border-b border-slate-100"
-            aria-label="Zoom in"
+            className="w-10 h-10 grid place-items-center text-slate-700 hover:bg-brand-50 hover:text-brand-700 border-b border-slate-100"
+            aria-label={tt('Zoom in', 'বড় করুন')}
           >
             <Plus className="w-4 h-4" />
           </button>
           <button
             type="button"
             onClick={() => mapRef.current?.zoomOut()}
-            className="w-8 h-8 grid place-items-center text-slate-700 hover:bg-brand-50 hover:text-brand-700 border-b border-slate-100"
-            aria-label="Zoom out"
+            className="w-10 h-10 grid place-items-center text-slate-700 hover:bg-brand-50 hover:text-brand-700 border-b border-slate-100"
+            aria-label={tt('Zoom out', 'ছোট করুন')}
           >
             <Minus className="w-4 h-4" />
           </button>
           <button
             type="button"
             onClick={() => (mapViewMode === 'bangladesh' ? mapRef.current?.fitBangladesh(true) : mapRef.current?.focusPilot())}
-            className="w-8 h-8 grid place-items-center text-slate-700 hover:bg-brand-50 hover:text-brand-700"
-            aria-label="Recenter map"
+            className="w-10 h-10 grid place-items-center text-slate-700 hover:bg-brand-50 hover:text-brand-700"
+            aria-label={tt('Recenter map', 'মানচিত্র মাঝে আনুন')}
           >
             <Crosshair className="w-4 h-4" />
           </button>
@@ -391,24 +403,24 @@ export function MapStage({
 
         {/* Layers Popover */}
         {layersOpen && (
-          <div className="absolute top-12 right-3 z-30 w-68 max-h-[75%] overflow-y-auto p-3.5 rounded-xl bg-white border border-slate-200 shadow-xl">
-            <div className="text-xs font-bold text-slate-900 mb-2">Visible map layers</div>
-            <div className="space-y-1.5">
+          <div id="map-layers-panel" className="absolute top-14 right-3 z-30 w-80 max-w-[calc(100%-24px)] max-h-[80%] overflow-y-auto p-4 rounded-xl bg-white border border-surface-line shadow-xl">
+            <div className="text-sm font-bold text-ink mb-2">{tt('Show on the map', 'মানচিত্রে দেখান')}</div>
+            <div className="space-y-0.5">
               {ALL_LAYER_LABELS.map((item) => (
-                <label key={item.key} className="flex items-center gap-2 text-xs text-slate-700 cursor-pointer">
+                <label key={item.key} className="flex items-center gap-2.5 min-h-[36px] px-1 rounded-lg text-sm text-ink-soft cursor-pointer hover:bg-surface-sunk">
                   <input
                     type="checkbox"
                     checked={Boolean(visibleLayers[item.key])}
                     onChange={() => onToggleLayer(item.key)}
-                    className="rounded border-slate-300 text-brand-600 focus:ring-brand-500"
+                    className="w-4 h-4 shrink-0 accent-brand-600"
                   />
-                  <span>{item.label}</span>
+                  <span>{bnMode ? item.bn : item.label}</span>
                 </label>
               ))}
             </div>
             {visibleLayers['real-erosion'] && (
-              <div className="mt-2.5 p-2 rounded-lg bg-slate-50 border border-slate-200 text-[11px] text-slate-600 space-y-1">
-                <div className="font-bold text-slate-700">Bank erosion rate, 2000–2019 (mean per ~10 km reach)</div>
+              <div className="mt-2.5 p-2 rounded-lg bg-slate-50 border border-slate-200 text-xs text-slate-600 space-y-1">
+                <div className="font-bold text-slate-700">{tt('Bank erosion rate, 2000–2019 (average per ~10 km)', 'তীর ভাঙনের হার, ২০০০–২০১৯ (প্রতি ~১০ কিমি গড়)')}</div>
                 {[['#2c7bb6', '< 5 m/yr'], ['#fdae61', '5–15 m/yr'], ['#f46d43', '15–30 m/yr'], ['#a50026', '> 30 m/yr']].map(([c, t]) => (
                   <div key={t} className="flex items-center gap-2">
                     <span className="inline-block w-5 h-1.5 rounded" style={{ background: c }} />
@@ -422,8 +434,8 @@ export function MapStage({
               </div>
             )}
             {visibleLayers['erosion-probability'] && (
-              <div className="mt-2.5 p-2 rounded-lg bg-slate-50 border border-slate-200 text-[11px] text-slate-600 space-y-1">
-                <div className="font-bold text-slate-700">Chance this land is river by next post-monsoon</div>
+              <div className="mt-2.5 p-2 rounded-lg bg-slate-50 border border-slate-200 text-xs text-slate-600 space-y-1">
+                <div className="font-bold text-slate-700">{tt('Chance this land is river after next monsoon', 'আগামী বর্ষার পর এই জমি নদী হয়ে যাওয়ার সম্ভাবনা')}</div>
                 {[['#fed976', '20–40%'], ['#fd8d3c', '40–60%'], ['#bd0026', 'over 60%']].map(([c, t]) => (
                   <div key={t} className="flex items-center gap-2">
                     <span className="inline-block w-4 h-3 rounded-sm" style={{ background: c, opacity: 0.8 }} />
@@ -438,8 +450,8 @@ export function MapStage({
               </div>
             )}
             {visibleLayers['bank-risk'] && (
-              <div className="mt-2.5 p-2 rounded-lg bg-slate-50 border border-slate-200 text-[11px] text-slate-600 space-y-1">
-                <div className="font-bold text-slate-700">Chance each bank retreats more than 50 m by next post-monsoon</div>
+              <div className="mt-2.5 p-2 rounded-lg bg-slate-50 border border-slate-200 text-xs text-slate-600 space-y-1">
+                <div className="font-bold text-slate-700">{tt('Chance each bank moves back over 50 m after next monsoon', 'আগামী বর্ষার পর তীর ৫০ মিটারের বেশি সরে যাওয়ার সম্ভাবনা')}</div>
                 {[['#16a34a', 'under 10%'], ['#facc15', '10–22%'], ['#f97316', '22–40%'], ['#dc2626', '40% or more']].map(([c, t]) => (
                   <div key={t} className="flex items-center gap-2">
                     <span className="inline-block w-5 h-1.5 rounded-sm" style={{ background: c }} />
@@ -457,9 +469,10 @@ export function MapStage({
               </div>
             )}
             {visibleLayers['canal-fill-risk'] && (
-              <div className="mt-2.5 p-2 rounded-lg bg-slate-50 border border-slate-200 text-[11px] text-slate-600 space-y-1">
-                <div className="font-bold text-slate-700">12-month persistent canal-water loss risk</div>
-                {[['#f59e0b', '18–30% (Moderate)'], ['#ea580c', '30–45% (High)'], ['#dc2626', '≥ 45% (Very High)']].map(([c, t]) => (
+              <div className="mt-2.5 p-2 rounded-lg bg-slate-50 border border-slate-200 text-xs text-slate-600 space-y-1">
+                <div className="font-bold text-slate-700">{tt('Risk that canal water shrinks in 12 months', '১২ মাসে খালের পানি কমার ঝুঁকি')}</div>
+                <div className="text-slate-600">{tt('Where satellites will likely see less water next year. This includes seasonal fields, sandbars and silt, not only filling.', 'আগামী বছর কোথায় পানি কম দেখা যেতে পারে। শুধু ভরাট নয়, মৌসুমি জমি, চর ও পলিও এর মধ্যে আছে।')}</div>
+                {[['#f59e0b', tt('18–30% (moderate)', '১৮–৩০% (মাঝারি)')], ['#ea580c', tt('30–45% (high)', '৩০–৪৫% (উচ্চ)')], ['#dc2626', tt('45% or more (very high)', '৪৫% বা বেশি (খুব উচ্চ)')]].map(([c, t]) => (
                   <div key={t} className="flex items-center gap-2">
                     <span className="inline-block w-4 h-3 rounded-sm" style={{ background: c, opacity: 0.8 }} />
                     <span>{t}</span>
@@ -467,13 +480,39 @@ export function MapStage({
                 ))}
                 <div>
                   {canalFillRisk?.features?.length
-                    ? `${canalFillRisk.features.length} hotspot stretch(es) inside the 80 m OSM canal corridor.`
-                    : 'Shown on canal-module sites with paired Sentinel-2 scans.'}
+                    ? tt(`${canalFillRisk.features.length} stretch(es) along mapped canals.`, `মানচিত্রে থাকা খাল বরাবর ${canalFillRisk.features.length}টি অংশ।`)
+                    : tt('Shown for canal places that have satellite checks.', 'যেসব খাল এলাকার স্যাটেলাইট পর্যবেক্ষণ আছে সেখানে দেখানো হয়।')}
+                </div>
+              </div>
+            )}
+            {visibleLayers['pond-loss'] && (
+              <div className="mt-2.5 p-2 rounded-lg bg-slate-50 border border-slate-200 text-xs text-slate-600 space-y-1">
+                <div className="font-bold text-slate-700">{tt('Ponds and wetlands that lost water last year', 'গত বছর পানি হারানো পুকুর ও জলাভূমি')}</div>
+                {[['#7c3aed', tt('Score 70 or more', 'স্কোর ৭০ বা বেশি')], ['#a855f7', tt('50–69', '৫০–৬৯')], ['#c084fc', tt('Lower, still flagged', 'কম, তবুও চিহ্নিত')]].map(([c, t]) => (
+                  <div key={t} className="flex items-center gap-2">
+                    <span className="inline-block w-4 h-3 rounded-sm" style={{ background: c, opacity: 0.8 }} />
+                    <span>{t}</span>
+                  </div>
+                ))}
+                <div className="text-slate-600">
+                  {tt(
+                    'Ponds and wetlands (0.3–100 ha) that held water most of the year before the first date below, but rarely after the second date. Big rivers are left out. These are places to check, not proof: about 4 in 10 turned out to be real filling or plant choking.',
+                    'যেসব পুকুর ও জলাভূমিতে (০.৩–১০০ হেক্টর) নিচের প্রথম তারিখের আগে প্রায় সারা বছর পানি ছিল, কিন্তু দ্বিতীয় তারিখের পরে খুব কম ছিল। বড় নদী বাদ দেওয়া হয়েছে। এগুলো যাচাইয়ের জায়গা, প্রমাণ নয়: প্রায় ১০টির মধ্যে ৪টি সত্যিই ভরাট বা কচুরিপানায় আটকানো পাওয়া গেছে।'
+                  )}
+                </div>
+                <div>
+                  {pondLoss?.features?.length
+                    ? `${pondLoss.meta?.spots_found > pondLoss.features.length
+                        ? tt(`Showing the ${pondLoss.features.length} strongest of ${pondLoss.meta.spots_found} flagged spots`, `${pondLoss.meta.spots_found}টির মধ্যে সবচেয়ে জোরালো ${pondLoss.features.length}টি দেখানো হচ্ছে`)
+                        : tt(`${pondLoss.features.length} flagged spot(s)`, `${pondLoss.features.length}টি চিহ্নিত জায়গা`)} (${pondLoss.meta?.before_scene ?? ''} → ${pondLoss.meta?.after_scene ?? ''}).`
+                    : pondLoss?.meta?.status === 'not_built'
+                      ? tt('Not yet made for this place.', 'এই এলাকার জন্য এখনো তৈরি হয়নি।')
+                      : tt('No flagged ponds or wetlands here.', 'এখানে কোনো চিহ্নিত পুকুর বা জলাভূমি নেই।')}
                 </div>
               </div>
             )}
             {visibleLayers['cegis-hotspots'] && (
-              <div className="mt-2.5 p-2 rounded-lg bg-slate-50 border border-slate-200 text-[11px] text-slate-600 space-y-1">
+              <div className="mt-2.5 p-2 rounded-lg bg-slate-50 border border-slate-200 text-xs text-slate-600 space-y-1">
                 <div className="flex items-center gap-2 font-bold text-slate-700">
                   <span className="inline-block w-4 h-3 rounded-sm border-2 border-dashed" style={{ borderColor: '#7b2cbf', background: 'rgba(123,44,191,0.12)' }} />
                   CEGIS predicted erosion hotspots
@@ -486,7 +525,7 @@ export function MapStage({
               </div>
             )}
             {visibleLayers['osm-wetlands'] && (
-              <p className="mt-2.5 text-[11px] leading-relaxed text-slate-600">
+              <p className="mt-2.5 text-xs leading-relaxed text-slate-600">
                 {osmWetlands
                   ? osmWetlands.features.length > 0
                     ? `${osmWetlands.features.length} contributor-mapped wetland polygon(s) loaded for this pilot; reference only, not an official boundary.`
@@ -494,14 +533,14 @@ export function MapStage({
                   : 'OSM wetland reference is unavailable for this pilot window.'}
               </p>
             )}
-            <p className="mt-2.5 text-[11px] leading-relaxed text-slate-500">
-              OSM, HydroRIVERS, and ADM3/ADM4 layers are contextual references, not legal parcel boundaries.
+            <p className="mt-2.5 text-xs leading-relaxed text-slate-600">
+              {tt('Map lines and borders are for reference only, not legal land boundaries.', 'মানচিত্রের রেখা ও সীমানা শুধু ধারণার জন্য, আইনি জমির সীমানা নয়।')}
             </p>
           </div>
         )}
 
         {/* Dynamic Live Legend */}
-        <div className="absolute left-3 bottom-14 z-10 flex flex-wrap items-center gap-x-3 gap-y-1 px-3 py-1.5 rounded-lg bg-white/95 border border-emerald-950/15 shadow-sm text-[11px] font-semibold text-slate-700 pointer-events-none">
+        <div className="absolute left-3 bottom-14 z-10 flex flex-wrap items-center gap-x-3 gap-y-1 px-3 py-1.5 rounded-lg bg-white/95 border border-emerald-950/15 shadow-sm text-xs font-semibold text-slate-700 pointer-events-none">
           <span className="inline-flex items-center gap-1.5">
             <i className="inline-block w-3 h-1 rounded bg-[#2c7e96]" />
             {t.rivers}
@@ -576,6 +615,8 @@ export function MapStage({
                 min={0}
                 max={Math.max(0, orderedAnalyses.length - 1)}
                 value={currentIdx}
+                aria-label="Choose which satellite check to show"
+                aria-valuetext={`Check ${currentIdx + 1} of ${orderedAnalyses.length}`}
                 onChange={(e) => {
                   const target = orderedAnalyses[Number(e.target.value)];
                   if (target) onSelectAnalysisId(target.id);
@@ -600,7 +641,7 @@ export function MapStage({
                     : 'bg-white text-slate-600 border-slate-200 hover:border-slate-300'
                 }`}
               >
-                {chip.label}
+                {bnMode ? chip.bn : chip.label}
               </button>
             );
           })}

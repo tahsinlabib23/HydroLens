@@ -10,7 +10,10 @@ from reportlab.lib.pagesizes import A4
 from reportlab.lib.styles import getSampleStyleSheet, ParagraphStyle
 from reportlab.lib.units import mm
 from reportlab.graphics.shapes import Circle, Drawing, Line, PolyLine, String
-from reportlab.platypus import SimpleDocTemplate, Paragraph, Spacer, Table, TableStyle, KeepTogether
+from reportlab.platypus import SimpleDocTemplate, Paragraph, Spacer, Table, TableStyle, KeepTogether, PageBreak
+from reportlab.pdfbase import pdfmetrics
+from reportlab.pdfbase.ttfonts import TTFont
+from pathlib import Path
 from xml.sax.saxutils import escape
 
 from .land_units import estimated_land_units
@@ -21,6 +24,198 @@ _DASH_TRANSLATION = str.maketrans({character: "-" for character in "\u2010\u2011
 
 def _paragraph(text: str, style: ParagraphStyle) -> Paragraph:
     return Paragraph(text.translate(_DASH_TRANSLATION), style)
+
+
+# Bangla: Noto Sans Bengali, Bengali + Latin subsets merged (SIL OFL 1.1), + HarfBuzz shaping so conjuncts and vowel signs join correctly.
+_FONT_DIR = Path(__file__).resolve().parent / "fonts"
+
+
+def _bangla_fonts() -> tuple[str, str] | None:
+    try:
+        import uharfbuzz  # noqa: F401  (ReportLab uses it for shaping)
+        if "NotoBengali" not in pdfmetrics.getRegisteredFontNames():
+            pdfmetrics.registerFont(TTFont("NotoBengali", str(_FONT_DIR / "NotoSansBengali-Regular.ttf")))
+            pdfmetrics.registerFont(TTFont("NotoBengali-Bold", str(_FONT_DIR / "NotoSansBengali-Bold.ttf")))
+            pdfmetrics.registerFontFamily("NotoBengali", normal="NotoBengali", bold="NotoBengali-Bold",
+                                          italic="NotoBengali", boldItalic="NotoBengali-Bold")
+        return "NotoBengali", "NotoBengali-Bold"
+    except Exception:  # fonts or shaping missing: the summary is printed in English only
+        return None
+
+
+def _bn_markup(text: str) -> str:
+    """Bangla lines use one merged Noto Sans Bengali font (Bengali + Latin subsets), so no font switching is needed."""
+    return text
+
+
+def _ha_text(m2: float) -> str:
+    units = estimated_land_units(m2)
+    return (f"{m2 / 10000:,.2f} ha · {units['area_decimal_estimate']:,.0f} decimal · "
+            f"{units['area_katha_estimate']:,.0f} katha")
+
+
+def _bn_digits(text: str) -> str:
+    return text.translate(str.maketrans("0123456789", "০১২৩৪৫৬৭৮৯"))
+
+
+def _summary_page(region: dict[str, Any], result: dict[str, Any]) -> list:
+    """Page 1: a plain bilingual (English + Bangla) summary anyone can read."""
+    bn = _bangla_fonts()
+    base = getSampleStyleSheet()
+    ink = colors.HexColor("#14211c")
+    en_title = ParagraphStyle("SumTitle", parent=base["Title"], fontName="Helvetica-Bold", fontSize=18,
+                              leading=22, alignment=0, textColor=colors.HexColor("#0a4a3c"), spaceAfter=1*mm)
+    en_h = ParagraphStyle("SumH", parent=base["Heading2"], fontName="Helvetica-Bold", fontSize=12, leading=15,
+                          textColor=colors.HexColor("#0a4a3c"), spaceBefore=4*mm, spaceAfter=1*mm, keepWithNext=1)
+    en_b = ParagraphStyle("SumB", parent=base["BodyText"], fontName="Helvetica", fontSize=10, leading=13.5,
+                          textColor=ink, spaceAfter=0.8*mm)
+    en_cell = ParagraphStyle("SumCell", parent=en_b, fontSize=9.5, leading=12.5, spaceAfter=0)
+    if bn:
+        bn_title = ParagraphStyle("SumTitleBn", parent=en_title, fontName=bn[1], fontSize=15, leading=24, shaping=1)
+        bn_h = ParagraphStyle("SumHBn", parent=en_h, fontName=bn[1], fontSize=11, leading=17, spaceBefore=0, shaping=1)
+        bn_b = ParagraphStyle("SumBBn", parent=en_b, fontName=bn[0], fontSize=10, leading=16, shaping=1)
+        bn_cell = ParagraphStyle("SumCellBn", parent=bn_b, fontSize=9.5, leading=15, spaceAfter=0)
+    warn_bg = colors.HexColor("#fdf1e7")
+
+    def both(en: str, bn_text: str, en_style, bn_style_name: str) -> list:
+        out = [_paragraph(en, en_style)]
+        if bn:
+            out.append(Paragraph(_bn_markup(bn_text), {"title": bn_title, "h": bn_h, "b": bn_b}[bn_style_name]))
+        return out
+
+    def cell(en: str, bn_text: str | None = None, bold: bool = False) -> list:
+        tag = (lambda t: f"<b>{t}</b>") if bold else (lambda t: t)
+        out = [_paragraph(tag(en), en_cell)]
+        if bn and bn_text:
+            out.append(Paragraph(_bn_markup(bn_text), bn_cell))
+        return out
+
+    label = escape(str(region.get("label", "")))
+    place_bits = [str(region.get(k) or "") for k in ("upazila", "district")]
+    place = escape(", ".join(b for b in place_bits if b and "Nationwide" not in b))
+    before = str((result.get("before") or {}).get("datetime", ""))[:10]
+    after = str((result.get("after") or {}).get("datetime", ""))[:10]
+    metrics = result.get("metrics", {}) or {}
+
+    story: list = []
+    story += both(f"HydroLens: satellite check of {label}", f"হাইড্রোলেন্স: {label} এলাকার স্যাটেলাইট পর্যবেক্ষণ", en_title, "title")
+    if place:
+        story.append(_paragraph(place, en_b))
+
+    warn_rows = [cell("<b>Early warning only.</b> This comes from free satellite images and has not been checked on the ground. "
+                      "It is not an official flood warning, a legal boundary or proof of who did what.",
+                      "<b>এটি শুধু প্রাথমিক সতর্কতা।</b> বিনামূল্যের স্যাটেলাইট ছবি থেকে তৈরি, মাঠে যাচাই করা হয়নি। "
+                      "এটি সরকারি বন্যা সতর্কতা, আইনি সীমানা বা কারও দোষের প্রমাণ নয়।")]
+    warn = Table([warn_rows], colWidths=[174*mm])
+    warn.setStyle(TableStyle([("BACKGROUND", (0, 0), (-1, -1), warn_bg),
+                              ("BOX", (0, 0), (-1, -1), 0.6, colors.HexColor("#e2b48f")),
+                              ("LEFTPADDING", (0, 0), (-1, -1), 7), ("RIGHTPADDING", (0, 0), (-1, -1), 7),
+                              ("TOPPADDING", (0, 0), (-1, -1), 5), ("BOTTOMPADDING", (0, 0), (-1, -1), 6)]))
+    story += [Spacer(1, 2*mm), warn]
+
+    # When, and how clear the images were
+    overlap = (result.get("data_quality") or {}).get("cloud_free_overlap_percent")
+    story += both("What was compared", "কী তুলনা করা হয়েছে", en_h, "h")
+    story.append(_paragraph(
+        f"Satellite images from <b>{escape(before)}</b> and <b>{escape(after)}</b>"
+        + (f". {overlap}% of the area was clear of cloud in both." if overlap is not None else "."), en_b))
+    if bn:
+        story.append(Paragraph(_bn_markup(
+            f"<b>{_bn_digits(escape(before))}</b> এবং <b>{_bn_digits(escape(after))}</b> তারিখের স্যাটেলাইট ছবি"
+            + (f"। দুই ছবিতেই এলাকার {_bn_digits(str(overlap))}% মেঘমুক্ত ছিল।" if overlap is not None else "।")), bn_b))
+
+    # Main findings
+    findings = [
+        ("water_to_land_change", "Water that became land", "পানি থেকে মাটি হয়েছে",
+         "filling, a new sandbar or a shrinking canal", "ভরাট, নতুন চর বা খাল সরু হওয়া"),
+        ("new_water_extent", "Land that became water", "মাটি থেকে পানি হয়েছে",
+         "riverbank washed away or flooding", "নদীভাঙন বা জলাবদ্ধতা"),
+        ("possible_vegetation_blockage", "Water covered by plants", "পানি গাছপালায় ঢাকা",
+         "for example water hyacinth", "যেমন কচুরিপানা"),
+        ("possible_bare_or_built_fill", "Bare earth or new building", "খালি মাটি বা নতুন স্থাপনা",
+         "possible earth filling or construction", "সম্ভাব্য মাটি ভরাট বা নির্মাণ"),
+    ]
+    rows = [[cell("<b>What changed</b>", "<b>কী বদলেছে</b>"), cell("<b>How much</b>", "<b>কতটুকু</b>")]]
+    for key, en, bn_t, en_hint, bn_hint in findings:
+        value = metrics.get(key) or {}
+        if not value:
+            continue
+        m2 = float(value.get("area_m2", 0) or 0)
+        rows.append([cell(f"<b>{en}</b> ({en_hint})", f"{bn_t} ({bn_hint})"), cell(_ha_text(m2))])
+    story += both("What the satellites found", "স্যাটেলাইটে যা পাওয়া গেছে", en_h, "h")
+    table = Table(rows, colWidths=[104*mm, 70*mm], repeatRows=1)
+    table.setStyle(TableStyle([("BACKGROUND", (0, 0), (-1, 0), colors.HexColor("#e6f0eb")),
+                               ("GRID", (0, 0), (-1, -1), 0.4, colors.HexColor("#c9d6cf")),
+                               ("VALIGN", (0, 0), (-1, -1), "TOP"),
+                               ("LEFTPADDING", (0, 0), (-1, -1), 6), ("RIGHTPADDING", (0, 0), (-1, -1), 6),
+                               ("TOPPADDING", (0, 0), (-1, -1), 4), ("BOTTOMPADDING", (0, 0), (-1, -1), 5)]))
+    story.append(table)
+    story.append(_paragraph("1 decimal ≈ 40.47 m², 1 katha ≈ 66.9 m² (Ministry of Land standard; local records can differ).", en_b))
+
+    # Biggest spots, with a centre point people can type into a phone map
+    locator = result.get("screened_candidate_locations") or {}
+    spots = []
+    for group in locator.get("classes", []) or []:
+        for feature in group.get("features", []) or []:
+            bounds = feature.get("bbox_wgs84") or []
+            if len(bounds) == 4:
+                spots.append((float(feature.get("area_m2", 0) or 0), str(group.get("label", group.get("class", ""))),
+                              (bounds[1] + bounds[3]) / 2, (bounds[0] + bounds[2]) / 2))
+    def plain_type(raw: str) -> tuple[str, str]:
+        k = raw.lower()
+        if "veget" in k or "plant" in k:
+            return "Covered by plants", "গাছপালায় ঢাকা"
+        if "bare" in k or "built" in k:
+            return "Bare earth or building", "খালি মাটি বা স্থাপনা"
+        if "water" in k and "land" in k:
+            return "Water became land", "পানি থেকে মাটি"
+        return escape(raw), ""
+
+    if spots:
+        spots.sort(key=lambda r: -r[0])
+        merged: list[list] = []  # one row per place: the same spot often appears under two change types
+        for m2, cls, lat, lon in spots:
+            for row in merged:
+                if abs(row[2] - lat) < 0.0006 and abs(row[3] - lon) < 0.0006:
+                    if plain_type(cls) not in row[1]:
+                        row[1].append(plain_type(cls))
+                    break
+            else:
+                merged.append([m2, [plain_type(cls)], lat, lon])
+        story += both("Biggest spots to visit", "সবচেয়ে বড় যে জায়গাগুলো দেখতে হবে", en_h, "h")
+        spot_rows = [[cell("<b>#</b>"), cell("<b>Type</b>", "<b>ধরন</b>"), cell("<b>Size</b>", "<b>আয়তন</b>"),
+                      cell("<b>Centre (GPS)</b>", "<b>কেন্দ্র (জিপিএস)</b>")]]
+        for i, (m2, types, lat, lon) in enumerate(merged[:6], start=1):
+            spot_rows.append([cell(str(i)), cell(" + ".join(t[0] for t in types), " + ".join(t[1] for t in types if t[1])),
+                              cell(_ha_text(m2)), cell(f"{lat:.5f}, {lon:.5f}")])
+        st = Table(spot_rows, colWidths=[9*mm, 52*mm, 70*mm, 43*mm], repeatRows=1)
+        st.setStyle(TableStyle([("BACKGROUND", (0, 0), (-1, 0), colors.HexColor("#e6f0eb")),
+                                ("GRID", (0, 0), (-1, -1), 0.4, colors.HexColor("#c9d6cf")),
+                                ("VALIGN", (0, 0), (-1, -1), "TOP"),
+                                ("LEFTPADDING", (0, 0), (-1, -1), 4), ("RIGHTPADDING", (0, 0), (-1, -1), 4),
+                                ("TOPPADDING", (0, 0), (-1, -1), 3), ("BOTTOMPADDING", (0, 0), (-1, -1), 4)]))
+        story.append(st)
+        story.append(_paragraph("Type the centre into Google Maps or any phone map to find the spot. Full outlines are in the appendix.", en_b))
+
+    story += both("What to do next", "এখন কী করবেন", en_h, "h")
+    steps = [
+        ("Visit the biggest spots, or ask someone local, and take photos.",
+         "সবচেয়ে বড় জায়গাগুলো সরেজমিনে দেখুন বা স্থানীয় কাউকে জিজ্ঞেস করুন, এবং ছবি তুলুন।"),
+        ("Send what you find through Citizen Reports in HydroLens.",
+         "যা দেখলেন তা হাইড্রোলেন্সের নাগরিক রিপোর্টে পাঠান।"),
+        ("For filling of a canal, pond or wetland, inform the upazila office, the city corporation, RAJUK, the Department of Environment or BWDB.",
+         "খাল, পুকুর বা জলাশয় ভরাট হলে উপজেলা অফিস, সিটি কর্পোরেশন, রাজউক, পরিবেশ অধিদপ্তর বা পানি উন্নয়ন বোর্ডকে জানান।"),
+        ("For floods, follow official FFWC and BWDB warnings.",
+         "বন্যার জন্য সরকারি বন্যা পূর্বাভাস ও সতর্কীকরণ কেন্দ্র (FFWC) ও পানি উন্নয়ন বোর্ডের সতর্কতা মেনে চলুন।"),
+    ]
+    for i, (en, bn_t) in enumerate(steps, start=1):
+        story.append(_paragraph(f"{i}. {en}", en_b))
+        if bn:
+            story.append(Paragraph(_bn_markup(f"{_bn_digits(str(i))}. {bn_t}"), bn_b))
+    story.append(_paragraph(
+        f"<font color='#526173'>Analysis {escape(str(result.get('id', '')))} · created {escape(str(result.get('created_at', ''))[:16])}. "
+        "Technical details, sources and limitations follow on the next pages.</font>", en_b))
+    return story
 
 
 def _water_history_chart(history: dict[str, Any]) -> Drawing | None:
@@ -238,7 +433,7 @@ def build_analysis_pdf(region: dict[str, Any], result: dict[str, Any], *,
     buffer = BytesIO()
     document = SimpleDocTemplate(buffer, pagesize=A4, rightMargin=18*mm, leftMargin=18*mm,
                                  topMargin=12*mm, bottomMargin=10*mm,
-                                 title=f"CanalWatchAI preliminary screening - {region['label']}")
+                                 title=f"HydroLens satellite check - {region['label']}")
     analysis_grid = result.get("analysis_grid") or {}
     grid_pixel_size_m = analysis_grid.get("pixel_size_m")
     styles = getSampleStyleSheet()
@@ -255,11 +450,13 @@ def build_analysis_pdf(region: dict[str, Any], result: dict[str, Any], *,
     styles.add(ParagraphStyle(name="CWWarn", parent=styles["BodyText"], fontName="Helvetica-Bold",
                               fontSize=8.5, leading=11, textColor=colors.HexColor("#873d2b"),
                               backColor=colors.HexColor("#f7e9df"), borderPadding=6, spaceBefore=1*mm, spaceAfter=1*mm))
-    story = [_paragraph("CanalWatchAI", styles["CWTitle"]),
+    story = _summary_page(region, result) + [PageBreak(),
+             _paragraph("Technical appendix (English)", styles["CWTitle"]),
              _paragraph("PRELIMINARY SATELLITE SCREENING · PENDING FIELD VERIFICATION · NOT LEGAL OR SAFETY-WARNING EVIDENCE", styles["CWWarn"]),
-             _paragraph(region["label"], styles["Heading1"]),
-             _paragraph(f"District: {region['district']} · Upazila: {region['upazila']} · AOI source: {region['aoi_source']}", styles["CWBody"]),
-             _paragraph(f"AOI scope: {result.get('aoi_scope', 'Approximate pilot review area; not an official boundary.')}", styles["CWBody"]),
+             _paragraph(escape(str(region["label"])), styles["Heading1"]),
+             _paragraph(f"District: {escape(str(region['district']))} · Upazila: {escape(str(region['upazila']))} · "
+                        f"AOI source: {escape(str(region['aoi_source']))}", styles["CWBody"]),
+             _paragraph(f"AOI scope: {escape(str(result.get('aoi_scope', 'Approximate pilot review area; not an official boundary.')))}", styles["CWBody"]),
              _paragraph(f"Created: {result['created_at']} · Analysis: {result['id']} · Mode: {result['mode']}", styles["CWBody"]),
              _paragraph("Paired scenes", styles["CWSection"])]
     scene_rows = [["Role", "Collection", "Scene ID", "Acquisition"],
@@ -501,6 +698,8 @@ def build_analysis_pdf(region: dict[str, Any], result: dict[str, Any], *,
             styles["CWBody"]))
     soil = result.get("soilgrids_context", {}) or {}
     soil_layers = soil.get("layers", {}) or {}
+    story.append(_paragraph("Other background data", styles["CWTitle"]))
+    story.append(_paragraph("Reference layers for context only. None of them changes the satellite findings above.", styles["CWBody"]))
     story.append(_paragraph("Soil and terrain reference context", styles["CWSection"]))
     if soil.get("status") == "available":
         def soil_stat(code: str) -> str:

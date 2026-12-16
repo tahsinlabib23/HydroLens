@@ -77,6 +77,7 @@ def build() -> list[dict[str, Any]]:
         q, _ = efd._glofas_series(s, cfg["lat"], cfg["lon"])
         pm_rp2[s] = (q, _premonsoon_rp2(q))
     rng = np.random.default_rng(0)
+    rng_pm = np.random.default_rng(1)
     out = []
     for r in rows:
         i = idx[r["date"]]
@@ -89,6 +90,7 @@ def build() -> list[dict[str, Any]]:
             for k, v in vals.items():
                 r[f"fut_{k}_{lead}d"] = math.log1p(v)
                 r[f"noisy_{k}_{lead}d"] = math.log1p(v * float(rng.lognormal(-0.245, 0.7)))  # mean-preserving noise
+                r[f"noisy90_{k}_{lead}d"] = math.log1p(v * float(rng_pm.lognormal(-0.405, 0.9)))  # empirical Open-Meteo sigma~0.9
             pm = thr.get(r["year"])
             fut_q = [q.get(d) for d in nxt]
             r[f"ypm_{lead}d"] = bool(pm and all(v is not None for v in fut_q) and max(fut_q) >= pm)
@@ -122,6 +124,69 @@ def score(p, y, mask):
 
 RAIN_GENERIC = ["rain_next_local_log1p", "rain_next_cherrapunji_log1p", "rain_next_barak_hills_log1p"]
 MODEL_PATH = settings.DATA_DIR / "models" / "flood_exceedance_ne_rain_v1.json"
+
+
+def _fit_premonsoon_head(rows: list[dict[str, Any]]) -> dict[str, Any]:
+    """Fit a dedicated calibrated head for 15 Mar - 31 May pre-monsoon RP2 events using empirical sigma=0.90 rain noise."""
+    import evaluate_flood_outlook_v2 as v2
+
+    pm_rows = [r for r in rows if r["premonsoon"] == 1.0]
+    years = np.asarray([r["year"] for r in pm_rows])
+    feats_all = BASE + RAIN_GENERIC
+    site_pm_rp2: dict[str, float] = {}
+    for s, cfg in SITES.items():
+        q, _ = efd._glofas_series(s, cfg["lat"], cfg["lon"])
+        am = {}
+        for d, v in q.items():
+            if int(d[5:7]) in (3, 4, 5):
+                yy = int(d[:4])
+                am[yy] = max(am.get(yy, 0.0), v)
+        site_pm_rp2[s] = round(float(np.median(list(am.values()))), 2)
+
+    below_pm = np.asarray([r["q"] < site_pm_rp2[r["site"]] for r in pm_rows], dtype=bool)
+    leads, platt, thr, skill = {}, {}, {}, {}
+    for lead in LEADS:
+        cols = BASE + [f"noisy90_{k}_{lead}d" for k in ("local", *HILL_POINTS)]
+        X = np.asarray([[r[c] for c in cols] for r in pm_rows], dtype=np.float64)
+        y = np.asarray([r[f"ypm_{lead}d"] for r in pm_rows], dtype=np.float64)
+        mu, sd = X.mean(0), X.std(0)
+        sd[sd == 0] = 1.0
+        w, b = efd._fit_logistic((X - mu) / sd, y)
+        leads[f"{lead}d"] = {
+            "intercept": round(b, 5),
+            "weights": {f: round(float(v), 5) for f, v in zip(feats_all, w)},
+            "feature_mean": {f: round(float(v), 6) for f, v in zip(feats_all, mu)},
+            "feature_std": {f: round(float(v), 6) for f, v in zip(feats_all, sd)},
+        }
+        oof = v2._oof(X, y, years)
+        a, c = v2._fit_platt(oof, y)
+        platt[f"{lead}d"] = {"a": round(a, 5), "b": round(c, 5)}
+        pc = v2._apply_platt(oof, a, c)
+        best_thr, best_cont = max(
+            ((t, efd._contingency(pc >= t, y.astype(bool))) for t in v2.THRESHOLDS),
+            key=lambda z: z[1]["csi"] or 0.0,
+        )
+        thr[f"{lead}d"] = best_thr
+        clim = float(y.mean())
+        bs, bc = efd._brier(pc, y), efd._brier(np.full(len(y), clim), y)
+        skill[f"{lead}d"] = {
+            "days": int(len(y)),
+            "events": int(y.sum()),
+            "auc_premonsoon": efd._r(efd._auc(pc, y)),
+            "auc_premonsoon_onset": efd._r(efd._auc(pc[below_pm], y[below_pm])),
+            "brier_skill_premonsoon": round(float(1.0 - bs / bc), 3) if bc else None,
+            "csi_premonsoon": best_cont["csi"],
+        }
+    return {
+        "target": "GloFAS v4 discharge >= site Mar-May 2-year flood (premonsoon RP2) within the next L days",
+        "active_window": "03-15..05-31",
+        "rain_noise_sigma": 0.90,
+        "site_premonsoon_rp2_m3s": site_pm_rp2,
+        "leads": leads,
+        "platt": platt,
+        "decision_threshold": thr,
+        "loyo_skill": skill,
+    }
 
 
 def write_model(rows: list[dict[str, Any]], res: dict[str, Any]) -> None:
@@ -162,6 +227,7 @@ def write_model(rows: list[dict[str, Any]], res: dict[str, Any]) -> None:
              "features": feats_all, "per_lead_features": True, "sites": sites,
              "rain_points": {"local": "site", **{k: {"lat": v[0], "lon": v[1]} for k, v in HILL_POINTS.items()}},
              "leads": leads, "platt": platt, "decision_threshold": thr, "loyo_skill": skill,
+             "premonsoon_head": _fit_premonsoon_head(rows),
              "evaluation_reference": "docs/guides/flash-flood-rain.md",
              "caveat": "Reanalysis-trained; live use feeds Open-Meteo forecast rain. Not gauge-verified, not an official warning."}
     MODEL_PATH.write_text(json.dumps(model, indent=1), encoding="utf-8")

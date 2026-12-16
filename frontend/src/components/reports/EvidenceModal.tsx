@@ -14,33 +14,31 @@ export function EvidenceModal({ open, region, analysis, onClose, onExportGeoJson
   if (!open) return null;
 
   return (
-    <div className="fixed inset-0 z-50 bg-slate-950/50 backdrop-blur-xs grid place-items-center p-4">
+    <div className="fixed inset-0 z-50 bg-slate-950/50 grid place-items-center p-4" role="dialog" aria-modal="true" aria-labelledby="evidence-title">
       <div className="bg-white rounded-2xl border border-slate-200 shadow-2xl max-w-lg w-full overflow-hidden">
         <div className="px-5 py-4 border-b border-slate-100 flex items-center justify-between">
           <div>
-            <div className="text-[10px] font-bold uppercase tracking-wider text-brand-600">
-              HydroLens Report &amp; Export
-            </div>
-            <h3 className="text-base font-extrabold text-slate-900">Download Evidence Package</h3>
+            <h2 id="evidence-title" className="text-lg font-bold text-ink">Download reports</h2>
+            <p className="text-sm text-ink-muted" lang="bn">রিপোর্ট ডাউনলোড</p>
           </div>
           <button
             type="button"
             onClick={onClose}
-            className="w-8 h-8 rounded-lg hover:bg-slate-100 grid place-items-center text-slate-500"
+            className="w-10 h-10 rounded-xl hover:bg-surface-sunk grid place-items-center text-ink-muted"
             aria-label="Close"
           >
-            <X className="w-4 h-4" />
+            <X className="w-5 h-5" aria-hidden="true" />
           </button>
         </div>
 
         <div className="p-5 space-y-4">
-          <div className="grid grid-cols-2 gap-3 text-xs bg-slate-50 p-3.5 rounded-xl border border-slate-200/70">
+          <div className="grid grid-cols-2 gap-3 text-sm bg-slate-50 p-3.5 rounded-xl border border-slate-200/70">
             <div>
-              <span className="text-slate-500 block">Selected Site</span>
+              <span className="text-slate-600 block">Place · <span lang="bn">এলাকা</span></span>
               <strong className="text-slate-900">{region?.label || '—'}</strong>
             </div>
             <div>
-              <span className="text-slate-500 block">Satellite Dates</span>
+              <span className="text-slate-600 block">Dates compared · <span lang="bn">তারিখ</span></span>
               <strong className="text-slate-900">
                 {analysis
                   ? `${dhakaIsoDate(analysis.before?.datetime)} → ${dhakaIsoDate(analysis.after?.datetime)}`
@@ -48,23 +46,27 @@ export function EvidenceModal({ open, region, analysis, onClose, onExportGeoJson
               </strong>
             </div>
             <div>
-              <span className="text-slate-500 block">Lost Water / Fill Area</span>
+              <span className="text-slate-600 block">Water became land · <span lang="bn">পানি থেকে মাটি</span></span>
               <strong className="text-red-700">
                 {formatHectares(analysis?.metrics?.water_to_land_change?.area_hectares)}
               </strong>
             </div>
             <div>
-              <span className="text-slate-500 block">New Water Area</span>
+              <span className="text-slate-600 block">Land became water · <span lang="bn">মাটি থেকে পানি</span></span>
               <strong className="text-cyan-700">
                 {formatHectares(analysis?.metrics?.new_water_extent?.area_hectares)}
               </strong>
             </div>
           </div>
 
-          <p className="text-xs text-slate-600 leading-relaxed bg-amber-50 border border-amber-200/80 rounded-xl p-3">
-            <strong>Note:</strong> This package summarizes paired public satellite scenes and AI change detections.
-            Confirm hotspots in the field before official enforcement or legal action.
-          </p>
+          <div className="text-sm text-ink-soft leading-relaxed bg-amber-50 border border-amber-200 rounded-xl p-3">
+            <p>
+              <strong>Early warning only.</strong> Check the places on the ground before any official or legal action.
+            </p>
+            <p lang="bn">
+              <strong>এটি শুধু প্রাথমিক সতর্কতা।</strong> সরকারি বা আইনি ব্যবস্থার আগে মাঠে যাচাই করুন।
+            </p>
+          </div>
 
           {analysis ? (
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
@@ -74,8 +76,8 @@ export function EvidenceModal({ open, region, analysis, onClose, onExportGeoJson
               >
                 <FileText className="w-4 h-4 shrink-0" />
                 <span>
-                  <span className="block text-xs font-bold leading-tight">PDF Summary</span>
-                  <span className="block text-[10px] text-emerald-100">Printable review report</span>
+                  <span className="block text-sm font-bold leading-tight">PDF report</span>
+                  <span className="block text-xs text-emerald-50">Summary in English and Bangla, then technical details</span>
                 </span>
               </a>
               <button
@@ -85,8 +87,8 @@ export function EvidenceModal({ open, region, analysis, onClose, onExportGeoJson
               >
                 <FileJson className="w-4 h-4 shrink-0 text-brand-600" />
                 <span>
-                  <span className="block text-xs font-bold leading-tight">Map Polygons</span>
-                  <span className="block text-[10px] text-slate-500">GeoJSON for QGIS / GIS</span>
+                  <span className="block text-sm font-bold leading-tight">Map shapes</span>
+                  <span className="block text-xs text-slate-600">GeoJSON file for QGIS or Google Earth</span>
                 </span>
               </button>
               <a
@@ -95,8 +97,8 @@ export function EvidenceModal({ open, region, analysis, onClose, onExportGeoJson
               >
                 <Layers className="w-4 h-4 shrink-0 text-cyan-700" />
                 <span>
-                  <span className="block text-xs font-bold leading-tight">Satellite Image</span>
-                  <span className="block text-[10px] text-slate-500">Multi-band GeoTIFF raster</span>
+                  <span className="block text-sm font-bold leading-tight">Satellite image</span>
+                  <span className="block text-xs text-slate-600">GeoTIFF file for GIS experts</span>
                 </span>
               </a>
               <a
@@ -105,15 +107,15 @@ export function EvidenceModal({ open, region, analysis, onClose, onExportGeoJson
               >
                 <FileArchive className="w-4 h-4 shrink-0 text-slate-600" />
                 <span>
-                  <span className="block text-xs font-bold leading-tight">All Files ZIP</span>
-                  <span className="block text-[10px] text-slate-500">PDF + GeoJSON + Metadata</span>
+                  <span className="block text-sm font-bold leading-tight">Everything (ZIP)</span>
+                  <span className="block text-xs text-slate-600">PDF, map shapes and details together</span>
                 </span>
               </a>
             </div>
           ) : (
-            <div className="text-xs text-slate-500 flex items-center gap-2">
-              <Download className="w-4 h-4" />
-              Run or select a paired-scene analysis first to enable downloads.
+            <div className="text-sm text-slate-600 flex flex-wrap items-center gap-2">
+              <Download className="w-4 h-4" aria-hidden="true" />
+              Choose a place with a satellite check first. · <span lang="bn">আগে একটি এলাকা বাছুন।</span>
             </div>
           )}
         </div>

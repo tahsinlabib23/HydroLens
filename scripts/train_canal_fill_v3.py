@@ -56,7 +56,22 @@ GBDT_METRICS_PATH = GBDT_PATH.with_suffix(".metrics.json")
 REPORT_MD = ROOT / "docs" / "guides" / "canal-fill-v3-30sites.md"
 
 
-def _extract_persistent_all_sites() -> tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray, list[str], int, list[str]]:
+# Strict labels (docs/guides/canal-label-audit-khulna.md): muddy / shallow water has MNDWI near zero and slips just
+# under the 0.05 water threshold, and looks "bare" (NDBI >= 0), so the persistent rule labelled it filled. A loss
+# counts only when the pixel is clearly dry in both the after and the confirming scene and the sub-pixel unmixing
+# also says it is mostly not water; borderline losses are left out (-1), not counted as positives.
+STRICT_DRY_MNDWI = -0.10
+STRICT_MAX_WATER_FRACTION = 0.5
+# optional: {after_raster file name: [(row, col, point_id), ...]} -> feature rows collected in FORCED_OUT, so named
+# pixels (e.g. visually labelled points) can be scored with exactly the training features
+FORCE_PIXELS: dict[str, list[tuple[int, int, str]]] = {}
+# candidate pixels: "corridor" = 80 m around mapped waterways (deployed), "core" = 20 m around them. The 80 m
+# corridor takes in floodplain paddies that were flooded one December and dry the next (canal-label-audit-khulna.md)
+CANDIDATES = "corridor"
+FORCED_OUT: list[tuple[str, str, np.ndarray]] = []
+
+
+def _extract_persistent_all_sites(return_strict: bool = False):
     region_bbox = canal_regions()
     regions = list(region_bbox)
     with engine.connect() as conn:
@@ -89,6 +104,7 @@ def _extract_persistent_all_sites() -> tuple[np.ndarray, np.ndarray, np.ndarray,
     seen: set[tuple[str, str, str]] = set()
     X_chunks: list[np.ndarray] = []
     y_chunks: list[np.ndarray] = []
+    ys_chunks: list[np.ndarray] = []
     reg_chunks: list[np.ndarray] = []
     yr_chunks: list[np.ndarray] = []
     used_sites: set[str] = set()
@@ -116,6 +132,7 @@ def _extract_persistent_all_sites() -> tuple[np.ndarray, np.ndarray, np.ndarray,
                 "before_mndwi", "after_mndwi", "after_ndbi", "after_bsi", "after_ndvi",
                 "before_subpixel_water_fraction", "subpixel_ndbi_change",
                 "before_subpixel_unmixing_residual_rmse", "valid_pair_mask", "water_loss",
+                "after_subpixel_water_fraction",
             )
             if not all(k in bidx for k in need):
                 continue
@@ -123,6 +140,7 @@ def _extract_persistent_all_sites() -> tuple[np.ndarray, np.ndarray, np.ndarray,
             bm, am, andbi, absi, andvi = rd("before_mndwi"), rd("after_mndwi"), rd("after_ndbi"), rd("after_bsi"), rd("after_ndvi")
             bsp, dndbi, brmse = rd("before_subpixel_water_fraction"), rd("subpixel_ndbi_change"), rd("before_subpixel_unmixing_residual_rmse")
             vmask, wloss = rd("valid_pair_mask") > 0.5, rd("water_loss") > 0.5
+            afw = rd("after_subpixel_water_fraction")
             h, w = src.height, src.width
             jrc = ml_classifier._reproject_jrc_occurrence((h, w), src.transform, src.crs)
             ckey = (rid, h, w)
@@ -131,8 +149,9 @@ def _extract_persistent_all_sites() -> tuple[np.ndarray, np.ndarray, np.ndarray,
             corr, core = corr_cache[ckey]
 
         bndbi = np.where(np.isfinite(andbi) & np.isfinite(dndbi), andbi - dndbi, np.nan)
+        cand = core if CANDIDATES == "core" else corr
         valid = (
-            vmask & corr & np.isfinite(bm) & np.isfinite(am) & np.isfinite(bndbi)
+            vmask & cand & np.isfinite(bm) & np.isfinite(am) & np.isfinite(bndbi)
             & np.isfinite(bsp) & np.isfinite(brmse) & (bm >= WATER_THRESHOLD)
         )
         if int(valid.sum()) < 30:
@@ -155,6 +174,10 @@ def _extract_persistent_all_sites() -> tuple[np.ndarray, np.ndarray, np.ndarray,
         lab_p[(label == 1) & still_dry] = 1
         lab_p[(label == 2) & still_dry] = 2
         lab_p[(label > 0) & known & ~still_dry] = 0
+        clearly_dry = (np.isfinite(am) & (am <= STRICT_DRY_MNDWI) & known & (conf <= STRICT_DRY_MNDWI)
+                       & np.isfinite(afw) & (afw < STRICT_MAX_WATER_FRACTION))
+        lab_s = lab_p.copy()
+        lab_s[(lab_p > 0) & ~clearly_dry] = -1
         label = lab_p
         if int((label >= 0).sum()) < 30:
             continue
@@ -200,14 +223,18 @@ def _extract_persistent_all_sites() -> tuple[np.ndarray, np.ndarray, np.ndarray,
             **trends,
         }
 
+        for fr, fc, pid in FORCE_PIXELS.get(str(rec["after_raster"]), []):
+            if 0 <= fr < h and 0 <= fc < w:
+                FORCED_OUT.append((pid, rid, np.array([grid_map[n][fr, fc] for n in all_names], dtype=np.float32)))
         X_r = np.stack([grid_map[name][rr, cc] for name in all_names], axis=1).astype(np.float32)
         y_r = label[rr, cc].astype(np.int64)
         X_chunks.append(X_r)
         y_chunks.append(y_r)
+        ys_chunks.append(lab_s[rr, cc].astype(np.int64))
         reg_chunks.append(np.full(len(y_r), rid, dtype=object))
         yr_chunks.append(np.full(len(y_r), a_date.year, dtype=np.int64))
 
-    return (
+    out = (
         np.concatenate(X_chunks, axis=0),
         np.concatenate(y_chunks, axis=0),
         np.concatenate(reg_chunks, axis=0),
@@ -216,6 +243,7 @@ def _extract_persistent_all_sites() -> tuple[np.ndarray, np.ndarray, np.ndarray,
         n_rasters,
         sorted(used_sites),
     )
+    return out + (np.concatenate(ys_chunks, axis=0),) if return_strict else out
 
 
 def _score_cv(X: np.ndarray, y: np.ndarray, groups: np.ndarray) -> tuple[dict[str, Any], np.ndarray]:

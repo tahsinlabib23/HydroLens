@@ -48,6 +48,7 @@ interface BangladeshMapProps {
   erosionProb: GeoJSON.FeatureCollection | null;
   bankRisk: GeoJSON.FeatureCollection | null;
   canalFillRisk: GeoJSON.FeatureCollection | null;
+  pondLoss: any;
   adminBoundaries: any;
   microzones: GeoJSON.FeatureCollection | null;
   observations: ObservationItem[];
@@ -77,6 +78,7 @@ export const BangladeshMap = forwardRef<BangladeshMapHandle, BangladeshMapProps>
     erosionProb,
     bankRisk,
     canalFillRisk,
+    pondLoss,
     adminBoundaries,
     microzones,
     observations,
@@ -347,15 +349,50 @@ export const BangladeshMap = forwardRef<BangladeshMapHandle, BangladeshMapProps>
           };
         },
         tooltip: (f: any) =>
-          `12-mo fill/choke risk: ${f.properties?.mean_loss_prob_pct ?? '—'}% (${f.properties?.dominant_threat === 'vegetation_choking' ? 'veg choking' : 'earth/built fill'})`,
+          `12-mo water-shrink risk: ${f.properties?.mean_loss_prob_pct ?? '—'}% (${f.properties?.dominant_threat === 'vegetation_choking' ? 'more plants' : 'drier / bare'})`,
         popup: (f: any) =>
-          `<strong>12-mo Canal Water Loss Hotspot</strong><br>` +
+          `<strong>12-mo Canal Water-Shrink Hotspot</strong><br>` +
           `Total risk: <strong>${f.properties?.mean_loss_prob_pct ?? '—'}%</strong> ` +
-          `(Fill: ${f.properties?.mean_fill_prob_pct ?? '—'}% · Veg choke: ${f.properties?.mean_choke_prob_pct ?? '—'}%)<br>` +
+          `(Drier/bare: ${f.properties?.mean_fill_prob_pct ?? '—'}% · More plants: ${f.properties?.mean_choke_prob_pct ?? '—'}%)<br>` +
+          `<em>Predicts less water seen by satellite, not confirmed filling.</em><br>` +
           `Area: ${Math.round(Number(f.properties?.area_m2 || 0))} m² · Model: ${escapeHTML(String(f.properties?.model_active || 'gbdt'))}`,
       });
     } else {
       map.removeLayer('canal-fill-risk');
+    }
+
+    if (pondLoss?.features?.length) {
+      map.setLayer('pond-loss', pondLoss, {
+        zIndex: 32,
+        style: (f: any) => {
+          const s = Number(f.properties?.score_pct || 0);
+          const c = s >= 70 ? '#7c3aed' : s >= 50 ? '#a855f7' : '#c084fc';
+          return { color: c, weight: 1.5, opacity: 0.95, fillColor: c, fillOpacity: 0.5 };
+        },
+        tooltip: (f: any) => {
+          const cause = f.properties?.cause_label ? ` · ${f.properties.cause_label}` : '';
+          return `Pond/wetland water-loss candidate${cause} · score ${f.properties?.score_pct ?? '—'}/100`;
+        },
+        popup: (f: any) => {
+          const causeLine = f.properties?.cause_label
+            ? `Radar cause hint: <strong>${escapeHTML(String(f.properties.cause_label))}</strong>` +
+              (f.properties?.sar_choked_prob_pct != null
+                ? ` (${escapeHTML(String(f.properties.sar_choked_prob_pct))}% plant-choking likelihood via Sentinel-1 SAR)`
+                : '') +
+              `<br>`
+            : '';
+          return (
+            `<strong>Pond / wetland water-loss candidate</strong><br>` +
+            `Score: <strong>${f.properties?.score_pct ?? '—'}/100</strong> · ${Math.round(Number(f.properties?.area_m2 || 0))} m²<br>` +
+            causeLine +
+            `Was water most of the year before ${escapeHTML(String(f.properties?.before || ''))}; ` +
+            `rarely water in the year after ${escapeHTML(String(f.properties?.after || ''))} (Sentinel-2 + Sentinel-1).<br>` +
+            `<em>Candidate to check, not confirmed filling: on unseen sites about 4 in 10 flagged spots were real filling or plant choking (vs under 2 in 10 at random).</em>`
+          );
+        },
+      });
+    } else {
+      map.removeLayer('pond-loss');
     }
 
     if (cegisHotspots?.features?.length) {
@@ -394,7 +431,7 @@ export const BangladeshMap = forwardRef<BangladeshMapHandle, BangladeshMapProps>
     } else {
       map.removeLayer('microzones');
     }
-  }, [osmWaterways, osmWetlands, hydroRivers, hydroBasins, realErosion, cegisHotspots, erosionProb, bankRisk, canalFillRisk, adminBoundaries, microzones]);
+  }, [osmWaterways, osmWetlands, hydroRivers, hydroBasins, realErosion, cegisHotspots, erosionProb, bankRisk, canalFillRisk, pondLoss, adminBoundaries, microzones]);
 
   // Sync analysis GeoJSON + Top-3 Hotspot Callouts
   useEffect(() => {
