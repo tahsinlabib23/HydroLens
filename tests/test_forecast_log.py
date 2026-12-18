@@ -103,3 +103,14 @@ def test_score_erosion(monkeypatch):
     assert one["abs_err_m"] == 30.0 and one["no_change_abs_err_m"] == 60.0 and one["inside_90_band"] is True
     ninety = [h for h in out["horizons"] if h["horizon"] == "90_days"][0]
     assert ninety["observed"] is None
+
+
+def test_warning_scored_using_issued_threshold(monkeypatch):
+    import score_forecast_log as sfl
+
+    fc = dict(_flood_fc(), warning_threshold_m3s=760, warning_trigger="danger_level_equivalent")
+    fl.record("flood", "r1", fc, issued_on="2026-07-01")
+    monkeypatch.setattr(sfl, "_observed_discharge", lambda *a: {"2026-07-01": 800})
+    _, out = sfl.score_flood(fl.rows("flood")[0], date(2026, 7, 10))
+    assert out["leads"][0]["observed_tier"] == "warning"
+    assert not out["leads"][0]["event_rp2"]

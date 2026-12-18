@@ -167,7 +167,7 @@ export interface BankShiftForecastResponse {
 export interface ObservationItem {
   id: string;
   region_id: string;
-  reporter: string;
+  reporter?: string;
   category: string;
   note: string;
   status: string;
@@ -201,6 +201,8 @@ export interface SearchRegionResult {
   center?: [number, number];
   bounds?: [number, number, number, number];
   id?: string;
+  pilot?: RegionItem;
+  nearestPilot?: { id: string; label: string; km: number } | null;
 }
 
 // Global handle exposed by /bangladesh-map.js
@@ -234,6 +236,7 @@ export interface CanalWatchMapInstance {
   on(event: string, handler: (evt: { latlng: { lat: number; lng: number } }) => void): void;
   off(event: string, handler: (evt: { latlng: { lat: number; lng: number } }) => void): void;
   setDoubleClickZoom(enabled: boolean): void;
+  pickCenter?(): { lat: number; lng: number };
   getContainer(): HTMLElement;
 }
 

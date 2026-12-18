@@ -25,3 +25,22 @@ Each step runs in its own process with a time limit. A failed step is logged and
 - Remove: `Unregister-ScheduledTask -TaskName "HydroLens refresh" -Confirm:$false` (and the same for "HydroLens forecast scoring")
 
 The task needs the PC on and online; it does nothing destructive.
+
+## Checking a run
+
+Each command writes a journal under `.data/refresh/runs/` and prints its run ID and terminal state.
+A failed step or scoring exception makes the command exit with an error after processing the remaining work.
+If Windows stops a job before it can finish logging, the dashboard shows interrupted after the configured limit
+(one hour daily, eight hours weekly). The next start records the prior interruption as failed.
+The dashboard polls `/api/v1/refresh-status` once a minute. Unknown means no readable journal yet.
+File ages measure when the local products were written. The selected satellite image age uses its acquisition time.
+A new scorecard can contain pending forecasts.
+
+## Model inventory
+
+Run `python scripts/build_model_manifest.py` after replacing local checkpoints. The repository's
+`model_manifest.json` covers model files in `.data/models` and the erosion layer checkpoint directory.
+It excludes archives, experimental research directories, and byte-identical legacy aliases.
+Dates marked file_mtime are file timestamps. Unversioned checkpoints use a checksum prefix.
+A null score means no matching evaluation was found. The 24-feature canal model uses
+`canal_fill_gbdt_v3.joblib`. Older installations can still load the v2 filename.

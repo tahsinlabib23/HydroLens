@@ -59,6 +59,8 @@ def _flood_payload(fc: dict[str, Any]) -> dict[str, Any] | None:
             "tier": row.get("risk_tier"),
         })
     return {
+        "warning_threshold_m3s": fc.get("warning_threshold_m3s"),
+        "warning_trigger": fc.get("warning_trigger"),
         "rp2_m3s": th.get("rp2_m3s"), "rp5_m3s": th.get("rp5_m3s"),
         "snapped_lat": cell.get("snapped_lat"), "snapped_lon": cell.get("snapped_lon"),
         "peak_risk_tier": fc.get("peak_risk_tier"), "peak_risk_score": fc.get("peak_risk_score"),

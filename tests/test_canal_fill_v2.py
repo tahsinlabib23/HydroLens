@@ -47,14 +47,14 @@ def test_build_canal_unet_2d_forward_shape() -> None:
 
 
 def test_both_models_exist_on_disk_and_only_winner_is_active(tmp_path: Path, monkeypatch) -> None:
-    gbdt_path = ml_classifier.MODELS_DIR / "canal_fill_gbdt_v2.joblib"
+    gbdt_path = canal_fill_forecast.CANAL_GBDT_CKPT
     unet_path = ml_classifier.MODELS_DIR / "canal_fill_unet_v2.pt"
     if not (gbdt_path.is_file() and unet_path.is_file()):
         return
 
     entry = canal_fill_forecast._active_canal_ml_entry()
     assert entry is not None
-    assert entry["arch"] == "canal_fill_gbdt_v2"
+    assert entry["arch"] in canal_fill_forecast.GBDT_ARCHES
 
     # Verify live _compute_corridor_and_ml runs cleanly with winning GBDT v2
     tif_name = "canal_v2_smoke.tif"
@@ -96,7 +96,7 @@ def test_both_models_exist_on_disk_and_only_winner_is_active(tmp_path: Path, mon
         region_id="chaktai",
         region_rows=[],
     )
-    assert out["ml_model_active"] == "canal_fill_gbdt_v2"
+    assert out["ml_model_active"] == entry["arch"]
     assert out["ml_probabilities_calibrated"] is True
     assert 0.0 <= float(out["ml_fill_prob_pct"]) <= 100.0
     assert 0.0 <= float(out["ml_choke_prob_pct"]) <= 100.0

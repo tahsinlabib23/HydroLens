@@ -1142,6 +1142,8 @@ def forecast_region(region: dict[str, Any]) -> dict[str, Any]:
     calibrated = rp2_val is not None
     danger_equiv = _danger_level_equivalent(lat, lon, rp2_val) if calibrated else None
     dl_q = danger_equiv["threshold_m3s"] if danger_equiv else None
+    trigger = dl_q or rp2_val
+    target_label = "estimated danger level" if dl_q else "2-year flood level"
     # Build 14-day daily risk series
     daily_series: list[dict[str, Any]] = []
     running_api = api_current
@@ -1170,16 +1172,16 @@ def forecast_region(region: dict[str, Any]) -> dict[str, Any]:
         legacy_score = round(max(0.0, min(100.0, composite)), 1)
 
         p_rp2 = _ensemble_exceedance_probability(row, rp2_val)
+        p_dl = _ensemble_exceedance_probability(row, dl_q)
+        p_trigger = p_dl if dl_q else p_rp2
         p_state, state_cut, pm_watch = _state_for_lead(lead_idx)
         if calibrated:
-            # Risk score = chance (0-100) that discharge reaches the 2-year flood.
-            probs = [p for p in (p_rp2, p_state) if p is not None]
+            # Statistical head targets RP2 only. Keep it separate on calibrated station reaches.
+            probs = [p for p in (p_trigger, None if dl_q else p_state) if p is not None]
             score = round(100.0 * max(probs), 1) if probs else 0.0
-            tier = _calibrated_tier(q_med, p_rp2, rp2_val, rp5_val, p_state, state_cut)
+            tier = _calibrated_tier(q_med, p_trigger, trigger, rp5_val, None if dl_q else p_state, state_cut)
             if pm_watch and tier == "normal":
                 tier = "watch"  # pre-monsoon Mar-May Haor flash-flood alert
-            if dl_q is not None and q_med is not None and q_med >= dl_q and tier == "normal":
-                tier = "watch"  # forecast median at FFWC danger-level-equivalent discharge
         else:
             score, tier = legacy_score, _risk_tier(legacy_score)
 
@@ -1191,7 +1193,7 @@ def forecast_region(region: dict[str, Any]) -> dict[str, Any]:
             "rp2_exceedance_probability": round(p_rp2, 3) if p_rp2 is not None else None,
             "statistical_exceedance_probability": p_state,
             "danger_level_exceedance_probability": (
-                round(p_dl, 3) if (p_dl := _ensemble_exceedance_probability(row, dl_q)) is not None else None
+                round(p_dl, 3) if p_dl is not None else None
             ) if dl_q is not None else None,
             "likely_above_danger_level": (q_med >= dl_q) if (dl_q is not None and q_med is not None) else None,
             "legacy_composite_score": legacy_score,
@@ -1220,9 +1222,9 @@ def forecast_region(region: dict[str, Any]) -> dict[str, Any]:
     peak_q_row = max(peak_q_rows, key=lambda r: float(r["discharge_median_m3s"])) if peak_q_rows else daily_series[0]
 
     tier_text = {
-        "normal": "River unlikely to reach its usual flood level",
-        "watch": "River may rise to its usual flood level (watch)",
-        "warning": "River likely to rise above its usual (2-year) flood level",
+        "normal": f"River unlikely to reach its {target_label}",
+        "watch": f"River may rise to its {target_label} (watch)",
+        "warning": f"River likely to reach its {target_label}",
         "severe": "River likely to rise above its 5-year flood level",
     }[peak_day["risk_tier"]] if calibrated else {
         "normal": "Low experimental river-level score",
@@ -1273,7 +1275,7 @@ def forecast_region(region: dict[str, Any]) -> dict[str, Any]:
             f" Not expected to reach {danger_outlook['station_name']} danger level."
         )
     score_phrase = (
-        f"peak {peak_day['risk_score']:.0f}% chance the river reaches its 2-year flood level, on {peak_day['date']}"
+        f"peak {peak_day['risk_score']:.0f}% chance the river reaches its {target_label}, on {peak_day['date']}"
         if calibrated else f"peak score {peak_day['risk_score']:.0f}/100 on {peak_day['date']}"
     )
     plain_summary = (
@@ -1289,8 +1291,11 @@ def forecast_region(region: dict[str, Any]) -> dict[str, Any]:
         "status": "available",
         "region_id": region_id,
         "region_label": region.get("label", region_id),
-        "model_mode": "glofas_rp2_exceedance_v4" if calibrated else "glofas_composite_v3_uncalibrated_fallback",
+        "warning_threshold_m3s": trigger,
+        "warning_trigger": "danger_level_equivalent" if dl_q else ("rp2" if calibrated else "uncalibrated"),
+        "model_mode": "glofas_danger_equivalent_v5" if dl_q else "glofas_rp2_exceedance_v4" if calibrated else "glofas_composite_v3_uncalibrated_fallback",
         "risk_score_meaning": (
+            "GloFAS ensemble chance (%) of reaching the estimated danger-level discharge" if dl_q else
             "Chance (0-100%) that discharge reaches the local 2-year flood (GloFAS ensemble, "
             "plus the statistical outlook for days 1-7 where trained)"
             if calibrated else "Uncalibrated composite index (no multi-decade baseline for this cell)"
@@ -1329,11 +1334,11 @@ def forecast_region(region: dict[str, Any]) -> dict[str, Any]:
         },
         "caveat": (
             "14-day screening forecast. Tiers follow Copernicus GloFAS v4 ensemble discharge against a 28-year "
-            "(1997–2024) return-period baseline (watch: ≥20% chance of the 2-year flood; warning: median at/above "
+            "(1997–2024) return-period baseline (watch: ≥20% chance of reaching the selected threshold; warning: median at/above "
             "it or ≥50% chance; severe: median at/above the 5-year flood). Rain, soil moisture, JRC occurrence and "
             "terrain are shown as context; a 1997–2024 evaluation found they did not improve discrimination. "
             "On the Jamuna and Padma near Bahadurabad, Sariakandi, Kazipur and Goalundo, a forecast median at the "
-            "FFWC danger-level-equivalent discharge (0.76–0.80 × the 2-year flood) also raises the day to at least watch. "
+            "FFWC danger-level-equivalent discharge (0.76–0.80 × the 2-year flood) triggers a warning instead of waiting for the 2-year flood. "
             "Nearest BWDB danger levels are static benchmarks, not live gauge telemetry — check FFWC for official warnings."
         ),
     }

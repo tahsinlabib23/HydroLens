@@ -447,6 +447,13 @@
       this.doubleClickZoomEnabled = Boolean(enabled);
     }
 
+    /** Keyboard alternative to clicking: send a map click at the centre of the view (the crosshair). */
+    pickCenter() {
+      const payload = { latlng: { lat: this.center[0], lng: this.center[1] }, keyboard: true };
+      this.clickListeners.forEach(handler => handler(payload));
+      return payload.latlng;
+    }
+
     on(eventName, handler) {
       if (eventName === 'click' && typeof handler === 'function') {
         this.clickListeners.add(handler);
@@ -520,23 +527,89 @@
     }
 
     searchRegions(query, limit = 8) {
-      const q = String(query || '').trim().toLowerCase();
+      // English and Bangla search over checked places, rivers, place labels and upazila boundaries.
+      const norm = (v) => String(v || '').normalize('NFC').toLowerCase().replace(/[\u200c\u200d]/g, '').replace(/\s+/g, ' ').trim();
+      const q = norm(query);
       if (!q) return [];
+      const bn = this.language === 'bn';
+      const kindName = {
+        pilot: bn ? 'সংরক্ষিত পর্যবেক্ষণ আছে' : 'Has saved satellite checks',
+        river: bn ? 'নদী' : 'River', division: bn ? 'বিভাগ' : 'Division', district: bn ? 'জেলা' : 'District',
+        upazila: bn ? 'উপজেলা' : 'Upazila', city: bn ? 'শহর' : 'City', town: bn ? 'শহর' : 'Town',
+        union: bn ? 'ইউনিয়ন' : 'Union', adm3: bn ? 'উপজেলা / থানা' : 'Upazila / Thana',
+      };
+      const rank = { pilot: 0, river: 1, division: 2, district: 3, city: 4, upazila: 5, adm3: 6, town: 7, union: 8 };
+      const score = (names) => {
+        let best = 9;
+        for (const n of names) {
+          const t = norm(n);
+          if (!t) continue;
+          if (t === q) best = Math.min(best, 0);
+          else if (t.startsWith(q)) best = Math.min(best, 1);
+          else if (t.includes(q)) best = Math.min(best, 2);
+        }
+        return best;
+      };
       const results = [];
+      const seen = new Set();
+      const add = (item, s) => {
+        const key = `${item.kind}|${norm(item.name)}|${Math.round((item.center?.[0] || 0) * 50)}|${Math.round((item.center?.[1] || 0) * 50)}`;
+        if (seen.has(key)) return;
+        seen.add(key);
+        results.push({ ...item, _s: s });
+      };
+      // Bangla query -> English names of matching places, so Bangla also finds checked places
+      const enAlias = new Set();
+      for (const p of this.placeLabels || []) {
+        if (p.name_bn && norm(p.name_bn).includes(q) && p.name_en) enAlias.add(norm(p.name_en));
+      }
       for (const pilot of this.pilots) {
         const label = String(pilot.label || pilot.id);
-        if (label.toLowerCase().includes(q) || String(pilot.district || '').toLowerCase().includes(q)) {
-          results.push({ kind: 'pilot', id: pilot.id, name: label, subtitle: `${pilot.district || ''} · Pilot`, center: pilot.center, pilot });
+        const names = [label, pilot.district, pilot.upazila, pilot.label_bn, pilot.name_bn];
+        let s = score(names);
+        if (s > 2) for (const a of enAlias) if (norm(label).includes(a) || norm(pilot.district).includes(a)) { s = 2; break; }
+        if (s <= 2) {
+          add({ kind: 'pilot', id: pilot.id, name: label, subtitle: `${pilot.district || ''} · ${kindName.pilot}`, center: Array.isArray(pilot.center) ? [pilot.center[1], pilot.center[0]] : undefined, pilot }, s);
         }
+      }
+      for (const l of this.basemap?.labels || []) {
+        if (l.kind !== 'river') continue;
+        const s = score([l.name, l.name_bn]);
+        if (s <= 2) add({ kind: 'river', name: bn ? (l.name_bn || l.name) : l.name, subtitle: kindName.river, center: [l.lon, l.lat] }, s);
+      }
+      for (const p of this.placeLabels || []) {
+        if (!(p.kind in rank) || p.kind === 'pilot') continue;
+        const s = score([p.name_en, p.name_bn]);
+        if (s > 2) continue;
+        add({ kind: p.kind, name: bn ? (p.name_bn || p.name_en) : (p.name_en || p.name_bn), subtitle: kindName[p.kind] || p.kind, center: [p.lon, p.lat] }, s);
       }
       const regions = this.basemap?.regions || [];
       for (let i = 0; i < regions.length; i += 1) {
         const name = String(regions[i].properties?.n || '');
-        if (!name || !name.toLowerCase().includes(q)) continue;
-        results.push({ kind: 'adm3', index: i, name, subtitle: 'Bangladesh · Upazila / Thana', bbox: regions[i]._bbox, center: regions[i].properties?.c });
-        if (results.length >= limit) break;
+        const s = score([name]);
+        if (s > 2) continue;
+        add({ kind: 'adm3', index: i, name, subtitle: kindName.adm3, bbox: regions[i]._bbox, center: regions[i].properties?.c }, s);
       }
-      return results.slice(0, limit);
+      results.sort((a, b) => ((a.kind === 'pilot' ? 0 : 1) - (b.kind === 'pilot' ? 0 : 1)) || (a._s - b._s) || ((rank[a.kind] ?? 9) - (rank[b.kind] ?? 9)) || String(a.name).localeCompare(String(b.name)));
+      // nearest place with saved checks, so the page can offer it for a place without one
+      const out = results.slice(0, limit).map((r) => {
+        const item = { ...r };
+        delete item._s;
+        if (item.kind !== 'pilot' && Array.isArray(item.center)) {
+          let best = null;
+          for (const pilot of this.pilots) {
+            if (!Array.isArray(pilot.center)) continue;
+            const [plat, plon] = pilot.center; // pilots store [lat, lon]
+            const dx = (plon - item.center[0]) * 111.32 * Math.cos((item.center[1] * Math.PI) / 180);
+            const dy = (plat - item.center[1]) * 110.57;
+            const km = Math.hypot(dx, dy);
+            if (!best || km < best.km) best = { id: pilot.id, label: pilot.label || pilot.id, km: Math.round(km) };
+          }
+          item.nearestPilot = best;
+        }
+        return item;
+      });
+      return out;
     }
 
     focusRegionResult(item) {
@@ -547,8 +620,15 @@
         if (typeof this.options.onPilotSelect === 'function') {
           this.options.onPilotSelect(item.pilot);
         } else if (Array.isArray(item.center)) {
-          this.setView(item.center, Number(item.pilot.map_zoom) || 12, { animate: true });
+          this.setView(item.pilot.center, Number(item.pilot.map_zoom) || 12, { animate: true });
         }
+        return;
+      }
+      if (item.kind !== 'pilot' && item.kind !== 'adm3' && Array.isArray(item.center)) {
+        const z = { river: 9.2, division: 8.4, district: 9.6, city: 11.6, upazila: 11, town: 12.4, union: 12.6 }[item.kind] || 11;
+        this.highlightedRegionIndex = -1;
+        this.setView([item.center[1], item.center[0]], z, { animate: true });
+        this.scheduleRender();
         return;
       }
       if (item.kind === 'adm3' && Number.isInteger(item.index)) {
@@ -646,6 +726,7 @@
       else if (k === '-' || k === '_') this.zoomOut();
       else if (k === '0' || k === 'Home') this.fitBangladesh(true);
       else if (k === 'Escape') this.closePopup();
+      else if ((k === 'Enter' || k === ' ') && this.getContainer().classList.contains('cw-drawing-mode')) this.pickCenter();
       else return;
       event.preventDefault();
     }
@@ -693,6 +774,9 @@
     }
 
     setLanguage(lang) {
+      this.canvas?.setAttribute('aria-label', (lang === 'bn')
+        ? 'মানচিত্র। সরাতে তীর চিহ্নের বোতাম, বড়-ছোট করতে প্লাস ও মাইনাস, পুরো বাংলাদেশ দেখতে ০ চাপুন।'
+        : 'Map. Use arrow keys to move, plus and minus to zoom, 0 to show all of Bangladesh.');
       const next = lang === 'bn' ? 'bn' : 'en';
       if (this.language === next) return;
       this.language = next;

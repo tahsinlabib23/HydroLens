@@ -4,6 +4,7 @@ import { ChevronDown, CloudRain, Download, RefreshCw } from 'lucide-react';
 import { api } from '../../api/client';
 import type { RegionItem } from '../../types/canalwatch';
 import { InfoTip } from '../common/InfoTip';
+import { ChartTable } from '../common/ChartTable';
 
 interface ChirpsDay {
   date_utc: string;
@@ -43,7 +44,8 @@ function isValidRange(start: string, end: string) {
   return Boolean(start && end && start <= end);
 }
 
-export function ChirpsRainfallCard({ region }: { region: RegionItem | null }) {
+export function ChirpsRainfallCard({ region, lang = 'en' }: { region: RegionItem | null; lang?: 'en' | 'bn' }) {
+  const tt = (en: string, b: string) => (lang === 'bn' ? b : en);
   const initialRange = useMemo(defaultImportRange, []);
   const [startDate, setStartDate] = useState(initialRange.start);
   const [endDate, setEndDate] = useState(initialRange.end);
@@ -141,18 +143,18 @@ export function ChirpsRainfallCard({ region }: { region: RegionItem | null }) {
           </div>
           <div>
             <h3 className="text-base font-bold text-ink inline-flex items-center gap-1.5">
-              Rain each day (satellite and rain gauges)
-              <InfoTip text="Daily rain measured from space and checked against rain gauges (CHIRPS v3, about 5 km detail)." />
+              {lang === 'bn' ? 'প্রতিদিনের বৃষ্টি (স্যাটেলাইট ও বৃষ্টিমাপক)' : 'Rain each day (satellite and rain gauges)'}
+              <InfoTip text={tt('Daily rain measured from space and checked against rain gauges (CHIRPS v3, about 5 km detail).', 'মহাকাশ থেকে মাপা দৈনিক বৃষ্টি, বৃষ্টিমাপক দিয়ে মেলানো (CHIRPS v3, প্রায় ৫ কিমি)।')} />
             </h3>
             <p className="text-xs text-slate-500 mt-0.5">
-              {region?.label || 'Selected site'} · Daily rainfall near this site.
+              {region?.label || tt('Selected site', 'বাছাই করা এলাকা')} · {tt('Daily rainfall near this site.', 'এই এলাকার কাছের দৈনিক বৃষ্টি।')}
             </p>
           </div>
         </div>
 
         <div className="flex flex-wrap items-end gap-2">
           <label className="grid gap-0.5 text-2xs font-bold text-slate-500">
-            From
+            {tt('From', 'থেকে')}
             <input
               type="date"
               value={startDate}
@@ -161,7 +163,7 @@ export function ChirpsRainfallCard({ region }: { region: RegionItem | null }) {
             />
           </label>
           <label className="grid gap-0.5 text-2xs font-bold text-slate-500">
-            To
+            {tt('To', 'পর্যন্ত')}
             <input
               type="date"
               value={endDate}
@@ -175,7 +177,7 @@ export function ChirpsRainfallCard({ region }: { region: RegionItem | null }) {
             disabled={!region || !validRange || loading}
             className="h-8 px-3 rounded-lg bg-sky-700 text-white text-xs font-bold hover:bg-sky-800 disabled:opacity-45 inline-flex items-center gap-1.5"
           >
-            <RefreshCw className="w-3.5 h-3.5" /> Update Chart
+            <RefreshCw className="w-3.5 h-3.5" aria-hidden="true" /> {tt('Update chart', 'চার্ট হালনাগাদ')}
           </button>
         </div>
       </div>
@@ -184,25 +186,25 @@ export function ChirpsRainfallCard({ region }: { region: RegionItem | null }) {
         <>
           <div className="grid grid-cols-2 md:grid-cols-4 gap-2.5">
             <div className="rounded-xl bg-sky-50/60 border border-sky-200/70 p-3">
-              <div className="text-2xs font-bold text-sky-800">Days Loaded</div>
+              <div className="text-2xs font-bold text-sky-800">{tt('Days with data', 'তথ্যসহ দিন')}</div>
               <div className="mt-0.5 text-lg font-extrabold text-slate-900 tabular-nums">
                 {summary.available_days} <span className="text-xs font-semibold text-slate-600">/ {summary.requested_days}</span>
               </div>
             </div>
             <div className="rounded-xl bg-sky-50/60 border border-sky-200/70 p-3">
-              <div className="text-2xs font-bold text-sky-800">Total Rain</div>
+              <div className="text-2xs font-bold text-sky-800">{tt('Total rain', 'মোট বৃষ্টি')}</div>
               <div className="mt-0.5 text-lg font-extrabold text-slate-900 tabular-nums">
-                {summary.center_total_mm != null ? `${summary.center_total_mm.toFixed(1)} mm` : 'Partial'}
+                {summary.center_total_mm != null ? `${summary.center_total_mm.toFixed(1)} mm` : tt('Partial', 'আংশিক')}
               </div>
             </div>
             <div className="rounded-xl bg-sky-50/60 border border-sky-200/70 p-3">
-              <div className="text-2xs font-bold text-sky-800">Daily Average</div>
+              <div className="text-2xs font-bold text-sky-800">{tt('Daily average', 'দৈনিক গড়')}</div>
               <div className="mt-0.5 text-lg font-extrabold text-slate-900 tabular-nums">
                 {summary.neighborhood_mean_mm_day != null ? `${summary.neighborhood_mean_mm_day.toFixed(1)} mm/d` : '—'}
               </div>
             </div>
             <div className="rounded-xl bg-sky-50/60 border border-sky-200/70 p-3">
-              <div className="text-2xs font-bold text-sky-800">Data Coverage</div>
+              <div className="text-2xs font-bold text-sky-800">{tt('Days covered', 'দিনের তথ্য আছে')}</div>
               <div className="mt-0.5 text-lg font-extrabold text-slate-900 tabular-nums">{summary.coverage_percent}%</div>
             </div>
           </div>
@@ -228,15 +230,26 @@ export function ChirpsRainfallCard({ region }: { region: RegionItem | null }) {
                 </AreaChart>
               </ResponsiveContainer>
             </div>
+          ) : null}
+          {chartData.length > 0 ? (
+            <ChartTable
+              lang={lang}
+              caption={lang === 'bn' ? 'দিনভিত্তিক বৃষ্টি' : 'Rain by day'}
+              columns={[
+                { key: 'date_utc', label: lang === 'bn' ? 'তারিখ' : 'Date' },
+                { key: 'neighborhood_mean_mm_day', label: lang === 'bn' ? 'বৃষ্টি (মিমি)' : 'Rain (mm)' },
+              ]}
+              rows={chartData}
+            />
           ) : (
             <div className="rounded-xl bg-slate-50 border border-dashed border-slate-200 p-6 text-center text-xs text-slate-500">
-              No rainfall records cached for this date range yet.
+              {tt('No rainfall records cached for this date range yet.', 'এই সময়ের বৃষ্টির তথ্য এখনো রাখা নেই।')}
             </div>
           )}
         </>
       ) : (
         <div className="rounded-xl bg-slate-50 border border-dashed border-slate-200 p-6 text-center text-xs text-slate-500">
-          {loading ? 'Loading rainfall history…' : 'No rainfall data is cached for this date range yet.'}
+          {loading ? tt('Loading rainfall history…', 'বৃষ্টির ইতিহাস আনা হচ্ছে…') : tt('No rainfall data is cached for this date range yet.', 'এই সময়ের বৃষ্টির তথ্য এখনো রাখা নেই।')}
         </div>
       )}
 
@@ -249,7 +262,7 @@ export function ChirpsRainfallCard({ region }: { region: RegionItem | null }) {
       {/* Collapsible Admin Import & Data Source Notes */}
       <details className="group border-t border-slate-100 pt-3">
         <summary className="cursor-pointer list-none flex items-center justify-between text-xs font-semibold text-slate-500 hover:text-slate-800 select-none">
-          <span>Admin: Import more dates &amp; data source notes</span>
+          <span>{tt('Admin: import more dates & data source notes', 'প্রশাসক: আরও তারিখ আনুন ও তথ্যসূত্র')}</span>
           <ChevronDown className="w-4 h-4 transition-transform group-open:rotate-180" />
         </summary>
         <div className="mt-3 space-y-3">

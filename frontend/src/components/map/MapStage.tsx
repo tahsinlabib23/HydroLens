@@ -64,13 +64,16 @@ interface MapStageProps {
   onToggleScanAnywhere: () => void;
   onMapClick: (lngLat: [number, number]) => void;
   onCandidateHistoryClick: (analysisId: string, featureIndex: number) => void;
+  viewedPlace?: SearchRegionResult | null;
+  onViewPlace?: (item: SearchRegionResult | null) => void;
+  onOpenNearestPilot?: (pilotId: string) => void;
 }
 
 const QUICK_CHIPS: Array<{ key: LayerKey; label: string; bn: string }> = [
   { key: 'water-loss', label: 'Water lost (red)', bn: 'হারানো পানি (লাল)' },
   { key: 'new-water', label: 'New water (blue)', bn: 'নতুন পানি (নীল)' },
   { key: 'ml-prob', label: 'AI land map', bn: 'এআই ভূমি মানচিত্র' },
-  { key: 'canal-fill-risk', label: 'Canals may shrink (12 mo)', bn: 'খাল সরু হওয়ার ঝুঁকি (১২ মাস)' },
+  { key: 'canal-fill-risk', label: 'Canals may shrink (12 mo, experimental)', bn: 'খাল সরু হওয়ার ঝুঁকি (১২ মাস, পরীক্ষামূলক)' },
   { key: 'pond-loss', label: 'Ponds that lost water', bn: 'পানি হারানো পুকুর' },
   { key: 'osm-waterways', label: 'Canals', bn: 'খাল' },
   { key: 'hydrorivers', label: 'Main rivers', bn: 'প্রধান নদী' },
@@ -93,8 +96,8 @@ const ALL_LAYER_LABELS: Array<{ key: LayerKey; label: string; bn: string }> = [
   { key: 'cegis-hotspots', label: 'Erosion hotspots predicted by CEGIS (Jamuna)', bn: 'সিইজিআইএস-এর ভাঙন-প্রবণ এলাকা (যমুনা)' },
   { key: 'cegis-2026', label: 'CEGIS 2026 erosion forecast (official, by upazila)', bn: 'সিইজিআইএস ২০২৬ ভাঙন পূর্বাভাস (সরকারি, উপজেলা অনুযায়ী)' },
   { key: 'erosion-probability', label: 'Chance of erosion next year (AI)', bn: 'আগামী বছর ভাঙনের সম্ভাবনা (এআই)' },
-  { key: 'bank-risk', label: 'Banks and chars likely to lose over 50 m (AI)', bn: '৫০ মিটারের বেশি ভাঙতে পারে এমন তীর ও চর (এআই)' },
-  { key: 'canal-fill-risk', label: 'Canals likely to hold less water in 12 months (AI)', bn: '১২ মাসে পানি কমতে পারে এমন খাল (এআই)' },
+  { key: 'bank-risk', label: 'Bank and char inspection priority', bn: 'তীর ও চর পরিদর্শনের অগ্রাধিকার' },
+  { key: 'canal-fill-risk', label: 'Canals that may hold less water in 12 months (experimental AI)', bn: '১২ মাসে পানি কমতে পারে এমন খাল (পরীক্ষামূলক এআই)' },
   { key: 'pond-loss', label: 'Ponds and wetlands that lost water last year (to check)', bn: 'গত বছর পানি হারানো পুকুর ও জলাভূমি (যাচাই করুন)' },
   { key: 'admin-boundaries', label: 'Upazila and union borders', bn: 'উপজেলা ও ইউনিয়নের সীমানা' },
   { key: 'microzones', label: 'Local watch zones', bn: 'স্থানীয় নজরদারি এলাকা' },
@@ -138,8 +141,12 @@ export function MapStage({
   onToggleScanAnywhere,
   onMapClick,
   onCandidateHistoryClick,
+  viewedPlace,
+  onViewPlace,
+  onOpenNearestPilot,
 }: MapStageProps) {
   const [searchQuery, setSearchQuery] = useState('');
+  const [searchTried, setSearchTried] = useState(false);
   const [searchResults, setSearchResults] = useState<SearchRegionResult[]>([]);
   const [layersOpen, setLayersOpen] = useState(false);
   const [playing, setPlaying] = useState(false);
@@ -165,9 +172,11 @@ export function MapStage({
     setSearchQuery(q);
     if (!q.trim()) {
       setSearchResults([]);
+      setSearchTried(false);
       return;
     }
     setSearchResults(mapRef.current?.searchRegions(q, 8) || []);
+    setSearchTried(true);
   };
 
   const t = UI_TEXT[lang];
@@ -206,6 +215,15 @@ export function MapStage({
               aria-label={t.searchPlaceholder}
               className="h-10 pl-9 pr-3 w-52 sm:w-60 text-sm rounded-xl border border-surface-line bg-surface-sunk focus:bg-white focus:border-brand-600"
             />
+            <span className="sr-only" role="status" aria-live="polite">
+              {searchTried ? tt(`${searchResults.length} results`, `${searchResults.length}টি ফল`) : ''}
+            </span>
+            {searchTried && searchResults.length === 0 && (
+              <div className="absolute right-0 top-11 z-40 w-64 rounded-xl border border-slate-200 bg-white shadow-lg p-3 text-sm text-slate-700">
+                {tt('No place or river found with that name. Try another spelling, in English or Bangla, or choose from the Place list.',
+                  'এই নামে কোনো এলাকা বা নদী পাওয়া যায়নি। অন্য বানানে (বাংলা বা ইংরেজি) চেষ্টা করুন, অথবা এলাকা তালিকা থেকে বাছুন।')}
+              </div>
+            )}
             {searchResults.length > 0 && (
               <div className="absolute right-0 top-11 z-40 w-64 max-h-60 overflow-y-auto rounded-xl border border-slate-200 bg-white shadow-lg">
                 {searchResults.map((item, idx) => (
@@ -216,6 +234,9 @@ export function MapStage({
                       mapRef.current?.focusRegionResult(item);
                       setSearchQuery(item.name);
                       setSearchResults([]);
+                      setSearchTried(false);
+                      // a place without saved checks: show it on the country map, not under the old place's results
+                      onViewPlace?.(item.kind === 'pilot' ? null : item);
                     }}
                     className="w-full text-left px-3 py-2 hover:bg-brand-50 border-b border-slate-100 last:border-0"
                   >
@@ -300,13 +321,46 @@ export function MapStage({
         </div>
       </div>
 
+      {viewedPlace && mapViewMode === 'bangladesh' && (
+        <div className="px-4 py-2.5 border-b border-amber-200 bg-amber-50 text-sm text-amber-950 flex flex-wrap items-center gap-x-3 gap-y-1.5" role="status">
+          <span>
+            <strong>{viewedPlace.name}</strong>
+            {viewedPlace.subtitle ? ` · ${viewedPlace.subtitle}` : ''} ·{' '}
+            {tt('No saved satellite check here yet.', 'এখানে এখনো কোনো সংরক্ষিত স্যাটেলাইট পর্যবেক্ষণ নেই।')}
+          </span>
+          {viewedPlace.nearestPilot && onOpenNearestPilot && (
+            <button
+              type="button"
+              onClick={() => onOpenNearestPilot(viewedPlace.nearestPilot!.id)}
+              className="h-9 px-3 rounded-lg border border-amber-700/40 bg-white font-semibold hover:bg-amber-100"
+            >
+              {tt(`Open nearest checked place: ${viewedPlace.nearestPilot.label} (${viewedPlace.nearestPilot.km} km)`,
+                `কাছের পর্যবেক্ষিত এলাকা খুলুন: ${viewedPlace.nearestPilot.label} (${viewedPlace.nearestPilot.km} কিমি)`)}
+            </button>
+          )}
+          <button
+            type="button"
+            onClick={onToggleScanAnywhere}
+            className="h-9 px-3 rounded-lg border border-emerald-700/40 bg-white font-semibold text-emerald-900 hover:bg-emerald-50"
+          >
+            {tt('Check this place: press, then click a river or canal', 'এই জায়গা দেখুন: চাপুন, তারপর নদী বা খালে ক্লিক করুন')}
+          </button>
+          <button type="button" onClick={() => onViewPlace?.(null)} className="h-9 px-2 rounded-lg font-semibold underline">
+            {tt('Close', 'বন্ধ করুন')}
+          </button>
+        </div>
+      )}
+
       {/* Canvas Map Stage */}
       <div
         className="relative h-[440px] sm:h-[500px] lg:h-[560px] bg-[#cfe1e4]"
         role="region"
-        aria-label={`Map: ${mapViewMode === 'bangladesh' ? 'all of Bangladesh' : activeRegion?.label || 'Bangladesh'}. Use the zoom buttons, the place list or the search box to move around.`}
+        aria-label={bnMode
+          ? `মানচিত্র: ${mapViewMode === 'bangladesh' ? 'পুরো বাংলাদেশ' : activeRegion?.label || 'বাংলাদেশ'}। সরাতে জুম বোতাম, এলাকা তালিকা বা খোঁজার ঘর ব্যবহার করুন।`
+          : `Map: ${mapViewMode === 'bangladesh' ? 'all of Bangladesh' : activeRegion?.label || 'Bangladesh'}. Use the zoom buttons, the place list or the search box to move around.`}
       >
-        <BangladeshMap
+        <BangladeshMapviewedPlace={viewedPlace}
+          
           ref={mapRef}
           lang={lang}
           basemap={basemap}
@@ -356,7 +410,7 @@ export function MapStage({
             </span>
             <span className="text-slate-300">·</span>
             <span className="text-[#b93829]">
-              {canalMode ? tt('Maybe filled', 'সম্ভাব্য ভরাট') : tt('New sandbar', 'নতুন চর')}: {formatHectares(lossHa)}
+              {canalMode ? tt('Water no longer seen', 'পানি আর দেখা যায়নি') : tt('New sandbar', 'নতুন চর')}: {formatHectares(lossHa)}
             </span>
             <span className="text-slate-300">·</span>
             <span className="text-[#0e7490]">
@@ -376,6 +430,30 @@ export function MapStage({
               ? tt('Now click any river or canal on the map to check it', 'এখন মানচিত্রে যেকোনো নদী বা খালে ক্লিক করুন')
               : tt('Click on the map to place points', 'বিন্দু বসাতে মানচিত্রে ক্লিক করুন')}
           </div>
+        )}
+        {/* Keyboard / no-mouse alternative: centre crosshair + button (Enter on the map does the same) */}
+        {drawMode !== 'none' && (
+          <>
+            <div aria-hidden="true" className="pointer-events-none absolute left-1/2 top-1/2 z-20 -translate-x-1/2 -translate-y-1/2">
+              <div className="w-7 h-7 rounded-full border-2 border-white shadow-[0_0_0_2px_rgba(15,23,42,0.85)] grid place-items-center">
+                <div className="w-1.5 h-1.5 rounded-full bg-slate-900" />
+              </div>
+            </div>
+            <div className="absolute bottom-28 left-1/2 -translate-x-1/2 z-20 flex flex-col items-center gap-1">
+              <button
+                type="button"
+                onClick={() => mapRef.current?.pickCenter()}
+                className="h-10 px-4 rounded-xl bg-slate-900 text-white text-sm font-bold shadow-lg hover:bg-slate-800"
+              >
+                {drawMode === 'scan-anywhere'
+                  ? tt('Check the place under the circle', 'বৃত্তের নিচের জায়গা দেখুন')
+                  : tt('Add a point under the circle', 'বৃত্তের নিচে বিন্দু বসান')}
+              </button>
+              <span className="px-2 py-0.5 rounded bg-white/95 text-2xs text-slate-800 shadow">
+                {tt('Keyboard: move with arrow keys, then press Enter', 'কিবোর্ড: তীর চিহ্নে সরান, তারপর Enter চাপুন')}
+              </span>
+            </div>
+          </>
         )}
 
         {/* Zoom Controls */}
@@ -456,8 +534,8 @@ export function MapStage({
             )}
             {visibleLayers['bank-risk'] && (
               <div className="mt-2.5 p-2 rounded-lg bg-slate-50 border border-slate-200 text-xs text-slate-600 space-y-1">
-                <div className="font-bold text-slate-700">{tt('Chance each bank moves back over 50 m after next monsoon', 'আগামী বর্ষার পর তীর ৫০ মিটারের বেশি সরে যাওয়ার সম্ভাবনা')}</div>
-                {[['#16a34a', 'under 10%'], ['#facc15', '10–22%'], ['#f97316', '22–40%'], ['#dc2626', '40% or more']].map(([c, t]) => (
+                <div className="font-bold text-slate-700">{tt('Inspection priority by erosion likelihood', 'ভাঙনের সম্ভাবনা অনুযায়ী পরিদর্শনের অগ্রাধিকার')}</div>
+                {[['#16a34a', 'Low'], ['#facc15', 'Moderate'], ['#f97316', 'High'], ['#dc2626', 'Very high']].map(([c, t]) => (
                   <div key={t} className="flex items-center gap-2">
                     <span className="inline-block w-5 h-1.5 rounded-sm" style={{ background: c }} />
                     <span>{t}</span>
@@ -468,15 +546,14 @@ export function MapStage({
                   Combines the 2D U-Net, recent retreats and how much each bank usually moves. On held-out reaches: AUC 0.82,
                   calibrated from 2% to 55% (base rate 21%). Banks that have stopped moving (protected or stable) are
                   no longer flagged for erosion they had years ago. Solid lines are outer banks (braided ones included), dashed lines
-                  are char edges; the Teesta's score is weaker (AUC 0.70). Click a segment for its 1-year band and the
-                  buildings inside it.
+                  are char edges; the Teesta's score is weaker (AUC 0.70). Inspect high-priority segments first. Colors do not predict distance.
                 </div>
               </div>
             )}
             {visibleLayers['canal-fill-risk'] && (
               <div className="mt-2.5 p-2 rounded-lg bg-slate-50 border border-slate-200 text-xs text-slate-600 space-y-1">
                 <div className="font-bold text-slate-700">{tt('Risk that canal water shrinks in 12 months', '১২ মাসে খালের পানি কমার ঝুঁকি')}</div>
-                <div className="text-slate-600">{tt('Where satellites will likely see less water next year. This includes seasonal fields, sandbars and silt, not only filling.', 'আগামী বছর কোথায় পানি কম দেখা যেতে পারে। শুধু ভরাট নয়, মৌসুমি জমি, চর ও পলিও এর মধ্যে আছে।')}</div>
+                <div className="text-slate-600">{tt('Experimental. Where satellites may see less water next year. It also picks up seasonal fields, sandbars and silt, and in hand checks it did not pick out real filling better than a guess.', 'পরীক্ষামূলক। আগামী বছর কোথায় পানি কম দেখা যেতে পারে। মৌসুমি জমি, চর ও পলিও এতে ধরা পড়ে, এবং হাতে যাচাইয়ে এটি আসল ভরাট আলাদা করতে অনুমানের চেয়ে ভালো করেনি।')}</div>
                 {[['#f59e0b', tt('18–30% (moderate)', '১৮–৩০% (মাঝারি)')], ['#ea580c', tt('30–45% (high)', '৩০–৪৫% (উচ্চ)')], ['#dc2626', tt('45% or more (very high)', '৪৫% বা বেশি (খুব উচ্চ)')]].map(([c, t]) => (
                   <div key={t} className="flex items-center gap-2">
                     <span className="inline-block w-4 h-3 rounded-sm" style={{ background: c, opacity: 0.8 }} />

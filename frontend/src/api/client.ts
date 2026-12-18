@@ -26,6 +26,7 @@ async function fetchJson<T>(url: string, init?: RequestInit): Promise<T> {
 }
 
 export const api = {
+  getRefreshStatus: () => fetchJson<{ jobs: Record<string, string>; age_seconds: Record<string, number | null> }>('/api/v1/refresh-status'),
   getHealth: () => fetchJson<{ status: string; version?: string; runtime_current?: boolean }>('/api/v1/health'),
   getRegions: () => fetchJson<RegionItem[]>('/api/v1/regions'),
   getBangladeshBasemap: () =>

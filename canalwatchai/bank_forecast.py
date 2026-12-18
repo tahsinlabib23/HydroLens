@@ -1035,7 +1035,7 @@ def forecast_transect(
         rate_basis = f"Sentinel-2 seasonal: {rate_basis}"
     if rate_basis.endswith("no-change"):
         recent_rate, rate_basis = _recent_median_rate(t, y)
-    method = str(region.get("bank_forecast_method", "half_trend"))
+    method = str(region.get("bank_forecast_method", "no_change" if region.get("river") == "jamuna" else "half_trend"))
     central_rate = HALF_TREND_FACTOR * recent_rate if method == "half_trend" else 0.0
     backtest = _half_trend_backtest(t, y)
     sigma_eff = float(backtest["rmse_m"]) if backtest.get("rmse_m") else max(sigma_legacy, 15.0)
@@ -1174,8 +1174,8 @@ def forecast_transect(
         "transect_length_m": round(transect_len, 1),
         "coordinates_wgs84": coordinates,
         "caveat": (
-            "Statistical screening forecast from observed JRC & Sentinel water edges (half-trend baseline). "
-            "Bands come from this transect's own walk-forward errors. Positive shift moves toward the land-side "
+            f"Statistical screening forecast from observed JRC & Sentinel water edges ({method.replace('_', '-')} baseline). "
+            "Bands reflect historical bank movement and model uncertainty. Positive shift moves toward the land-side "
             "endpoint. Satellite water edges are not surveyed banklines; not an official BWDB forecast."
         ),
         "measured": measured,

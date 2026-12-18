@@ -53,7 +53,8 @@ def _region(region_id: str) -> dict[str, Any] | None:
 
 
 # ------------------------------------------------------------------ issue
-def issue_all() -> None:
+def issue_all() -> int:
+    failures = 0
     from sqlalchemy import select
 
     from canalwatchai import canal_fill_forecast, flood_forecast
@@ -66,13 +67,16 @@ def issue_all() -> None:
             fc = flood_forecast.forecast_region(r)
             print(f"issue flood {r['id']}: {'logged' if fl.record('flood', r['id'], fc) else 'not available'}", flush=True)
         except Exception as exc:
+            failures += 1
             print(f"issue flood {r['id']}: failed {type(exc).__name__}", flush=True)
         if r.get("module") == "canalwatch":
             try:
                 fc = canal_fill_forecast.forecast_region(r)
                 print(f"issue canal {r['id']}: {'logged' if fl.record('canal_fill', r['id'], fc) else 'not available'}", flush=True)
             except Exception as exc:
+                failures += 1
                 print(f"issue canal {r['id']}: failed {type(exc).__name__}", flush=True)
+    return failures
 
 
 # ------------------------------------------------------------------ flood
@@ -104,7 +108,8 @@ def score_flood(row: dict[str, Any], today: date) -> tuple[str, dict[str, Any]] 
         if q is None:
             continue
         event = bool(rp2 and q >= rp2)
-        obs_tier = "severe" if rp5 and q >= rp5 else ("warning" if event else "normal")
+        trigger = p.get("warning_threshold_m3s") or rp2
+        obs_tier = "severe" if rp5 and q >= rp5 else ("warning" if trigger and q >= trigger else "normal")
         scored.append({**l, "observed_m3s": q, "event_rp2": event, "observed_tier": obs_tier,
                        "abs_err_m3s": abs(l["q_median_m3s"] - q) if l.get("q_median_m3s") is not None else None,
                        "brier": (float(l["p_rp2"]) - float(event)) ** 2 if l.get("p_rp2") is not None else None})
@@ -246,7 +251,7 @@ def write_report(card: dict[str, Any]) -> None:
         lines.append(f"| {m} | {c['pending']} | {c['partial']} | {c['scored']} | {c['unscorable']} |")
     if card["flood_by_lead"]:
         lines += ["", "## Flood (against later GloFAS discharge, not gauges)", "",
-                  "| Lead day | Days | 2-yr events | Mean forecast chance | Event rate | Brier | Median error (m³/s) | Warning hits / false alarms / misses |",
+                  "| Lead day | Days | 2-yr events | Mean forecast chance | Event rate | Brier | Median error (m³/s) | Issued trigger hits / false alarms / misses |",
                   "|---|---|---|---|---|---|---|---|"]
         for lead, s in card["flood_by_lead"].items():
             lines.append(f"| {lead} | {s['n']} | {s['events']} | {s['mean_prob_pct']}% | {s['event_rate_pct']}% | {s['brier']} | "
@@ -269,8 +274,7 @@ def main() -> None:
     ap.add_argument("--today", type=date.fromisoformat, default=None, help=argparse.SUPPRESS)
     args = ap.parse_args()
     init_db()
-    if args.issue:
-        issue_all()
+    failures = issue_all() if args.issue else 0
     today = args.today or datetime.now(fl.BANGLADESH_TZ).date()
     for row in fl.rows():
         if row["status"] not in ("pending", "partial"):
@@ -278,6 +282,7 @@ def main() -> None:
         try:
             res = SCORERS[row["model"]](row, today)
         except Exception as exc:
+            failures += 1
             print(f"score {row['model']} {row['region_id']} {row['issued_on']}: error {type(exc).__name__}: {exc}", flush=True)
             continue
         if res:
@@ -288,7 +293,11 @@ def main() -> None:
     (OUT / "scorecard.json").write_text(json.dumps(card, indent=1), encoding="utf-8")
     write_report(card)
     print(json.dumps(card["rows"]))
+    if failures:
+        raise SystemExit(1)
 
 
 if __name__ == "__main__":
-    main()
+    from canalwatchai.refresh_status import track_run
+    with track_run("daily" if "--issue" in sys.argv else "scoring"):
+        main()

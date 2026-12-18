@@ -12,10 +12,36 @@ import { AlertTriangle, Droplets, Layers, MapPin, Waves } from 'lucide-react';
 import { api } from '../../api/client';
 import type { ModuleId, RegionItem } from '../../types/canalwatch';
 import { InfoTip } from '../common/InfoTip';
+import { ChartTable } from '../common/ChartTable';
 
 interface ForecastSuiteCardsProps {
   region: RegionItem | null;
   activeModule: ModuleId;
+  lang?: 'en' | 'bn';
+}
+
+const TIER_BN: Record<string, string> = {
+  normal: 'কম', low: 'কম', watch: 'মাঝারি', moderate: 'মাঝারি', warning: 'উচ্চ', high: 'উচ্চ', severe: 'খুব উচ্চ', critical: 'খুব উচ্চ',
+};
+
+/** In Bangla mode, English-only server text folds away (the Bangla line above it gives the gist). */
+function EnDetail({ bn, className, children }: { bn: boolean; className: string; children: React.ReactNode }) {
+  if (!bn) return <div className={className}>{children}</div>;
+  return (
+    <details className="text-xs">
+      <summary className="cursor-pointer font-semibold text-slate-600 w-fit" lang="bn">ইংরেজিতে পুরো ব্যাখ্যা</summary>
+      <div lang="en" className={`mt-1 ${className}`}>{children}</div>
+    </details>
+  );
+}
+
+/** One Bangla line per card that says, in plain words, whether a result is available. */
+function BnStatus({ children }: { children: React.ReactNode }) {
+  return (
+    <p lang="bn" className="text-sm font-semibold text-ink bg-emerald-50 border border-emerald-200 rounded-xl px-3 py-2">
+      {children}
+    </p>
+  );
 }
 
 function tierBadge(tier?: string) {
@@ -41,7 +67,11 @@ const floodScoreLabels: Record<string, string> = {
   severe: 'Very high',
 };
 
-export function ForecastSuiteCards({ region, activeModule }: ForecastSuiteCardsProps) {
+export function ForecastSuiteCards({ region, activeModule, lang = 'en' }: ForecastSuiteCardsProps) {
+  const bn = lang === 'bn';
+  const tt = (en: string, b: string) => (bn ? b : en);
+  // English-only detail blocks are marked so screen readers switch voice in Bangla mode
+  const enOnly = bn ? 'en' : undefined;
   const [flood, setFlood] = useState<any>(null);
   const [floodLoading, setFloodLoading] = useState(false);
   const [canal, setCanal] = useState<any>(null);
@@ -94,17 +124,17 @@ export function ForecastSuiteCards({ region, activeModule }: ForecastSuiteCardsP
             </div>
             <div>
               <h3 className="text-base font-bold text-ink inline-flex items-center gap-1.5">
-                Will the river reach its flood level? (next 14 days)
-                <InfoTip text="Uses the forecast flow of the nearest big river, rain falling upstream, how wet the soil already is, how often this place flooded before, and the homes nearby. (Sources: GloFAS, JRC, OpenStreetMap.)" />
+                {tt('Will the river reach its flood level? (next 14 days)', 'নদী কি বিপদসীমায় পৌঁছাবে? (আগামী ১৪ দিন)')}
+                <InfoTip text={tt('Uses the forecast flow of the nearest big river, rain falling upstream, how wet the soil already is, how often this place flooded before, and the homes nearby. (Sources: GloFAS, JRC, OpenStreetMap.)', 'কাছের বড় নদীর প্রবাহের পূর্বাভাস, উজানের বৃষ্টি, মাটি কতটা ভেজা, এখানে আগে কত বার বন্যা হয়েছে এবং আশেপাশের ঘরবাড়ি দেখে হিসাব করা হয়। (উৎস: GloFAS, JRC, ওপেনস্ট্রিটম্যাপ)')} />
               </h3>
               <p className="text-xs text-slate-500 mt-0.5">
-                Based on how much water the main river carries, rain upstream and how wet the soil is near <strong>{region?.label || 'this area'}</strong>.
+                {tt('Based on how much water the main river carries, rain upstream and how wet the soil is near', 'মূল নদীতে কত পানি, উজানের বৃষ্টি ও মাটি কতটা ভেজা তার ভিত্তিতে, এলাকা:')} <strong>{region?.label || tt('this area', 'এই এলাকা')}</strong>.
               </p>
               <p className="text-xs text-slate-700 mt-1">
-                This is about the river level, not which land goes under water: fields and homes can flood days
-                after the river peaks, or not at all behind embankments. Experimental; see{' '}
-                <a href="/forecast-skill" className="font-bold underline">Jamuna forecast evidence</a>
-                {' '}or the <a href="https://ffwc.gov.bd/" className="font-bold underline">official FFWC warnings</a>.
+                {tt('This is about the river level, not which land goes under water: fields and homes can flood days after the river peaks, or not at all behind embankments. Experimental; see',
+                  'এটি নদীর পানির উচ্চতা নিয়ে, কোন জমি ডুববে তা নয়: নদীর পানি সর্বোচ্চ হওয়ার কয়েক দিন পরে মাঠ ও ঘর ডুবতে পারে, আবার বাঁধের ভেতরে নাও ডুবতে পারে। পরীক্ষামূলক; দেখুন')}{' '}
+                <a href="/forecast-skill" className="font-bold underline">{tt('Jamuna forecast evidence', 'যমুনার পূর্বাভাসের প্রমাণ')}</a>
+                {' '}{tt('or the', 'অথবা')} <a href="https://ffwc.gov.bd/" className="font-bold underline">{tt('official FFWC warnings', 'বন্যা পূর্বাভাস ও সতর্কীকরণ কেন্দ্রের সরকারি সতর্কবার্তা')}</a>.
               </p>
             </div>
           </div>
@@ -113,13 +143,15 @@ export function ForecastSuiteCards({ region, activeModule }: ForecastSuiteCardsP
             <div className="flex flex-wrap items-center gap-2">
               {flood.snapped_channel_coordinate?.snapped_from_center && (
                 <span className="px-2 py-0.5 rounded-full bg-sky-50 text-sky-800 border border-sky-200 text-2xs font-bold">
-                  Main-Channel Snapped
+                  {tt('Uses the main river channel', 'মূল নদীখাত ধরে হিসাব')}
                 </span>
               )}
               <span className={`px-2.5 py-1 rounded-full text-xs font-extrabold capitalize ${tierBadge(flood.peak_risk_tier)}`}>
-                {floodScoreLabels[flood.peak_risk_tier] || 'Model score'} ·{' '}
-                {flood.model_mode === 'glofas_rp2_exceedance_v4'
-                  ? `${Math.round(flood.peak_risk_score)}% chance river passes its 2-yr flood level`
+                {bn ? (TIER_BN[String(flood.peak_risk_tier || '').toLowerCase()] || 'মডেল স্কোর') : (floodScoreLabels[flood.peak_risk_tier] || 'Model score')} ·{' '}
+                {flood.model_mode === 'glofas_danger_equivalent_v5'
+                  ? tt(`${Math.round(flood.peak_risk_score)}% chance of reaching the estimated danger level`, `আনুমানিক বিপদসীমায় পৌঁছানোর সম্ভাবনা ${Math.round(flood.peak_risk_score)}%`)
+                  : flood.model_mode === 'glofas_rp2_exceedance_v4'
+                  ? tt(`${Math.round(flood.peak_risk_score)}% chance river passes its 2-yr flood level`, `২ বছরে একবারের বন্যার উচ্চতা পেরোনোর সম্ভাবনা ${Math.round(flood.peak_risk_score)}%`)
                   : `${Math.round(flood.peak_risk_score)}/100`}
               </span>
               {flood.statistical_outlook?.status === 'available' && (
@@ -127,7 +159,7 @@ export function ForecastSuiteCards({ region, activeModule }: ForecastSuiteCardsP
                   className="px-2 py-0.5 rounded-full bg-slate-50 text-slate-700 border border-slate-200 text-2xs font-bold"
                   title={flood.statistical_outlook.notice}
                 >
-                  Statistical outlook · 1d {Math.round(100 * flood.statistical_outlook.exceedance_probability['1d'])}% ·
+                  {tt('Statistical outlook', 'পরিসংখ্যানভিত্তিক ধারণা')} · 1d {Math.round(100 * flood.statistical_outlook.exceedance_probability['1d'])}% ·
                   3d {Math.round(100 * flood.statistical_outlook.exceedance_probability['3d'])}% ·
                   7d {Math.round(100 * flood.statistical_outlook.exceedance_probability['7d'])}%
                 </span>
@@ -139,7 +171,7 @@ export function ForecastSuiteCards({ region, activeModule }: ForecastSuiteCardsP
                     .map(([k, v]: [string, any]) => `${k.replace(/_/g, ' ').replace(/\b\w/g, (c) => c.toUpperCase())}: 7d ${v?.['7d'] ?? '—'} mm`)
                     .join(' · ')}
                 >
-                  NE Flash-Flood Rain
+                  {tt('NE flash-flood rain', 'উত্তর-পূর্বের আকস্মিক বন্যার বৃষ্টি')}
                 </span>
               )}
               {flood.statistical_outlook?.status === 'available' &&
@@ -148,7 +180,7 @@ export function ForecastSuiteCards({ region, activeModule }: ForecastSuiteCardsP
                     className="px-2 py-0.5 rounded-full bg-amber-50 text-amber-800 border border-amber-200 text-2xs font-bold"
                     title="Calibrated probability of exceeding the Mar–May 2-year Haor flash-flood level (pre-monsoon RP2)"
                   >
-                    Haor flash-flood (Mar–May) · 1d{' '}
+                    {tt('Haor flash-flood (Mar–May)', 'হাওরের আকস্মিক বন্যা (মার্চ–মে)')} · 1d{' '}
                     {Math.round(100 * flood.statistical_outlook.premonsoon_exceedance_probability['1d'])}% · 3d{' '}
                     {Math.round(100 * flood.statistical_outlook.premonsoon_exceedance_probability['3d'])}% · 7d{' '}
                     {Math.round(100 * flood.statistical_outlook.premonsoon_exceedance_probability['7d'])}%
@@ -158,40 +190,49 @@ export function ForecastSuiteCards({ region, activeModule }: ForecastSuiteCardsP
           )}
         </div>
 
+        {bn && !floodLoading && (
+          <BnStatus>
+            {flood?.status === 'available'
+              ? `নদীর পানির পূর্বাভাস পাওয়া যাচ্ছে। আগামী ১৪ দিনে ঝুঁকি: ${TIER_BN[String(flood.peak_risk_tier || '').toLowerCase()] || 'অজানা'}` +
+                (flood.peak_risk_score != null ? ` (${Math.round(flood.peak_risk_score)}%)।` : '।') +
+                ' এটি নদীর পানির উচ্চতা, কোন জমি ডুববে তা নয়। সরকারি সতর্কবার্তার জন্য বন্যা পূর্বাভাস ও সতর্কীকরণ কেন্দ্র (FFWC) দেখুন।'
+              : 'এই মুহূর্তে এই এলাকার নদীর পূর্বাভাস পাওয়া যাচ্ছে না। পরে আবার দেখুন, অথবা বন্যা পূর্বাভাস ও সতর্কীকরণ কেন্দ্র (FFWC) দেখুন।'}
+          </BnStatus>
+        )}
         {floodLoading ? (
-          <div className="h-24 rounded-xl bg-slate-50 animate-pulse grid place-items-center text-xs text-slate-500">
-            Loading the 14-day river and rain forecast…
+          <div className="h-24 rounded-xl bg-slate-50 animate-pulse grid place-items-center text-xs text-slate-500" role="status">
+            {tt('Loading the 14-day river and rain forecast…', '১৪ দিনের নদী ও বৃষ্টির পূর্বাভাস আনা হচ্ছে…')}
           </div>
         ) : flood?.status === 'available' ? (
           <>
-            <div className="p-3 rounded-xl bg-sky-50/60 border border-sky-200/80 text-xs text-slate-800 leading-relaxed">
+            <EnDetail bn={bn} className="p-3 rounded-xl bg-sky-50/60 border border-sky-200/80 text-xs text-slate-800 leading-relaxed">
               {flood.plain_summary}
-            </div>
+            </EnDetail>
 
             <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 text-xs">
               <div className="p-3 rounded-xl bg-slate-50 border border-slate-200/70">
-                <div className="text-2xs font-bold text-slate-600">Highest river flow, next 14 days</div>
+                <div className="text-2xs font-bold text-slate-600">{tt('Highest river flow, next 14 days', 'আগামী ১৪ দিনে নদীর সর্বোচ্চ প্রবাহ')}</div>
                 <div className="font-extrabold text-slate-900 mt-0.5">
                   {flood.peak_discharge_m3s != null ? `${Number(flood.peak_discharge_m3s).toLocaleString()} m³/s` : '—'}
                 </div>
                 <div className="text-2xs text-slate-500 capitalize">
-                  {flood.discharge_trend || 'steady'} · {flood.peak_discharge_date?.slice(5)}
+                  {bn ? ({ rising: 'বাড়ছে', falling: 'কমছে', steady: 'স্থির' } as Record<string, string>)[flood.discharge_trend || 'steady'] || flood.discharge_trend : (flood.discharge_trend || 'steady')} · {flood.peak_discharge_date?.slice(5)}
                 </div>
               </div>
               <div className="p-3 rounded-xl bg-slate-50 border border-slate-200/70">
-                <div className="text-2xs font-bold text-slate-600">Rain here + upstream (7 days)</div>
+                <div className="text-2xs font-bold text-slate-600">{tt('Rain here + upstream (7 days)', 'এখানে ও উজানে বৃষ্টি (৭ দিন)')}</div>
                 <div className="font-extrabold text-slate-900 mt-0.5">
-                  {flood.rain_7d_forecast_mm ?? 0} mm here · {flood.upstream_7d_rain_mm ?? '—'} mm upstream
+                  {tt(`${flood.rain_7d_forecast_mm ?? 0} mm here · ${flood.upstream_7d_rain_mm ?? '—'} mm upstream`, `এখানে ${flood.rain_7d_forecast_mm ?? 0} মিমি · উজানে ${flood.upstream_7d_rain_mm ?? '—'} মিমি`)}
                 </div>
                 <div className="text-2xs text-slate-500 truncate">
-                  {flood.upstream_station_name || `Soil wetness ${flood.soil_saturation_api_mm ?? 0} mm`}
+                  {flood.upstream_station_name || tt(`Soil wetness ${flood.soil_saturation_api_mm ?? 0} mm`, `মাটির আর্দ্রতা ${flood.soil_saturation_api_mm ?? 0} মিমি`)}
                 </div>
               </div>
               <div className="p-3 rounded-xl bg-slate-50 border border-slate-200/70">
                 <div className="text-2xs font-bold text-slate-500">
                   {flood.historical_thresholds?.rp2_m3s != null
-                    ? 'River full to the banks (happens every ~2 years)'
-                    : 'High flow (top 5% of days)'}
+                    ? tt('River full to the banks (happens every ~2 years)', 'নদী কানায় কানায় (প্রায় ২ বছরে একবার হয়)')
+                    : tt('High flow (top 5% of days)', 'উচ্চ প্রবাহ (সবচেয়ে বেশি ৫% দিন)')}
                 </div>
                 <div className="font-extrabold text-slate-900 mt-0.5">
                   {flood.historical_thresholds?.rp2_m3s != null
@@ -202,17 +243,17 @@ export function ForecastSuiteCards({ region, activeModule }: ForecastSuiteCardsP
                 </div>
                 <div className="text-2xs text-slate-500">
                   {flood.historical_thresholds?.q95_m3s != null
-                    ? `High flow ${Number(flood.historical_thresholds.q95_m3s).toLocaleString()} m³/s · under water ${flood.jrc_water_occurrence_pct ?? 0}% of the time`
-                    : `Under water ${flood.jrc_water_occurrence_pct ?? 0}% of the time (1984–2024)`}
+                    ? tt(`High flow ${Number(flood.historical_thresholds.q95_m3s).toLocaleString()} m³/s · under water ${flood.jrc_water_occurrence_pct ?? 0}% of the time`, `উচ্চ প্রবাহ ${Number(flood.historical_thresholds.q95_m3s).toLocaleString()} ঘনমিটার/সেকেন্ড · ${flood.jrc_water_occurrence_pct ?? 0}% সময় পানির নিচে`)
+                    : tt(`Under water ${flood.jrc_water_occurrence_pct ?? 0}% of the time (1984–2024)`, `১৯৮৪–২০২৪ সালে ${flood.jrc_water_occurrence_pct ?? 0}% সময় পানির নিচে`)}
                 </div>
               </div>
               <div className="p-3 rounded-xl bg-slate-50 border border-slate-200/70">
-                <div className="text-2xs font-bold text-slate-600">People in the flood area</div>
+                <div className="text-2xs font-bold text-slate-600">{tt('People in the flood area', 'বন্যা এলাকার মানুষ')}</div>
                 <div className="font-extrabold text-slate-900 mt-0.5">
-                  ~{(flood.exposure?.estimated_residents ?? 0).toLocaleString()} people
+                  ~{(flood.exposure?.estimated_residents ?? 0).toLocaleString()} {tt('people', 'জন')}
                 </div>
                 <div className="text-2xs text-slate-500">
-                  {(flood.exposure?.buildings ?? 0).toLocaleString()} buildings · {flood.exposure?.schools ?? 0} schools
+                  {(flood.exposure?.buildings ?? 0).toLocaleString()} {tt('buildings', 'ভবন')} · {flood.exposure?.schools ?? 0} {tt('schools', 'স্কুল')}
                 </div>
               </div>
             </div>
@@ -232,36 +273,35 @@ export function ForecastSuiteCards({ region, activeModule }: ForecastSuiteCardsP
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <div className="font-bold flex items-center gap-1.5">
                     <AlertTriangle className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
-                    <span>{flood.haor_advisory.headline}</span>
+                    <span lang={bn ? 'bn' : undefined}>{bn ? ({ high: 'হাওরে আকস্মিক বন্যার সতর্কতা', watch: 'হাওরে আকস্মিক বন্যার নজরদারি', low: 'হাওরে আকস্মিক বন্যার ঝুঁকি কম' } as Record<string, string>)[flood.haor_advisory.tier] || 'হাওরের আকস্মিক বন্যার পূর্বাভাস এখন পাওয়া যাচ্ছে না' : flood.haor_advisory.headline}</span>
                   </div>
                   <div className="flex flex-wrap items-center gap-1.5 text-2xs font-bold">
                     <span className="px-2 py-0.5 rounded-full bg-white/80 border border-black/10">
-                      {flood.haor_advisory.lead_hours}h lead
+                      {tt(`${flood.haor_advisory.lead_hours}h lead`, `${flood.haor_advisory.lead_hours} ঘণ্টা আগে`)}
                     </span>
                     {flood.haor_advisory.active_season && flood.haor_advisory.prob_72h != null && (
                       <span className="px-2 py-0.5 rounded-full bg-white/80 border border-black/10">
-                        72-hour chance {Math.round(100 * flood.haor_advisory.prob_72h)}%
+                        {tt('72-hour chance', '৭২ ঘণ্টায় সম্ভাবনা')} {Math.round(100 * flood.haor_advisory.prob_72h)}%
                       </span>
                     )}
                     {flood.haor_advisory.meghalaya_rain_3d_mm != null && (
                       <span className="px-2 py-0.5 rounded-full bg-white/80 border border-black/10">
-                        Hill rain forecast (Meghalaya): {flood.haor_advisory.meghalaya_rain_3d_mm} mm in 3 days ·{' '}
-                        {flood.haor_advisory.meghalaya_rain_7d_mm ?? '—'} mm in 7 days
+                        {tt('Hill rain forecast (Meghalaya)', 'পাহাড়ি বৃষ্টির পূর্বাভাস (মেঘালয়)')}: {flood.haor_advisory.meghalaya_rain_3d_mm} {tt('mm in 3 days', 'মিমি ৩ দিনে')} ·{' '}
+                        {flood.haor_advisory.meghalaya_rain_7d_mm ?? '—'} {tt('mm in 7 days', 'মিমি ৭ দিনে')}
                       </span>
                     )}
                     {flood.haor_advisory.past_upstream_rain_3d_mm != null && (
                       <span className="px-2 py-0.5 rounded-full bg-white/80 border border-black/10">
-                        Rain upstream, past 3 / 7 days: {flood.haor_advisory.past_upstream_rain_3d_mm} /{' '}
-                        {flood.haor_advisory.past_upstream_rain_7d_mm ?? '—'} mm
+                        {tt('Rain upstream, past 3 / 7 days', 'উজানে গত ৩ / ৭ দিনের বৃষ্টি')}: {flood.haor_advisory.past_upstream_rain_3d_mm} /{' '}
+                        {flood.haor_advisory.past_upstream_rain_7d_mm ?? '—'} {tt('mm', 'মিমি')}
                       </span>
                     )}
                   </div>
                 </div>
-                <p className="leading-relaxed opacity-90">{flood.haor_advisory.farmer_guidance}</p>
+                <p lang={enOnly} className="leading-relaxed opacity-90">{flood.haor_advisory.farmer_guidance}</p>
                 {flood.haor_advisory.active_season && (
                   <p className="text-2xs opacity-80">
-                    The warning level comes from the flash-flood model's 72-hour chance (40% or more = warning, 20% or more = watch).
-                    Hill rain is shown for context only.
+                    {tt("The warning level comes from the flash-flood model's 72-hour chance (40% or more = warning, 20% or more = watch). Hill rain is shown for context only.", 'সতর্কতার মাত্রা আসে আকস্মিক বন্যা মডেলের ৭২ ঘণ্টার সম্ভাবনা থেকে (৪০% বা বেশি = সতর্কতা, ২০% বা বেশি = নজরদারি)। পাহাড়ি বৃষ্টি শুধু প্রসঙ্গের জন্য দেখানো হয়েছে।')}
                   </p>
                 )}
               </div>
@@ -269,7 +309,7 @@ export function ForecastSuiteCards({ region, activeModule }: ForecastSuiteCardsP
 
             {flood.statistical_outlook?.status === 'available' && flood.statistical_outlook?.forecast_rain_mm && (
               <div className="px-3 py-2 rounded-xl bg-indigo-50/70 border border-indigo-200/80 text-xs text-indigo-950 flex flex-wrap items-center justify-between gap-2">
-                <span className="font-bold">Northeast Flash-Flood Hill Rain (7d forecast):</span>
+                <span className="font-bold">{tt('Northeast flash-flood hill rain (7-day forecast):', 'উত্তর-পূর্বের পাহাড়ি বৃষ্টি (৭ দিনের পূর্বাভাস):')}</span>
                 <span className="font-mono text-xs">
                   {Object.entries(flood.statistical_outlook.forecast_rain_mm)
                     .map(([name, sums]: [string, any]) => {
@@ -287,23 +327,23 @@ export function ForecastSuiteCards({ region, activeModule }: ForecastSuiteCardsP
                   <div className="p-3 rounded-xl bg-slate-50 border border-slate-200/70 space-y-2">
                     <div className="flex flex-wrap items-center justify-between gap-1.5">
                       <span className="text-2xs font-bold text-slate-500">
-                        How big past floods were{flood.historical_thresholds.source ? ` (${flood.historical_thresholds.source})` : ''}
+                        {tt('How big past floods were', 'আগের বন্যা কত বড় ছিল')}{flood.historical_thresholds.source ? ` (${flood.historical_thresholds.source})` : ''}
                       </span>
                       {flood.return_period_assessment?.label && (
                         <span className={`px-2 py-0.5 rounded-full text-2xs font-bold capitalize ${tierBadge(flood.return_period_assessment.category)}`}>
-                          {flood.return_period_assessment.label}
+                          {bn ? ({ extreme: '২০ বছরের বেশি মাত্রার বন্যা', severe: '১০–২০ বছরের মাত্রার বন্যা', major: '৫–১০ বছরের মাত্রার বন্যা', bankfull: '২–৫ বছরের মাত্রা, নদী কানায় কানায়', normal: '২ বছরের বন্যার নিচে' } as Record<string, string>)[flood.return_period_assessment.category] || flood.return_period_assessment.label : flood.return_period_assessment.label}
                         </span>
                       )}
                     </div>
                     <div className="grid grid-cols-4 gap-1.5 text-xs">
                       <div className="rounded-lg bg-white border border-slate-200/70 px-2 py-1">
-                        <div className="text-2xs text-slate-500">2-yr</div>
+                        <div className="text-2xs text-slate-500">{tt('2-yr', '২ বছরে')}</div>
                         <div className="font-bold text-slate-900">
                           {Number(flood.historical_thresholds.rp2_m3s).toLocaleString()}
                         </div>
                       </div>
                       <div className="rounded-lg bg-white border border-slate-200/70 px-2 py-1">
-                        <div className="text-2xs text-slate-500">5-yr</div>
+                        <div className="text-2xs text-slate-500">{tt('5-yr', '৫ বছরে')}</div>
                         <div className="font-bold text-slate-900">
                           {flood.historical_thresholds.rp5_m3s != null
                             ? Number(flood.historical_thresholds.rp5_m3s).toLocaleString()
@@ -311,7 +351,7 @@ export function ForecastSuiteCards({ region, activeModule }: ForecastSuiteCardsP
                         </div>
                       </div>
                       <div className="rounded-lg bg-white border border-slate-200/70 px-2 py-1">
-                        <div className="text-2xs text-slate-500">10-yr</div>
+                        <div className="text-2xs text-slate-500">{tt('10-yr', '১০ বছরে')}</div>
                         <div className="font-bold text-slate-900">
                           {flood.historical_thresholds.rp10_m3s != null
                             ? Number(flood.historical_thresholds.rp10_m3s).toLocaleString()
@@ -319,7 +359,7 @@ export function ForecastSuiteCards({ region, activeModule }: ForecastSuiteCardsP
                         </div>
                       </div>
                       <div className="rounded-lg bg-white border border-slate-200/70 px-2 py-1">
-                        <div className="text-2xs text-slate-500">20-yr</div>
+                        <div className="text-2xs text-slate-500">{tt('20-yr', '২০ বছরে')}</div>
                         <div className="font-bold text-slate-900">
                           {flood.historical_thresholds.rp20_m3s != null
                             ? Number(flood.historical_thresholds.rp20_m3s).toLocaleString()
@@ -329,12 +369,12 @@ export function ForecastSuiteCards({ region, activeModule }: ForecastSuiteCardsP
                     </div>
                     {flood.historical_thresholds.historical_peak_m3s != null && (
                       <div className="text-2xs text-slate-500">
-                        Record peak ({flood.historical_thresholds.historical_peak_year}):{' '}
+                        {tt('Record peak', 'সর্বোচ্চ রেকর্ড')} ({flood.historical_thresholds.historical_peak_year}):{' '}
                         <strong className="text-slate-700">
                           {Number(flood.historical_thresholds.historical_peak_m3s).toLocaleString()} m³/s
                         </strong>
                         {flood.return_period_assessment?.peak_vs_rp2_pct != null
-                          ? ` · 14d forecast peak is ${flood.return_period_assessment.peak_vs_rp2_pct}% of 2-yr flood`
+                          ? tt(` · 14d forecast peak is ${flood.return_period_assessment.peak_vs_rp2_pct}% of 2-yr flood`, ` · ১৪ দিনের সর্বোচ্চ পূর্বাভাস ২ বছরের বন্যার ${flood.return_period_assessment.peak_vs_rp2_pct}%`)
                           : ''}
                       </div>
                     )}
@@ -345,7 +385,7 @@ export function ForecastSuiteCards({ region, activeModule }: ForecastSuiteCardsP
                   <div className="p-3 rounded-xl bg-slate-50 border border-slate-200/70 space-y-1.5">
                     <div className="flex flex-wrap items-center justify-between gap-1.5">
                       <span className="text-2xs font-bold text-slate-500">
-                        Nearest BWDB Benchmark Gauge
+                        {tt('Nearest BWDB water-level gauge', 'কাছের পাউবো পানি-মাপক স্টেশন')}
                       </span>
                       <span className="px-2 py-0.5 rounded-full bg-white border border-slate-200 text-2xs font-bold text-slate-700">
                         {flood.nearest_bwdb_station.station_id} · {flood.nearest_bwdb_station.distance_km} km
@@ -356,24 +396,24 @@ export function ForecastSuiteCards({ region, activeModule }: ForecastSuiteCardsP
                       <span className="font-normal text-slate-500"> · {flood.nearest_bwdb_station.basin}</span>
                     </div>
                     <div className="text-xs text-slate-700">
-                      Danger Level: <strong>{flood.nearest_bwdb_station.danger_level_m_pwd} mPWD</strong>
+                      {tt('Danger level', 'বিপদসীমা')}: <strong>{flood.nearest_bwdb_station.danger_level_m_pwd} mPWD</strong>
                       {' · '}
-                      Record High: <strong>{flood.nearest_bwdb_station.recorded_highest_level_m_pwd} mPWD</strong>
+                      {tt('Record high', 'সর্বোচ্চ রেকর্ড')}: <strong>{flood.nearest_bwdb_station.recorded_highest_level_m_pwd} mPWD</strong>
                     </div>
                     <div className="flex flex-wrap items-center justify-between gap-1 text-2xs text-slate-500 pt-0.5">
                       <span>
-                        Static BWDB benchmark ·{' '}
+                        {tt('Fixed BWDB reference', 'পাউবোর নির্দিষ্ট মান')} ·{' '}
                         <a
                           href={flood.emergency_hotlines?.ffwc_portal || 'https://ffwc.gov.bd/'}
                           target="_blank"
                           rel="noreferrer"
                           className="font-bold underline text-sky-700"
                         >
-                          Live water level on FFWC
+                          {tt('Live water level on FFWC', 'FFWC-তে এখনকার পানির উচ্চতা')}
                         </a>
                       </span>
                       <span className="font-semibold text-slate-700">
-                        Emergency {flood.emergency_hotlines?.national_emergency || '999'} · Disaster IVR {flood.emergency_hotlines?.disaster_early_warning_ivr || '1090'}
+                        {tt('Emergency', 'জরুরি')} {flood.emergency_hotlines?.national_emergency || '999'} · {tt('Disaster warning line', 'দুর্যোগ সতর্কবার্তা')} {flood.emergency_hotlines?.disaster_early_warning_ivr || '1090'}
                       </span>
                     </div>
                   </div>
@@ -388,23 +428,22 @@ export function ForecastSuiteCards({ region, activeModule }: ForecastSuiteCardsP
               return (
                 <div className={`p-3 rounded-xl border text-xs space-y-1.5 ${above ? 'bg-amber-50 border-amber-200' : 'bg-slate-50 border-slate-200/70'}`}>
                   <div className="flex flex-wrap items-center justify-between gap-1.5">
-                    <span className="text-2xs font-bold text-slate-500">FFWC Danger-Level Outlook</span>
+                    <span className="text-2xs font-bold text-slate-500">{tt('FFWC danger-level outlook', 'FFWC বিপদসীমার ধারণা')}</span>
                     <span className={`px-2 py-0.5 rounded-full text-2xs font-bold ${above ? 'bg-amber-100 text-amber-800' : 'bg-emerald-100 text-emerald-800'}`}>
-                      {above ? `Likely above on ${dl.days_likely_above} of 14 days` : 'Not expected to reach'}
+                      {above ? tt(`Likely above on ${dl.days_likely_above} of 14 days`, `১৪ দিনের মধ্যে ${dl.days_likely_above} দিন বিপদসীমার উপরে থাকতে পারে`) : tt('Not expected to reach', 'পৌঁছানোর আশঙ্কা নেই')}
                     </span>
                   </div>
                   <div className="font-bold text-slate-900">
                     {dl.station_name}
-                    <span className="font-normal text-slate-500"> · danger level {dl.danger_level_m_pwd} mPWD</span>
+                    <span className="font-normal text-slate-500"> · {tt('danger level', 'বিপদসীমা')} {dl.danger_level_m_pwd} mPWD</span>
                   </div>
                   <div className="text-xs text-slate-700">
-                    Danger level ≈ <strong>{Number(dl.threshold_m3s).toLocaleString()} m³/s</strong> ({dl.multiple_of_rp2} × 2-yr flood)
-                    {above && dl.first_day_likely_above ? <> · first day <strong>{dl.first_day_likely_above}</strong></> : null}
-                    {pct != null ? <> · peak chance <strong>{pct}%</strong></> : null}
+                    {tt('Danger level', 'বিপদসীমা')} ≈ <strong>{Number(dl.threshold_m3s).toLocaleString()} m³/s</strong> ({dl.multiple_of_rp2} × {tt('2-yr flood', '২ বছরের বন্যা')})
+                    {above && dl.first_day_likely_above ? <> · {tt('first day', 'প্রথম দিন')} <strong>{dl.first_day_likely_above}</strong></> : null}
+                    {pct != null ? <> · {tt('peak chance', 'সর্বোচ্চ সম্ভাবনা')} <strong>{pct}%</strong></> : null}
                   </div>
                   <div className="text-2xs text-slate-500">
-                    Discharge equivalent of the FFWC danger level, fitted on {dl.years_tested} years of FFWC annual reports
-                    {dl.fit_basis ? ` (${dl.fit_basis})` : ''}. Screening only; check FFWC for official warnings.
+                    {tt(`Discharge equivalent of the FFWC danger level, fitted on ${dl.years_tested} years of FFWC annual reports${dl.fit_basis ? ` (${dl.fit_basis})` : ''}. Screening only; check FFWC for official warnings.`, `FFWC বিপদসীমার সমান প্রবাহ, ${dl.years_tested} বছরের FFWC বার্ষিক প্রতিবেদন থেকে হিসাব। শুধু প্রাথমিক ধারণা; সরকারি সতর্কবার্তার জন্য FFWC দেখুন।`)}
                   </div>
                 </div>
               );
@@ -425,7 +464,7 @@ export function ForecastSuiteCards({ region, activeModule }: ForecastSuiteCardsP
                     <YAxis tick={{ fontSize: 12 }} />
                     <Tooltip
                       formatter={(val: any, name: any) => [
-                        `${Number(val).toLocaleString()} ${name === 'risk' ? (flood?.model_mode === 'glofas_rp2_exceedance_v4' ? '% chance river passes 2-yr flood level' : '/100') : 'm³/s'}`,
+                        `${Number(val).toLocaleString()} ${name === 'risk' ? (flood?.model_mode === 'glofas_danger_equivalent_v5' ? '% chance of reaching estimated danger level' : flood?.model_mode === 'glofas_rp2_exceedance_v4' ? '% chance river passes 2-yr flood level' : '/100') : 'm³/s'}`,
                         name === 'median' ? 'Typical river flow' : name === 'p75' ? 'High-end river flow' : 'Chance of flood level',
                       ]}
                     />
@@ -435,21 +474,32 @@ export function ForecastSuiteCards({ region, activeModule }: ForecastSuiteCardsP
                 </ResponsiveContainer>
               </div>
             )}
+            <ChartTable
+              lang={lang}
+              caption={tt('River flow forecast by day', 'দিনভিত্তিক নদীর প্রবাহের পূর্বাভাস')}
+              columns={[
+                { key: 'day', label: tt('Date', 'তারিখ') },
+                { key: 'median', label: tt('Middle forecast (m³/s)', 'মাঝামাঝি পূর্বাভাস (ঘনমিটার/সেকেন্ড)') },
+                { key: 'p75', label: tt('Higher forecast (m³/s)', 'বেশি হলে (ঘনমিটার/সেকেন্ড)') },
+                { key: 'risk', label: tt('Risk score', 'ঝুঁকি স্কোর') },
+              ]}
+              rows={floodSeries}
+            />
             {(flood.daily_series || []).some((d: any) => d.forecast_confidence === 'low') && (
               <div className="text-2xs text-slate-500">
-                How sure: days 1–7 fairly reliable, days 8–11 less so, days 12–14 close to a guess (checked on past Jamuna forecasts).
+                {tt('How sure: days 1–7 fairly reliable, days 8–11 less so, days 12–14 close to a guess (checked on past Jamuna forecasts).', 'কতটা নিশ্চিত: ১–৭ দিন মোটামুটি নির্ভরযোগ্য, ৮–১১ দিন কম, ১২–১৪ দিন প্রায় অনুমান (যমুনার আগের পূর্বাভাসে যাচাই করা)।')}
               </div>
             )}
           </>
         ) : (
           <div className="text-xs text-slate-500 bg-slate-50 rounded-xl p-3 border border-slate-200/70">
-            {flood?.notice || 'Live flood discharge feed unavailable right now.'}
+            <span lang={enOnly}>{flood?.notice || 'Live flood discharge feed unavailable right now.'}</span>
           </div>
         )}
       </div>
 
       {/* 2. Automatic 2D Riverbank Erosion Map Card (when river scans / masks exist) */}
-      {(erosionLoading || erosion2d?.status === 'available') && (
+      {activeModule !== 'canalwatch' && (erosionLoading || erosion2d?.status === 'available') && (
         <div className={`bg-white border rounded-2xl p-5 shadow-sm space-y-3 ${!isCanalPrimary ? 'border-char-500/35 ring-1 ring-char-500/10' : 'border-emerald-950/10'}`}>
           <div className="flex flex-wrap items-start justify-between gap-2">
             <div className="flex items-start gap-3">
@@ -458,11 +508,11 @@ export function ForecastSuiteCards({ region, activeModule }: ForecastSuiteCardsP
               </div>
               <div>
                 <h3 className="text-base font-bold text-ink inline-flex items-center gap-1.5">
-                  Where the riverbank has been washed away
-                  <InfoTip text="Finds where the river has eaten into the land across the whole area, and counts the homes and people behind the 5 fastest-moving bends." />
+                  {tt('Where the riverbank has been washed away', 'কোথায় নদীর তীর ভেঙেছে')}
+                  <InfoTip text={tt('Finds where the river has eaten into the land across the whole area, and counts the homes and people behind the 5 fastest-moving bends.', 'পুরো এলাকায় নদী কোথায় জমি ভেঙেছে তা খোঁজে, আর সবচেয়ে দ্রুত সরতে থাকা ৫টি বাঁকের পেছনের ঘরবাড়ি ও মানুষ গোনে।')} />
                 </h3>
                 <p className="text-xs text-slate-500 mt-0.5">
-                  {'Comparing the riverbank line in satellite images over several years'}
+                  {tt('Comparing the riverbank line in satellite images over several years', 'কয়েক বছরের স্যাটেলাইট ছবিতে নদীর তীররেখা তুলনা')}
                   {erosion2d?.period ? ` · ${erosion2d.period[0]} → ${erosion2d.period[1]} (${erosion2d.span_years} yrs)` : ''}
                 </p>
               </div>
@@ -481,28 +531,33 @@ export function ForecastSuiteCards({ region, activeModule }: ForecastSuiteCardsP
 
           {erosionLoading ? (
             <div className="h-16 rounded-xl bg-slate-50 animate-pulse grid place-items-center text-xs text-slate-500">
-              Finding where the bank moved and who lives nearby…
+              {tt('Finding where the bank moved and who lives nearby…', 'তীর কোথায় সরেছে ও আশেপাশে কারা থাকেন তা খোঁজা হচ্ছে…')}
             </div>
           ) : (
             <>
-              <div className="p-3 rounded-xl bg-orange-50/60 border border-orange-200/80 text-xs text-slate-800">
+              {bn && (
+                <BnStatus>
+                  {`${erosion2d.period ? `${erosion2d.period[0]} থেকে ${erosion2d.period[1]}: ` : ''}প্রায় ${erosion2d.total_eroded_ha} হেক্টর তীর ভেঙেছে এবং ${erosion2d.total_accreted_ha} হেক্টর নতুন চর জেগেছে।`}
+                </BnStatus>
+              )}
+              <EnDetail bn={bn} className="p-3 rounded-xl bg-orange-50/60 border border-orange-200/80 text-xs text-slate-800">
                 {erosion2d.plain_summary}
-              </div>
+              </EnDetail>
               {erosion2d.top_cutting_bends?.length > 0 && (
                 <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2">
                   {erosion2d.top_cutting_bends.map((b: any) => (
                     <div key={`${b.rank}-${b.lat}-${b.lon}`} className="p-3 rounded-xl bg-slate-50 border border-slate-200/80 text-xs space-y-1">
                       <div className="flex items-center justify-between">
-                        <span className="font-extrabold text-slate-900">Bend #{b.rank} · ~{b.retreat_rate_m_yr} m/yr</span>
+                        <span className="font-extrabold text-slate-900">{tt(`Bend #${b.rank} · ~${b.retreat_rate_m_yr} m/yr`, `বাঁক #${b.rank} · বছরে ~${b.retreat_rate_m_yr} মিটার`)}</span>
                         <span className="px-2 py-0.5 rounded-full bg-red-100 text-red-800 font-bold text-2xs">
                           -{b.eroded_ha} ha
                         </span>
                       </div>
                       <div className="text-xs text-slate-700">
-                        Behind bank: <strong>{b.buildings_at_risk}</strong> bldgs · ~<strong>{b.residents_at_risk}</strong> residents
+                        {tt('Behind bank', 'তীরের পেছনে')}: <strong>{b.buildings_at_risk}</strong> {tt('buildings', 'ভবন')} · ~<strong>{b.residents_at_risk}</strong> {tt('residents', 'বাসিন্দা')}
                       </div>
                       <div className="text-2xs text-slate-500 font-mono">
-                        {b.lat}°N, {b.lon}°E · {b.schools_at_risk} school(s)
+                        {b.lat}°N, {b.lon}°E · {b.schools_at_risk} {tt('school(s)', 'স্কুল')}
                       </div>
                     </div>
                   ))}
@@ -522,17 +577,30 @@ export function ForecastSuiteCards({ region, activeModule }: ForecastSuiteCardsP
             </div>
             <div>
               <h3 className="text-base font-bold text-ink inline-flex items-center gap-1.5">
-                Canals likely to hold less water (next 6–12 months)
-                <InfoTip text="Looks only along mapped canals. Combines how the water changed since 2018, an AI model and how built-up the area is. (OpenStreetMap canal lines, 80 m wide.)" />
+                {tt('Canal water: measured loss and 12-month outlook', 'খালের পানি: মাপা পরিবর্তন ও ১২ মাসের ধারণা')}
+                <InfoTip text={tt('Looks only along mapped canals (OpenStreetMap canal lines). The measured loss compares two images about a year apart. The outlook combines how the water changed since 2018, an experimental AI model and how built-up the area is.', 'শুধু ম্যাপ করা খাল বরাবর দেখে (ওপেনস্ট্রিটম্যাপ)। মাপা পরিবর্তন প্রায় এক বছরের ব্যবধানে দুই ছবি তুলনা করে। ধারণাটি ২০১৮ থেকে পানির পরিবর্তন, একটি পরীক্ষামূলক এআই মডেল ও এলাকা কতটা নির্মিত তা মিলিয়ে তৈরি।')} />
               </h3>
               <p className="text-xs text-slate-500 mt-0.5">
-                Forecasts where canal water area is likely to shrink. This includes seasonal fields, sandbars and silt, not only filling: on 353 image-checked points it could not single out real encroachment.
+                {tt('First: where the canal water signal dropped in the past year (measured; often muddy water, so check on the ground). Then an experimental outlook for the next 12 months, which also picks up seasonal fields, sandbars and silt and has not been shown to pick out real filling.', 'প্রথমে: গত বছরে খালের কোথায় পানির সংকেত কমেছে (মাপা; প্রায়ই ঘোলা পানি, তাই মাঠে যাচাই করুন)। তারপর আগামী ১২ মাসের একটি পরীক্ষামূলক ধারণা, যাতে মৌসুমি জমি, চর ও পলিও ধরা পড়ে এবং আসল ভরাট আলাদা করতে পারে বলে প্রমাণিত নয়।')}
               </p>
               <details className="mt-1.5 text-xs text-slate-600">
-                <summary className="cursor-pointer font-bold text-teal-800">What the canal layers tell you, and how to use them</summary>
-                <ul className="mt-1 ml-4 list-disc space-y-1">
+                <summary className="cursor-pointer font-bold text-teal-800">{tt('What the canal layers tell you, and how to use them', 'খালের স্তরগুলো কী বলে, কীভাবে ব্যবহার করবেন')}</summary>
+                {bn && (
+                  <ul lang="bn" className="mt-1 ml-4 list-disc space-y-1">
+                    <li><b>পানির সংকেত কমেছে</b> (এই কার্ডের উপরের ঘর): প্রায় এক বছরের ব্যবধানে দুই ছবির মধ্যে ম্যাপ করা খালের ২০ মিটারের মধ্যে যেখানে পানির সংকেত কমেছে। হাতে যাচাই করা ৫০৯টি বিন্দুতে এমন প্রতি ৩টির প্রায় ১টি আসল ভরাট বা জলজ উদ্ভিদ ছিল (বাকিগুলো বেশিরভাগ ঘোলা পানি)। কোথায় যাবেন তা বাছতে ব্যবহার করুন।</li>
+                    <li><b>১২ মাসে পানি কমার ঝুঁকি</b> (পরীক্ষামূলক; মানচিত্রে কমলা/লাল): আগামী বছর কোথায় খালে পানি কম দেখা যেতে পারে। খনন, নিষ্কাশন ও বর্ষার জলাবদ্ধতা পরিকল্পনায় কাজে লাগে। এটি অবৈধ ভরাটকে পলি, মৌসুমি জমি বা চর থেকে আলাদা করতে পারে না।</li>
+                    <li><b>পুকুর / জলাভূমির পানি হারানোর তালিকা</b> (মানচিত্রে বেগুনি): জলপথের পাশের পুকুর ও জলাভূমি (০.৩–১০০ হেক্টর), যা গত বছর বেশিরভাগ সময় পানি ছিল কিন্তু এরপর প্রায় পানি নেই। উচ্চ-রেজোলিউশনের ছবিতে যাচাইয়ে প্রায় ১০টির ৪টি আসল ভরাট বা উদ্ভিদে ঢাকা ছিল; তাই এটি পরিদর্শনের তালিকা, প্রমাণ নয়।</li>
+                    <li><b>কীভাবে কাজে লাগে:</b> সিটি কর্পোরেশন, রাজউক, পরিবেশ অধিদপ্তর ও পাউবো সব খাল-পুকুর না খুঁজে একটি ক্রমানুসার তালিকা থেকে শুরু করতে পারে। পুকুর ও জলাভূমির মতো প্রাকৃতিক জলাধার খেলার মাঠ, উন্মুক্ত স্থান, উদ্যান ও প্রাকৃতিক জলাধার সংরক্ষণ আইন ২০০০ দ্বারা সুরক্ষিত, আর এগুলো হারালে শহরে জলাবদ্ধতা বাড়ে। প্রায় ৩০ মিটারের চেয়ে সরু খাল বিনামূল্যের ১০ মিটার স্যাটেলাইটে নির্ভরযোগ্যভাবে বোঝা যায় না।</li>
+                  </ul>
+                )}
+                <ul lang={enOnly} className={bn ? 'hidden' : 'mt-1 ml-4 list-disc space-y-1'}>
                   <li>
-                    <b>12-mo water-shrink risk</b> (this card, orange/red map patches): where satellites are likely to see less canal
+                    <b>Water signal dropped</b> (this card, top box): where the water signal fell between two images about a year
+                    apart, within 20 m of mapped canals. On 509 hand-checked points about 1 in 3 such places were real filling or
+                    plant cover (most others were muddy water). Use it to pick places to visit.
+                  </li>
+                  <li>
+                    <b>12-mo water-shrink risk</b> (experimental; orange/red map patches): where satellites may see less canal
                     water next year. Good for planning dredging, drainage and monsoon water-logging checks, because shrinking water
                     area means less room for rain run-off. It does not tell illegal filling apart from silt, seasonal fields or sandbars.
                   </li>
@@ -557,19 +625,19 @@ export function ForecastSuiteCards({ region, activeModule }: ForecastSuiteCardsP
             <div className="flex flex-wrap items-center gap-2">
               {canal.osm_corridor_masked && (
                 <span className="px-2 py-0.5 rounded-full bg-teal-50 text-teal-800 border border-teal-200 text-2xs font-bold">
-                  Only along mapped canals
+                  {tt('Only along mapped canals', 'শুধু ম্যাপ করা খাল বরাবর')}
                 </span>
               )}
-              {canal.ml_honest_evaluation?.leave_one_pilot_out?.mlp?.auc != null && (
+              {canal.forecast_status === 'experimental' && (
                 <span
-                  className="px-2 py-0.5 rounded-full bg-violet-50 text-violet-800 border border-violet-200 text-2xs font-bold"
-                  title="Held-out test on canal sites the model never trained on. Labels are threshold rules, not field-checked encroachment."
+                  className="px-2 py-0.5 rounded-full bg-amber-50 text-amber-800 border border-amber-200 text-2xs font-bold"
+                  title={`On ${canal.forecast_validation?.points_checked ?? 81} hand-checked canal points the 12-month outlook scored ${canal.forecast_validation?.auc_real_vs_water_and_fields ?? 0.45} at telling real filling from water and fields (0.5 = a guess).`}
                 >
-                  Accuracy on new places: {Number(canal.ml_honest_evaluation.leave_one_pilot_out.mlp.auc).toFixed(2)} (0.5 = guess, 1 = perfect)
+                  {tt('12-month outlook: experimental', '১২ মাসের ধারণা: পরীক্ষামূলক')}
                 </span>
               )}
               <span className={`px-2.5 py-1 rounded-full text-xs font-extrabold capitalize ${tierBadge(canal.overall_risk_tier)}`}>
-                {canal.overall_risk_tier} · {Math.round(canal.overall_risk_score)}/100
+                {tt('Outlook', 'ধারণা')}: {bn ? TIER_BN[String(canal.overall_risk_tier || '').toLowerCase()] || canal.overall_risk_tier : canal.overall_risk_tier} · {Math.round(canal.overall_risk_score)}/100
               </span>
             </div>
           )}
@@ -577,31 +645,59 @@ export function ForecastSuiteCards({ region, activeModule }: ForecastSuiteCardsP
 
         {canalLoading ? (
           <div className="h-24 rounded-xl bg-slate-50 animate-pulse grid place-items-center text-xs text-slate-500">
-            Calculating canal filling &amp; vegetation choking forecast…
+            {tt('Calculating the canal water check…', 'খালের পানির হিসাব করা হচ্ছে…')}
           </div>
         ) : canal?.status === 'available' ? (
           <>
-            <div className="p-3 rounded-xl bg-teal-50/60 border border-teal-200/80 text-xs text-slate-800 leading-relaxed">
+            {bn && (
+              <BnStatus>
+                {canal.detected_water_loss?.available
+                  ? `${canal.detected_water_loss.before_date} থেকে ${canal.detected_water_loss.after_date}: ম্যাপ করা খালের পাশে প্রায় ${Number(canal.detected_water_loss.water_lost_ha).toFixed(2)} হেক্টরে পানির সংকেত কমেছে। যাচাইয়ে এমন প্রতি ৩টির প্রায় ১টি আসল ভরাট বা জলজ উদ্ভিদ ছিল; বাকিগুলো ঘোলা পানি। মাঠে যাচাই করুন। `
+                  : 'এই খালে প্রায় এক বছরের ব্যবধানে দুটি ছবির তুলনা এখনো নেই। '}
+                {'১২ মাসের ধারণাটি পরীক্ষামূলক, আসল ভরাট আলাদা করতে পারে বলে প্রমাণিত নয়।'}
+              </BnStatus>
+            )}
+            {canal.detected_water_loss?.available && (
+              <div className="p-3.5 rounded-xl bg-white border-2 border-teal-300 space-y-1">
+                <div className="text-2xs font-bold text-teal-800">
+                  {tt('Water signal dropped along mapped canals', 'ম্যাপ করা খালের পাশে পানির সংকেত কমেছে')} · {canal.detected_water_loss.before_date} → {canal.detected_water_loss.after_date}
+                </div>
+                <div className="text-lg font-extrabold text-slate-900">
+                  {Number(canal.detected_water_loss.water_lost_ha).toFixed(2)} ha
+                  <span className="text-xs font-semibold text-slate-600"> · {tt('about', 'প্রায়')} {Math.round(Number(canal.detected_water_loss.water_lost_katha))} {tt('katha', 'কাঠা')}</span>
+                </div>
+                <div className="text-xs text-slate-600 leading-relaxed">
+                  {bn ? 'মাপা পরিবর্তন, পূর্বাভাস নয়। হাতে যাচাই করা ৫০৯টি বিন্দুতে এমন প্রতি ৩টির প্রায় ১টি আসল ভরাট বা জলজ উদ্ভিদ ছিল; বাকিগুলো বেশিরভাগ ঘোলা পানি। মাঠে যাচাইয়ের তালিকা হিসেবে ব্যবহার করুন, ভরাটের প্রমাণ হিসেবে নয়। মানচিত্রের পাশের বড় সংখ্যাটি পুরো এলাকায় যেখানে পানি আর দেখা যায়নি তা গোনে; এটি শুধু খালের কিনারা যেখানে সংকেত অনেক কমেছে।' : <>
+                  Measured, not forecast. On {canal.detected_water_loss.validation?.points_checked ?? 509} hand-checked points, about 1 in 3
+                  places like this were real filling or plant cover; most others were still water that looked muddy. Use it as a list of
+                  places to check on the ground, not as proof of filling. The map panel's larger figure counts every spot in the
+                  whole area where water was no longer seen; this one counts only canal edges where the water signal fell sharply.
+                  </>}
+                </div>
+              </div>
+            )}
+
+            <EnDetail bn={bn} className="p-3 rounded-xl bg-teal-50/60 border border-teal-200/80 text-xs text-slate-800 leading-relaxed">
               {canal.plain_summary}
-            </div>
+            </EnDetail>
 
             {(canal.narrowing_rate_basis || canal.change_signal_source) && (
-              <div className="text-xs text-slate-600 space-y-0.5">
+              <EnDetail bn={bn} className="text-xs text-slate-600 space-y-0.5">
                 {canal.narrowing_rate_basis && (
                   <div>
-                    <strong>Narrowing rate:</strong> {canal.narrowing_rate_ha_yr != null ? `${canal.narrowing_rate_ha_yr} ha/yr · ` : ''}
+                    <strong>{tt('Narrowing rate', 'সরু হওয়ার হার')}:</strong> {canal.narrowing_rate_ha_yr != null ? `${canal.narrowing_rate_ha_yr} ha/yr · ` : ''}
                     {canal.narrowing_rate_basis}
                   </div>
                 )}
                 {canal.change_signal_source && (
                   <div>
-                    <strong>Fill and choke evidence:</strong> {canal.change_signal_source}
+                    <strong>{tt('Fill and plant evidence', 'ভরাট ও উদ্ভিদের প্রমাণ')}:</strong> {canal.change_signal_source}
                     {canal.short_interval_pairs_excluded_from_rate
                       ? ` · ${canal.short_interval_pairs_excluded_from_rate} short-interval screen(s) not used for rates`
                       : ''}
                   </div>
                 )}
-              </div>
+              </EnDetail>
             )}
 
             <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
@@ -609,7 +705,7 @@ export function ForecastSuiteCards({ region, activeModule }: ForecastSuiteCardsP
                 <div className="flex items-center justify-between text-xs">
                   <span className="font-bold text-slate-800 inline-flex items-center gap-1">
                     <AlertTriangle className="w-3.5 h-3.5 text-amber-600" />
-                    Illegal Earth / Concrete Filling Risk
+                    {tt('Bare ground / possible fill signal', 'খোলা মাটি / সম্ভাব্য ভরাটের সংকেত')}
                   </span>
                   <span className={`px-2 py-0.5 rounded-full text-2xs font-extrabold capitalize ${tierBadge(canal.earth_fill_risk_tier)}`}>
                     {Math.round(canal.earth_fill_risk_score)}/100
@@ -619,9 +715,9 @@ export function ForecastSuiteCards({ region, activeModule }: ForecastSuiteCardsP
                   <div className={`h-full rounded-full ${barColor(canal.earth_fill_risk_score)}`} style={{ width: `${Math.min(100, canal.earth_fill_risk_score)}%` }} />
                 </div>
                 <div className="text-xs text-slate-500">
-                  Corridor fill: <strong>{canal.drivers?.latest_bare_fill_ha ?? 0} ha</strong>
+                  {tt('Along the canal', 'খাল বরাবর')}: <strong>{canal.drivers?.latest_bare_fill_ha ?? 0} ha</strong>
                   {canal.ml_fill_prob_pct != null
-                    ? ` · ML chance of fill within ~12 months of the ${canal.latest_scan_date} scan: ${canal.ml_fill_prob_pct}%${canal.ml_probabilities_calibrated ? ' (calibrated)' : ''}`
+                    ? tt(` · experimental model: ${canal.ml_fill_prob_pct}% chance this water shrinks within ~12 months of the ${canal.latest_scan_date} scan`, ` · পরীক্ষামূলক মডেল: ${canal.latest_scan_date} পর্যবেক্ষণের ~১২ মাসের মধ্যে পানি কমার সম্ভাবনা ${canal.ml_fill_prob_pct}%`)
                     : ''}
                 </div>
               </div>
@@ -630,7 +726,7 @@ export function ForecastSuiteCards({ region, activeModule }: ForecastSuiteCardsP
                 <div className="flex items-center justify-between text-xs">
                   <span className="font-bold text-slate-800 inline-flex items-center gap-1">
                     <Droplets className="w-3.5 h-3.5 text-emerald-700" />
-                    Vegetation / Hyacinth Choking Risk
+                    {tt('Plants / hyacinth signal', 'উদ্ভিদ / কচুরিপানার সংকেত')}
                   </span>
                   <span className={`px-2 py-0.5 rounded-full text-2xs font-extrabold capitalize ${tierBadge(canal.vegetation_choking_risk_tier)}`}>
                     {Math.round(canal.vegetation_choking_risk_score)}/100
@@ -640,29 +736,34 @@ export function ForecastSuiteCards({ region, activeModule }: ForecastSuiteCardsP
                   <div className={`h-full rounded-full ${barColor(canal.vegetation_choking_risk_score)}`} style={{ width: `${Math.min(100, canal.vegetation_choking_risk_score)}%` }} />
                 </div>
                 <div className="text-xs text-slate-500">
-                  Corridor veg: <strong>{canal.drivers?.latest_vegetation_blockage_ha ?? 0} ha</strong>
+                  {tt('Along the canal', 'খাল বরাবর')}: <strong>{canal.drivers?.latest_vegetation_blockage_ha ?? 0} ha</strong>
                   {canal.ml_choke_prob_pct != null
-                    ? ` · ML chance of choking within ~12 months of the ${canal.latest_scan_date} scan: ${canal.ml_choke_prob_pct}%${canal.ml_probabilities_calibrated ? ' (calibrated)' : ''}`
+                    ? tt(` · experimental model: ${canal.ml_choke_prob_pct}% chance of more plants within ~12 months of the ${canal.latest_scan_date} scan`, ` · পরীক্ষামূলক মডেল: ~১২ মাসে উদ্ভিদ বাড়ার সম্ভাবনা ${canal.ml_choke_prob_pct}%`)
                     : ''}
                 </div>
               </div>
             </div>
 
             {canal.projections?.length > 0 && (
+              <div className="text-2xs text-slate-500">
+                <strong>{tt('Scenarios, not forecasts:', 'সম্ভাব্য দৃশ্য, পূর্বাভাস নয়:')}</strong> {tt('the past loss rate carried forward. The ranges are a rough guide and have not been tested.', 'আগের হারে চললে কী হতে পারে। সীমাগুলো মোটামুটি ধারণা, পরীক্ষিত নয়।')}
+              </div>
+            )}
+            {canal.projections?.length > 0 && (
               <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 text-xs">
                 {canal.projections.map((p: any) => (
-                  <div key={p.horizon} className="p-3 rounded-xl bg-emerald-50/50 border border-emerald-200/70">
-                    <div className="text-2xs font-bold text-emerald-800">{p.label}</div>
+                  <div key={p.horizon} className="p-3 rounded-xl bg-slate-50 border border-dashed border-slate-300">
+                    <div className="text-2xs font-bold text-emerald-800">{bn ? (p.horizon === '6_months' ? 'আগের হারে চললে ৬ মাসে' : 'আগের হারে চললে ১ বছরে') : p.label}</div>
                     <div className="text-base font-extrabold text-slate-900 mt-0.5">
                       -{Number(p.projected_loss_ha).toFixed(2)} ha
                     </div>
                     <div className="text-2xs text-slate-600">
-                      ~{p.projected_loss_katha} katha ({p.band_ha?.[0]}–{p.band_ha?.[1]} ha)
+                      ~{p.projected_loss_katha} {tt('katha', 'কাঠা')} · {tt('rough range', 'মোটামুটি সীমা')} {p.band_ha?.[0]}–{p.band_ha?.[1]} ha
                     </div>
                   </div>
                 ))}
                 <div className="p-3 rounded-xl bg-slate-50 border border-slate-200/80">
-                  <div className="text-2xs font-bold text-slate-600">Time to 25% Loss</div>
+                  <div className="text-2xs font-bold text-slate-600">{tt('Time to 25% loss (scenario)', '২৫% কমতে কত সময় (দৃশ্য)')}</div>
                   <div className="text-base font-extrabold text-slate-900 mt-0.5">
                     {canal.estimated_years_to_25pct_loss != null ? `${canal.estimated_years_to_25pct_loss} yrs` : 'Slow / Stable'}
                   </div>
@@ -676,7 +777,7 @@ export function ForecastSuiteCards({ region, activeModule }: ForecastSuiteCardsP
             {canal.top_hotspots?.length > 0 && (
               <div className="space-y-1.5">
                 <div className="text-xs font-bold text-slate-500">
-                  Top Priority Canal Inspection Spots
+                  {tt('Places to inspect first', 'আগে যেখানে পরিদর্শন করবেন')}
                 </div>
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
                   {canal.top_hotspots.slice(0, 4).map((hs: any) => (
@@ -685,14 +786,14 @@ export function ForecastSuiteCards({ region, activeModule }: ForecastSuiteCardsP
                         <span className="font-bold text-slate-900">#{hs.rank} </span>
                         <span className="text-slate-700">
                           {hs.threat_type === 'earth_or_built_fill'
-                            ? 'Earth / Built Fill'
+                            ? tt('Bare ground (possible fill)', 'খোলা মাটি (সম্ভাব্য ভরাট)')
                             : hs.threat_type === 'vegetation_choking'
-                              ? 'Veg Choking'
-                              : 'Water Loss'}
+                              ? tt('Plants', 'উদ্ভিদ')
+                              : tt('Water no longer seen', 'পানি আর দেখা যায়নি')}
                         </span>
                         {hs.lat != null && hs.lon != null && (
                           <div className="text-2xs text-slate-500 font-mono">
-                            {hs.lat}°N, {hs.lon}°E · {hs.area_katha} katha
+                            {hs.lat}°N, {hs.lon}°E · {hs.area_katha} {tt('katha', 'কাঠা')}
                           </div>
                         )}
                       </div>
@@ -707,7 +808,7 @@ export function ForecastSuiteCards({ region, activeModule }: ForecastSuiteCardsP
           </>
         ) : (
           <div className="text-xs text-slate-500 bg-slate-50 rounded-xl p-3 border border-slate-200/70">
-            {canal?.notice || 'Run a satellite scan to generate canal filling & choking risk predictions.'}
+            {bn ? 'এই এলাকার খালের হিসাব এখন পাওয়া যাচ্ছে না। আগে একটি স্যাটেলাইট পর্যবেক্ষণ চালাতে হবে।' : (canal?.notice || 'Run a satellite scan first to see canal water changes here.')}
           </div>
         )}
       </div>

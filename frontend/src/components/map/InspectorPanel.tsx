@@ -247,11 +247,11 @@ export function InspectorPanel({
                       </>
                     )}
                     <strong className="text-red-700">{formatHectares(metrics.water_to_land_change?.area_hectares)}</strong>{' '}
-                    {canalMode ? 'খালের পানি হারিয়েছে (ভরাট বা আটকে যাওয়া হতে পারে)' : 'নতুন চর জেগেছে'} এবং{' '}
+                    {canalMode ? 'এলাকায় আগে পানি ছিল, পরের ছবিতে আর দেখা যায়নি (কারণ নিশ্চিত নয়: মৌসুমি পরিবর্তন, জলজ উদ্ভিদ বা ভরাট)' : 'নতুন চর জেগেছে'} এবং{' '}
                     <strong className="text-cyan-700">{formatHectares(metrics.new_water_extent?.area_hectares)}</strong>{' '}
                     {canalMode ? 'নতুন পানি দেখা গেছে' : 'তীর ভেঙেছে বা নতুন পানি এসেছে'}
                     {activeExp
-                      ? `, আশেপাশে ${Number(activeExp.buildings || 0).toLocaleString()}টি ভবন ও ${activeExp.schools || 0}টি স্কুল।`
+                      ? `। আশেপাশে ${Number(activeExp.buildings || 0).toLocaleString()}টি ভবন ও ${activeExp.schools || 0}টি স্কুল আছে (কাছে, ক্ষতিগ্রস্ত নিশ্চিত নয়)।`
                       : '।'}
                   </>
                 ) : (
@@ -265,11 +265,11 @@ export function InspectorPanel({
                       <>Satellites found{' '}</>
                     )}
                     <strong className="text-red-700">{formatHectares(metrics.water_to_land_change?.area_hectares)}</strong> of{' '}
-                    {canalMode ? 'canal water lost (maybe filled or blocked)' : 'new sandbar or char land'} and{' '}
+                    {canalMode ? 'where water was seen before but not in the later image (cause unconfirmed: seasonal change, plants or filling)' : 'new sandbar or char land'} and{' '}
                     <strong className="text-cyan-700">{formatHectares(metrics.new_water_extent?.area_hectares)}</strong> of{' '}
                     {canalMode ? 'new water' : 'riverbank washed away or new water'}
                     {activeExp
-                      ? ` near ${Number(activeExp.buildings || 0).toLocaleString()} buildings and ${activeExp.schools || 0} school(s).`
+                      ? `. ${Number(activeExp.buildings || 0).toLocaleString()} buildings and ${activeExp.schools || 0} school(s) are nearby (near, not confirmed affected).`
                       : '.'}
                   </>
                 )}
@@ -278,7 +278,7 @@ export function InspectorPanel({
               <div className="grid grid-cols-2 gap-2 pt-0.5">
                 <div className="rounded-lg bg-white border border-red-200/70 p-2.5">
                   <div className="text-2xs font-bold text-red-700">
-                    {canalMode ? tt('Maybe filled', 'সম্ভাব্য ভরাট') : tt('New sandbar', 'নতুন চর')}
+                    {canalMode ? tt('Water no longer seen', 'পানি আর দেখা যায়নি') : tt('New sandbar', 'নতুন চর')}
                   </div>
                   <div className="text-base font-extrabold text-slate-900 mt-0.5">
                     {formatHectares(metrics.water_to_land_change?.area_hectares)}
@@ -333,11 +333,12 @@ export function InspectorPanel({
                   RISK_BADGE[activeExp.risk_tier] || 'bg-slate-600 text-white'
                 }`}
               >
-                {bnMode ? `ঝুঁকি: ${({ critical: 'অতি উচ্চ', high: 'উচ্চ', moderate: 'মাঝারি', low: 'কম' } as Record<string, string>)[activeExp.risk_tier] || activeExp.risk_tier}` : `${activeExp.risk_tier} risk`}
+                {bnMode ? `যাচাইয়ের অগ্রাধিকার: ${({ critical: 'অতি উচ্চ', high: 'উচ্চ', moderate: 'মাঝারি', low: 'কম' } as Record<string, string>)[activeExp.risk_tier] || activeExp.risk_tier}` : `Check priority: ${activeExp.risk_tier}`}
               </span>
             </div>
 
-            <div className="text-2xs text-slate-500">{exposureScopeLabel}. {tt('Source: OpenStreetMap.', 'উৎস: ওপেনস্ট্রিটম্যাপ।')}</div>
+            <div className="text-2xs text-slate-600">{exposureScopeLabel}. {tt('Source: OpenStreetMap.', 'উৎস: ওপেনস্ট্রিটম্যাপ।')}{' '}
+              {tt('These are near the change, not confirmed damaged. The priority says where to check first.', 'এগুলো পরিবর্তনের কাছে আছে, ক্ষতি নিশ্চিত নয়। অগ্রাধিকার বলে কোথায় আগে যাচাই করবেন।')}</div>
 
             <div className="grid grid-cols-2 gap-2">
               <div className="rounded-lg bg-white border border-amber-200/70 p-2">

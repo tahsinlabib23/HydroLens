@@ -88,6 +88,8 @@ BANK_BAND_Z_KIND = {"braided": (3.66, 0.61), "char": (3.60, 0.69)}
 REGIONS = {
     "sariakandi": {
         "river": "jamuna",
+        "bank_forecast_method": "no_change",
+        "bank_forecast_note": "No change is the central estimate. Jamuna hindcast error was 54.1 m with no change versus 58.5 m with half-trend. Erosion remains possible.",
         "bank_band_z": BANK_BAND_Z["jamuna"],
         "label": "Sariakandi · Jamuna",
         "module": "charlife",
@@ -99,6 +101,8 @@ REGIONS = {
     },
     "kazipur": {
         "river": "jamuna",
+        "bank_forecast_method": "no_change",
+        "bank_forecast_note": "No change is the central estimate. Jamuna hindcast error was 54.1 m with no change versus 58.5 m with half-trend. Erosion remains possible.",
         "bank_band_z": BANK_BAND_Z["jamuna"],
         "label": "Kazipur · Jamuna",
         "module": "charlife",

@@ -100,3 +100,11 @@ def test_canal_mlp_normalisation_has_no_nodata_leak():
     for key in ("mean", "std"):
         vals = [float(v) for v in state[key]]
         assert all(abs(v) < 10 for v in vals), f"{key} looks contaminated by nodata: {vals}"
+
+
+def test_canal_forecast_marks_outlook_experimental_and_projections_as_scenarios():
+    from canalwatchai import canal_fill_forecast as c
+
+    assert c.FORECAST_VALIDATION["auc_real_vs_water_and_fields"] < 0.6
+    assert c.DETECTION_VALIDATION["flagged_real"] <= c.DETECTION_VALIDATION["flagged"]
+    assert 0.0 < c.DETECT_SUBPIXEL_LOSS < 1.0

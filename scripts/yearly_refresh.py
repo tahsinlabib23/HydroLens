@@ -180,7 +180,7 @@ def step_erosion(today: date, force: bool, dry: bool) -> dict:
         tail = f"{tail}\nOSM bank protection: {'ok' if ok_p else 'failed'} {tail_p[-200:]}"
         ok_r, tail_r = run([PY, "-u", "scripts/build_bank_risk_strips.py"], TIMEOUTS["erosion"])
         tail = f"{tail}\nbank-risk strips: {'ok' if ok_r else 'failed'} {tail_r[-300:]}"
-        ok = ok and ok_r
+        ok = ok and ok_s and ok_r
     return {"status": "ok" if ok else "failed", "newer_masks": newer, "detail": tail}
 
 
@@ -217,8 +217,13 @@ def main() -> None:
             log(f"    detail: {str(res['detail'])[-500:]}")
     if not args.dry_run:
         STATUS.write_text(json.dumps(status, indent=1), encoding="utf-8")
-    log("refresh end")
+    failed = any(step["status"] == "failed" for step in status["steps"].values())
+    log("refresh failed" if failed else "refresh finished")
+    if failed:
+        raise SystemExit(1)
 
 
 if __name__ == "__main__":
-    main()
+    from canalwatchai.refresh_status import track_run
+    with track_run("preview" if "--dry-run" in sys.argv else "weekly"):
+        main()

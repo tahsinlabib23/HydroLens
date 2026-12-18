@@ -3,6 +3,7 @@ import { createPortal } from 'react-dom';
 import { Printer, X } from 'lucide-react';
 import type { AnalysisSummary, ModuleId, RegionItem } from '../../types/canalwatch';
 import { dhakaIsoDate } from '../../utils/format';
+import { useDialogFocus } from '../../hooks/useDialogFocus';
 
 interface ExecutiveBriefModalProps {
   open: boolean;
@@ -29,13 +30,11 @@ export function ExecutiveBriefModal({ open, region, activeModule, analysis, onCl
   useEffect(() => {
     if (!open) return;
     document.body.classList.add('printing-brief');
-    const onKey = (e: KeyboardEvent) => e.key === 'Escape' && onClose();
-    window.addEventListener('keydown', onKey);
     return () => {
       document.body.classList.remove('printing-brief');
-      window.removeEventListener('keydown', onKey);
     };
-  }, [open, onClose]);
+  }, [open]);
+  const sheetRef = useDialogFocus<HTMLDivElement>(open, onClose);
 
   if (!open) return null;
 
@@ -69,12 +68,10 @@ export function ExecutiveBriefModal({ open, region, activeModule, analysis, onCl
   return createPortal(
     <div
       className="brief-overlay fixed inset-0 z-50 bg-slate-950/50 grid place-items-center p-4 overflow-y-auto"
-      role="dialog"
-      aria-modal="true"
-      aria-labelledby="brief-title"
       onClick={(e) => e.target === e.currentTarget && onClose()}
     >
-      <div className="brief-sheet bg-white rounded-2xl border border-surface-line shadow-2xl max-w-2xl w-full max-h-[calc(100dvh-2rem)] overflow-y-auto">
+      <div ref={sheetRef} tabIndex={-1} role="dialog" aria-modal="true" aria-labelledby="brief-title"
+        className="focus:outline-none brief-sheet bg-white rounded-2xl border border-surface-line shadow-2xl max-w-2xl w-full max-h-[calc(100dvh-2rem)] overflow-y-auto">
         <div className="sticky top-0 z-10 bg-white px-6 py-4 border-b border-surface-line flex flex-wrap items-center justify-between gap-3 print:hidden">
           <div>
             <h2 id="brief-title" className="text-lg font-bold text-ink">

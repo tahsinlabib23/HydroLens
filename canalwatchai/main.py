@@ -268,6 +268,12 @@ def providers() -> dict[str, Any]:
     }
 
 
+@app.get("/api/v1/refresh-status")
+def refresh_status():
+    from .refresh_status import snapshot
+    return snapshot()
+
+
 @app.get("/api/v1/health")
 def health() -> dict[str, Any]:
     try:
@@ -2455,7 +2461,7 @@ def list_observations(region_id: str = "sariakandi", limit: int = Query(default=
     with engine.connect() as connection:
         rows = connection.execute(select(observations).where(observations.c.region_id == region_id)
                                   .order_by(observations.c.created_at.desc()).limit(limit)).all()
-    return [row_dict(row) for row in rows]
+    return [{k: v for k, v in row_dict(row).items() if k != "reporter"} for row in rows]
 
 
 @app.get("/api/v1/observations/geojson")

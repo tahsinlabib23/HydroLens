@@ -1,18 +1,14 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ChevronDown, Compass, Globe2, Languages, MapPin, Printer } from 'lucide-react';
 import { api } from './api/client';
-import { CommunityPanel } from './components/community/CommunityPanel';
-import { HydrologyPanel } from './components/hydrology/HydrologyPanel';
+
 import { GuidedTourOverlay } from './components/layout/GuidedTourOverlay';
 import { Sidebar } from './components/layout/Sidebar';
 import type { BangladeshMapHandle, MapDrawMode } from './components/map/BangladeshMap';
 import { HotspotQueueTable } from './components/map/HotspotQueueTable';
 import { InspectorPanel, type ScanAnywhereTarget } from './components/map/InspectorPanel';
 import { MapStage } from './components/map/MapStage';
-import { EvidenceModal } from './components/reports/EvidenceModal';
-import { ExecutiveBriefModal } from './components/reports/ExecutiveBriefModal';
-import { GovOpsPanel } from './components/ops/GovOpsPanel';
-import { SatelliteMLPanel } from './components/review/SatelliteMLPanel';
+
 import type {
   AnalysisSummary,
   LayerKey,
@@ -22,10 +18,17 @@ import type {
   NavTab,
   ObservationItem,
   RegionItem,
+  SearchRegionResult,
 } from './types/canalwatch';
 import { downloadBlob } from './utils/format';
 import { UI_TEXT, type UiLang } from './utils/i18n';
 
+const EvidenceModal = lazy(() => import('./components/reports/EvidenceModal').then(m => ({ default: m.EvidenceModal })));
+const ExecutiveBriefModal = lazy(() => import('./components/reports/ExecutiveBriefModal').then(m => ({ default: m.ExecutiveBriefModal })));
+const GovOpsPanel = lazy(() => import('./components/ops/GovOpsPanel').then(m => ({ default: m.GovOpsPanel })));
+const SatelliteMLPanel = lazy(() => import('./components/review/SatelliteMLPanel').then(m => ({ default: m.SatelliteMLPanel })));
+const HydrologyPanel = lazy(() => import('./components/hydrology/HydrologyPanel').then(m => ({ default: m.HydrologyPanel })));
+const CommunityPanel = lazy(() => import('./components/community/CommunityPanel').then(m => ({ default: m.CommunityPanel })));
 const DEFAULT_LAYERS: Record<LayerKey, boolean> = {
   'water-loss': true,
   'new-water': true,
@@ -68,6 +71,8 @@ export function App() {
   const [activeModule, setActiveModule] = useState<ModuleId>('charlife');
   const [activeRegionId, setActiveRegionId] = useState<string>('sariakandi');
   const [mapViewMode, setMapViewMode] = useState<MapViewMode>('bangladesh');
+  // a searched place without saved checks: shown on the country map, kept apart from the selected place's results
+  const [viewedPlace, setViewedPlace] = useState<SearchRegionResult | null>(null);
   const [visibleLayers, setVisibleLayers] = useState<Record<LayerKey, boolean>>(DEFAULT_LAYERS);
 
   const [analyses, setAnalyses] = useState<AnalysisSummary[]>([]);
@@ -114,11 +119,25 @@ export function App() {
   // Modals, language & guided showcase tour
   const [reportsOpen, setReportsOpen] = useState(false);
   const [briefOpen, setBriefOpen] = useState(false);
-  const [lang, setLang] = useState<UiLang>('en');
+  const [lang, setLang] = useState<UiLang>(() => {
+    try {
+      return window.localStorage.getItem('hydrolens_lang') === 'bn' ? 'bn' : 'en';
+    } catch {
+      return 'en';
+    }
+  });
+  useEffect(() => {
+    try {
+      window.localStorage.setItem('hydrolens_lang', lang);
+    } catch {}
+    document.documentElement.lang = lang;
+  }, [lang]);
   const [tourStep, setTourStep] = useState<number | null>(null);
   const [guideDismissed, setGuideDismissed] = useState<boolean>(() => {
     try {
-      return window.localStorage.getItem('hydrolens_guide_dismissed') === '1';
+      const stored = window.localStorage.getItem('hydrolens_guide_dismissed');
+      // phones start with the guide folded away so the search and map are near the top ("How to use" opens it)
+      return stored === '1' || (stored === null && window.innerWidth < 640);
     } catch {
       return false;
     }
@@ -138,6 +157,26 @@ export function App() {
     () => regions.find((r) => r.id === activeRegionId) || regions[0] || null,
     [regions, activeRegionId]
   );
+
+  const [freshness, setFreshness] = useState<Awaited<ReturnType<typeof api.getRefreshStatus>> | null>(null);
+  useEffect(() => {
+    const update = () => api.getRefreshStatus().then(setFreshness).catch(() => setFreshness(null));
+    update();
+    const timer = window.setInterval(update, 60000);
+    return () => window.clearInterval(timer);
+  }, []);
+
+  const jobLabels: Record<string, string> = {
+    running: 'চলছে', interrupted: 'অসমাপ্ত', failed: 'ব্যর্থ', finished: 'সম্পন্ন', unknown: 'অজানা',
+  };
+
+  function age(seconds: number | null) {
+    if (seconds == null) return tt('unavailable', 'পাওয়া যায়নি');
+    if (seconds < 60) return tt('just now', 'এইমাত্র');
+    if (seconds < 3600) return Math.floor(seconds / 60) + tt('m ago', ' মিনিট আগে');
+    if (seconds < 86400) return Math.floor(seconds / 3600) + tt('h ago', ' ঘণ্টা আগে');
+    return Math.floor(seconds / 86400) + tt('d ago', ' দিন আগে');
+  }
 
   // Bootstrap health, basemap, regions
   useEffect(() => {
@@ -324,6 +363,7 @@ export function App() {
     analyses.find((a) => a.id === selectedAnalysisId) ||
     null;
 
+  const observedAt = Date.parse(currentAnalysis?.after?.datetime || '');
   const placeOptions = useMemo(() => {
     const seen: Record<string, number> = {};
     return [...regions]
@@ -336,6 +376,7 @@ export function App() {
   }, [regions]);
 
   const handleSelectPilot = useCallback((pilot: RegionItem) => {
+    setViewedPlace(null);
     setActiveModule(pilot.module || 'charlife');
     setActiveRegionId(pilot.id);
     setMapViewMode('pilot');
@@ -587,11 +628,11 @@ export function App() {
         <header className="space-y-4 print:hidden">
           <div className="flex flex-wrap items-start justify-between gap-x-6 gap-y-3">
             <div className="min-w-0 max-w-3xl">
-              <p className="text-sm font-semibold text-brand-700">
+              <p className="hidden sm:block text-sm font-semibold text-brand-700">
                 {activeModule === 'charlife' ? t.headerCharlife : t.headerCanalwatch}
               </p>
-              <h1 className="text-2xl sm:text-3xl font-extrabold tracking-tight text-ink mt-0.5">{t.mainTitle}</h1>
-              <p className="text-sm text-ink-soft mt-1.5 leading-relaxed">
+              <h1 className="text-xl sm:text-3xl font-extrabold tracking-tight text-ink mt-0.5">{t.mainTitle}</h1>
+              <p className="hidden sm:block text-sm text-ink-soft mt-1.5 leading-relaxed">
                 {activeModule === 'charlife' ? t.subtitleCharlife : t.subtitleCanalwatch}
               </p>
             </div>
@@ -622,12 +663,12 @@ export function App() {
               <button
                 type="button"
                 onClick={() => setLang((prev) => (prev === 'en' ? 'bn' : 'en'))}
-                className="h-10 px-3.5 rounded-xl border border-emerald-900/20 bg-emerald-50 text-emerald-900 text-sm font-semibold hover:bg-emerald-100 inline-flex items-center gap-2"
-                aria-label={t.languageToggle}
+                className="order-first sm:order-none h-10 px-3.5 rounded-xl border border-emerald-900/20 bg-emerald-50 text-emerald-900 text-sm font-semibold hover:bg-emerald-100 inline-flex items-center gap-2"
                 lang={lang === 'en' ? 'bn' : 'en'}
               >
                 <Languages className="w-4 h-4" aria-hidden="true" />
                 {lang === 'en' ? 'বাংলা' : 'English'}
+                <span className="sr-only" lang={lang}>{` (${t.languageToggle})`}</span>
               </button>
             </div>
           </div>
@@ -661,7 +702,7 @@ export function App() {
                 onChange={(e) => {
                   const pilot = regions.find((r) => r.id === e.target.value);
                   if (pilot) {
-                    setActiveTab('overview');
+                    // stay in the current section (e.g. a half-written citizen report)
                     handleSelectPilot(pilot);
                   }
                 }}
@@ -685,6 +726,31 @@ export function App() {
               <ChevronDown className="w-4 h-4 text-ink-muted absolute right-3 top-1/2 -translate-y-1/2 pointer-events-none" aria-hidden="true" />
             </div>
           </div>
+          {mapViewMode === 'pilot' && Number.isFinite(observedAt) && (
+            <p className="text-xs text-slate-700">
+              {tt('Latest satellite image for this place', 'এই এলাকার সর্বশেষ স্যাটেলাইট ছবি')}: {age(Math.max(0, (Date.now() - observedAt) / 1000))}
+            </p>
+          )}
+          {freshness && <details className="text-xs text-slate-600">
+            <summary className="cursor-pointer font-semibold text-slate-700 w-fit">
+              {tt('Data status', 'তথ্যের অবস্থা')}
+              {Object.values(freshness.jobs).some((st) => ['failed', 'interrupted'].includes(st as string))
+                ? tt(' · an update did not finish', ' · একটি হালনাগাদ শেষ হয়নি') : ''}
+            </summary>
+            <div className="mt-1 flex flex-wrap gap-x-4 gap-y-1">
+            <strong>{tt('Files updated', 'ফাইল হালনাগাদ')}</strong>
+            <span className={(freshness.age_seconds.scorecard ?? Infinity) > 172800 ? 'text-amber-800 font-bold' : ''}>
+              {tt('Forecast scorecard', 'পূর্বাভাস মূল্যায়ন')} {age(freshness.age_seconds.scorecard)}
+            </span>
+            <span>{tt('Bank map', 'তীরের মানচিত্র')} {age(freshness.age_seconds.banks)}</span>
+            <span>{tt('Erosion map', 'ভাঙনের মানচিত্র')} {age(freshness.age_seconds.erosion)}</span>
+            {Object.entries(freshness.jobs).map(([job, state]) => (
+              <span key={job} className={['failed', 'interrupted'].includes(state) ? 'text-red-700 font-bold' : ''}>
+                {job === 'daily' ? tt('Daily', 'দৈনিক') : tt('Weekly', 'সাপ্তাহিক')} · {tt(state, jobLabels[state] || state)}
+              </span>
+            ))}
+            </div>
+          </details>}
         </header>
 
         {/* Map & Overview Section (kept mounted so Canvas stays instant across tabs) */}
@@ -781,14 +847,26 @@ export function App() {
             onToggleScanAnywhere={handleToggleScanAnywhere}
             onMapClick={handleMapClick}
             onCandidateHistoryClick={handleCandidateHistoryClick}
+            viewedPlace={viewedPlace}
+            onViewPlace={(item) => {
+              setViewedPlace(item);
+              if (item) setMapViewMode('bangladesh');
+            }}
+            onOpenNearestPilot={(id) => {
+              const pilot = regions.find((r) => r.id === id);
+              if (pilot) {
+                setViewedPlace(null);
+                handleSelectPilot(pilot);
+              }
+            }}
           />
             <InspectorPanel
               lang={lang}
-              loading={pilotLoading || (!!selectedAnalysisId && !currentAnalysis)}
-              region={activeRegion}
+              loading={mapViewMode === 'pilot' && (pilotLoading || (!!selectedAnalysisId && !currentAnalysis))}
+              region={mapViewMode === 'pilot' ? activeRegion : null}
               activeModule={activeModule}
-              analysis={currentAnalysis}
-              analysisExposure={analysisExposure}
+              analysis={mapViewMode === 'pilot' ? currentAnalysis : null}
+              analysisExposure={mapViewMode === 'pilot' ? analysisExposure : null}
               scanTarget={scanTarget}
               scanRadiusKm={scanRadiusKm}
               scanMode={scanMode}
@@ -831,7 +909,9 @@ export function App() {
           <SectionIntro title={tt('Before and after satellite images', 'আগে ও পরের স্যাটেলাইট ছবি')} text={tt('Slide between two dates to see what changed. Red means water became land; blue means land became water. The AI tools below give a second opinion.', 'দুই তারিখের মধ্যে স্লাইড করে দেখুন কী বদলেছে। লাল মানে পানি থেকে মাটি; নীল মানে মাটি থেকে পানি। নিচের এআই টুল দ্বিতীয় মত দেয়।')} />
         )}
         {activeTab === 'review' && (
+          <Suspense fallback={<div role="status">{tt("Loading…", "লোড হচ্ছে…")}</div>}>
           <SatelliteMLPanel
+            lang={lang}
             region={activeRegion}
             analysis={currentAnalysis}
             mlResult={mlResult}
@@ -842,6 +922,7 @@ export function App() {
             candidateHistoryLoading={candidateHistoryLoading}
             onClearCandidateHistory={() => setCandidateHistory(null)}
           />
+        </Suspense>
         )}
 
         {/* Hydrology & Bank-Shift Tab */}
@@ -849,7 +930,9 @@ export function App() {
           <SectionIntro title={tt('Flood, rain and riverbank warnings', 'বন্যা, বৃষ্টি ও নদীভাঙনের সতর্কতা')} text={tt('Rain so far, the chance the river rises to its flood level in the next two weeks, and where riverbanks or canals are changing. These are estimates; follow official FFWC and BWDB warnings.', 'এ পর্যন্ত বৃষ্টি, আগামী দুই সপ্তাহে নদীর পানি স্বাভাবিক বন্যা-স্তর ছাড়ানোর সম্ভাবনা, আর কোথায় নদীতীর বা খাল বদলাচ্ছে। এগুলো অনুমান; সরকারি FFWC ও পানি উন্নয়ন বোর্ডের সতর্কতা মেনে চলুন।')} />
         )}
         {activeTab === 'hydrology' && (
+          <Suspense fallback={<div role="status">{tt("Loading…", "লোড হচ্ছে…")}</div>}>
           <HydrologyPanel
+            lang={lang}
             region={activeRegion}
             activeModule={activeModule}
             transectCoords={transectCoords}
@@ -885,6 +968,7 @@ export function App() {
               mapRef.current?.drawOsmScenario(osmScenarioCoord, result);
             }}
           />
+        </Suspense>
         )}
 
         {/* Community, Microzones & Bangla SMS Tab */}
@@ -892,6 +976,7 @@ export function App() {
           <SectionIntro title={tt('Reports from people on the ground', 'মাঠ থেকে মানুষের রিপোর্ট')} text={tt('Seen a canal being filled or a bank collapsing? Take a photo, mark the place and send it. Officials can check satellite alerts against your reports.', 'খাল ভরাট বা তীর ভাঙতে দেখেছেন? ছবি তুলুন, জায়গা চিহ্নিত করে পাঠান। কর্মকর্তারা আপনার রিপোর্টের সাথে স্যাটেলাইট সতর্কতা মিলিয়ে দেখতে পারেন।')} />
         )}
         {activeTab === 'community' && (
+          <Suspense fallback={<div role="status">{tt("Loading…", "লোড হচ্ছে…")}</div>}>
           <CommunityPanel
             region={activeRegion}
             microzoneVertices={microzoneVertices}
@@ -915,39 +1000,47 @@ export function App() {
               api.getObservations(activeRegionId, 50).then(setObservations).catch(() => {});
             }}
           />
+        </Suspense>
         )}
         {/* Government Operations, RBAC Case Lifecycle & MLOps Tab */}
         {activeTab === 'ops' && (
           <SectionIntro title={tt('What officials are doing', 'কর্মকর্তারা কী করছেন')} text={tt('Cases opened from satellite alerts and citizen reports, who is handling them, and what has happened so far.', 'স্যাটেলাইট সতর্কতা ও নাগরিক রিপোর্ট থেকে খোলা কেস, কে দেখছেন, আর এ পর্যন্ত কী হয়েছে।')} />
         )}
         {activeTab === 'ops' && (
+          <Suspense fallback={<div role="status">{tt("Loading…", "লোড হচ্ছে…")}</div>}>
           <GovOpsPanel
             region={activeRegion}
             analysis={currentAnalysis}
           />
+        </Suspense>
         )}
       </main>
 
-      <EvidenceModal
+      {reportsOpen && (<Suspense fallback={<div role="status">{tt("Loading…", "লোড হচ্ছে…")}</div>}>
+          <EvidenceModal
         open={reportsOpen}
         region={activeRegion}
         analysis={currentAnalysis}
         onClose={() => setReportsOpen(false)}
         onExportGeoJson={handleExportGeoJson}
       />
+        </Suspense>)}
 
-      <ExecutiveBriefModal
+      {briefOpen && (<Suspense fallback={<div role="status">{tt("Loading…", "লোড হচ্ছে…")}</div>}>
+          <ExecutiveBriefModal
         open={briefOpen}
         region={activeRegion}
         activeModule={activeModule}
         analysis={currentAnalysis}
         onClose={() => setBriefOpen(false)}
       />
+        </Suspense>)}
 
       <GuidedTourOverlay
         stepIndex={tourStep}
         onStepChange={handleTourStepChange}
         onClose={() => setTourStep(null)}
+        lang={lang}
       />
     </div>
   );

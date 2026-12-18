@@ -31,29 +31,32 @@ from .land_units import estimated_land_units
 _CANAL_MLP_CACHE: dict[str, Any] = {}
 _CANAL_GBDT_CACHE: dict[str, Any] = {}
 WATERWAYS_DB = settings.DATA_DIR / "reference" / "bangladesh_osm_waterways.sqlite"
-CANAL_GBDT_V2_CKPT = ml_classifier.MODELS_DIR / "canal_fill_gbdt_v2.joblib"
+CANAL_GBDT_CKPT = ml_classifier.MODELS_DIR / "canal_fill_gbdt_v3.joblib"
+if not CANAL_GBDT_CKPT.exists():
+    CANAL_GBDT_CKPT = ml_classifier.MODELS_DIR / "canal_fill_gbdt_v2.joblib"
+GBDT_ARCHES = ("canal_fill_gbdt_v2", "canal_fill_gbdt_v3")
 CANAL_MLP_CKPT = ml_classifier.MODELS_DIR / "canal_fill_mlp_v1.pt"
 # Pairs closer than this are seasonal snapshots, not evidence of a yearly narrowing rate.
 MIN_RATE_SPAN_YEARS = 0.75
 
 
 def _load_canal_gbdt():
-    if not CANAL_GBDT_V2_CKPT.is_file():
+    if not CANAL_GBDT_CKPT.is_file():
         return None
-    mtime = CANAL_GBDT_V2_CKPT.stat().st_mtime
+    mtime = CANAL_GBDT_CKPT.stat().st_mtime
     if _CANAL_GBDT_CACHE.get("mtime") == mtime:
         return _CANAL_GBDT_CACHE["entry"]
     import joblib
 
-    bundle = joblib.load(CANAL_GBDT_V2_CKPT)
+    bundle = joblib.load(CANAL_GBDT_CKPT)
     mjson = {}
-    if CANAL_GBDT_V2_CKPT.with_suffix(".metrics.json").is_file():
+    if CANAL_GBDT_CKPT.with_suffix(".metrics.json").is_file():
         try:
-            mjson = json.loads(CANAL_GBDT_V2_CKPT.with_suffix(".metrics.json").read_text(encoding="utf-8"))
+            mjson = json.loads(CANAL_GBDT_CKPT.with_suffix(".metrics.json").read_text(encoding="utf-8"))
         except (OSError, json.JSONDecodeError):
             pass
     entry = {
-        "arch": str(bundle.get("arch", "canal_fill_gbdt_v2")),
+        "arch": "canal_fill_gbdt_v3" if bundle.get("use_item4b") else CANAL_GBDT_CKPT.stem,
         "model": bundle["model"],
         "feature_names": list(bundle["feature_names"]),
         "use_item3": bool(bundle.get("use_item3", False)),
@@ -120,6 +123,19 @@ def _load_canal_mlp():
 
 def _active_canal_ml_entry():
     return _load_canal_gbdt() or _load_canal_mlp()
+
+
+# Detection cut-off and its hand-checked result on all 509 checked canal/pond points (scripts/canal_segment_test.py,
+# docs/guides/canal-segments.md): sub-pixel water-fraction loss >= 0.4 flagged 107 points, 38 real filling/choking
+# (36%; base rate 17%), catching 38 of 85 real changes; AUC 0.75. Most false alarms were still (muddy) water.
+# The earlier 81-point Khulna audit (18 of 21 right, AUC 0.95) was a smaller, easier sample.
+DETECT_SUBPIXEL_LOSS = 0.4
+DETECTION_VALIDATION = {"points_checked": 509, "flagged": 107, "flagged_real": 38, "real_changes": 85, "caught": 38,
+                        "auc_real_vs_water_and_fields": 0.75, "base_rate": 0.17,
+                        "source": "docs/guides/canal-segments.md"}
+# The 12-month forecast on the same 81 points: no better than a guess for real filling.
+FORECAST_VALIDATION = {"points_checked": 81, "auc_real_vs_water": 0.52, "auc_real_vs_water_and_fields": 0.45,
+                       "auc_vs_training_rule": 0.77, "source": "docs/guides/canal-label-audit-khulna.md"}
 
 
 def _compute_corridor_and_ml(
@@ -196,8 +212,17 @@ def _compute_corridor_and_ml(
             c_bare = c_loss & ((andbi >= 0.0) | (absi >= 0.05))
             c_veg = c_loss & (~c_bare) & (andvi >= 0.25)
 
+            spl = rd("subpixel_water_fraction_loss", np.nan) if "subpixel_water_fraction_loss" in bidx else None
+            detected_ha = checked_ha = None
+            if spl is not None and has_osm_corridor:
+                core_valid = valid & core & np.isfinite(spl)
+                checked_ha = round(int(np.count_nonzero(core_valid)) * pixel_ha, 3)
+                detected_ha = round(int(np.count_nonzero(core_valid & (spl >= DETECT_SUBPIXEL_LOSS))) * pixel_ha, 3)
+
             out: dict[str, Any] = {
                 "has_osm_corridor": has_osm_corridor,
+                "detected_loss_ha": detected_ha,
+                "detected_checked_ha": checked_ha,
                 "corridor_water_ha": round(int(np.count_nonzero(c_water)) * pixel_ha, 3),
                 "corridor_loss_ha": round(int(np.count_nonzero(c_loss)) * pixel_ha, 3),
                 "corridor_bare_fill_ha": round(int(np.count_nonzero(c_bare)) * pixel_ha, 3),
@@ -215,7 +240,7 @@ def _compute_corridor_and_ml(
                 if rr.size >= 10:
                     jrc = ml_classifier._reproject_jrc_occurrence((h, w), src.transform, src.crs)
                     bldg_norm = min(2.0, building_density_km2 / 1000.0)
-                    if ml_entry["arch"] == "canal_fill_gbdt_v2":
+                    if ml_entry["arch"] in GBDT_ARCHES:
                         clean = lambda a: np.where(np.isfinite(a), a, 0.0).astype(np.float32)
                         grid_map: dict[str, np.ndarray] = {
                             "t_mndwi": clean(am),
@@ -763,7 +788,9 @@ def forecast_region(region: dict[str, Any]) -> dict[str, Any]:
     risk_amp = 0.85 + 0.35 * (overall_score / 100.0)
     proj_rate = min(water_ref_ha * 0.65, blended_loss_rate_ha_yr * risk_amp)
     projections = []
-    for key, label, yrs in (("6_months", "Next 6 months", 0.5), ("1_year", "Next 1 year", 1.0)):
+    # Scenarios, not tested forecasts: past loss rate x a risk multiplier. The range is a fixed +-35% guide.
+    for key, label, yrs in (("6_months", "6 months if the past rate continues", 0.5),
+                            ("1_year", "1 year if the past rate continues", 1.0)):
         est_ha = min(water_ref_ha * 0.75, proj_rate * yrs)
         uncertainty = max(0.08, est_ha * 0.35)
         low_ha = max(0.0, est_ha - uncertainty)
@@ -776,6 +803,7 @@ def forecast_region(region: dict[str, Any]) -> dict[str, Any]:
             "band_ha": [round(low_ha, 3), round(high_ha, 3)],
             "projected_loss_decimal": units["area_decimal_estimate"],
             "projected_loss_katha": units["area_katha_estimate"],
+            "kind": "scenario",
         })
 
     years_to_25pct_loss = (
@@ -800,14 +828,49 @@ def forecast_region(region: dict[str, Any]) -> dict[str, Any]:
         ml_phrase = (f" Model chance of a canal-water pixel showing persistent water loss within {ml_window['label']} of the "
                      f"{latest['date']} scan: {float(corridor_ml['ml_fill_prob_pct']):.0f}% "
                      f"(typical canal pixel: {base_fill:.0f}%).")
+    detection: dict[str, Any]
+    _res0 = (latest_rec or {}).get("result_json") or {}
+    _b0 = _parse_iso((_res0.get("before") or {}).get("datetime"))
+    _a0 = _parse_iso((_res0.get("after") or {}).get("datetime"))
+    corridor_pair_year_scale = bool(_a0 and _b0 and (_a0 - _b0).days >= MIN_RATE_SPAN_YEARS * 365.25)
+    if corridor_pair_year_scale and corridor_ml.get("has_osm_corridor") and corridor_ml.get("detected_loss_ha") is not None:
+        det_ha = float(corridor_ml["detected_loss_ha"])
+        # dates of the scan the corridor was read from (latest saved run, not necessarily the latest after-date)
+        _res = (latest_rec or {}).get("result_json") or {}
+        _b = _parse_iso((_res.get("before") or {}).get("datetime"))
+        _a = _parse_iso((_res.get("after") or {}).get("datetime"))
+        det_before = _b.date().isoformat() if _b else latest.get("before_date")
+        det_after = _a.date().isoformat() if _a else latest["date"]
+        det_units = estimated_land_units(det_ha * 10_000.0)
+        detection = {
+            "available": True,
+            "water_lost_ha": round(det_ha, 3),
+            "water_lost_katha": det_units["area_katha_estimate"],
+            "channel_area_checked_ha": corridor_ml.get("detected_checked_ha"),
+            "before_date": det_before,
+            "after_date": det_after,
+            "method": f"Sub-pixel water fraction fell by {DETECT_SUBPIXEL_LOSS:.0%} or more, within 20 m of mapped canals",
+            "validation": DETECTION_VALIDATION,
+            "note": ("Measured from two images about a year apart: where the water signal dropped. On 509 hand-checked "
+                     "points about 1 in 3 such spots were real filling or plant cover; most others were still water that "
+                     "looked muddy. It is a list of places to check, not proof of filling."),
+        }
+        detect_phrase = (f"Measured: the water signal dropped on about {det_ha:.2f} ha "
+                         f"({det_units['area_katha_estimate']:.0f} katha) along mapped canals between {det_before} and {det_after}; "
+                         "about 1 in 3 such spots are real filling or plants when checked. ")
+    else:
+        detection = {"available": False,
+                     "reason": "Needs a scan pair about a year apart along mapped canals."}
+        detect_phrase = ""
     plain_summary = (
-        f"Overall canal water-shrink risk is {_risk_tier(overall_score).upper()} ({overall_score:.0f}/100). "
+        f"{detect_phrase}"
+        f"Experimental 12-month outlook (not tested against real filling): water-shrink risk is {_risk_tier(overall_score).upper()} ({overall_score:.0f}/100). "
         f"Drier/bare-ground signal: {earth_fill_score:.0f}/100 ({_risk_tier(earth_fill_score)}); "
         f"more-plants signal: {veg_choking_score:.0f}/100 ({_risk_tier(veg_choking_score)}). "
-        f"Current trend projects ~{projections[1]['projected_loss_ha']:.2f} ha "
-        f"({projections[1]['projected_loss_katha']:.1f} katha) further water loss over the next 12 months.{ml_phrase}{multiyr_note} "
+        f"If the past rate continues, about {projections[1]['projected_loss_ha']:.2f} ha "
+        f"({projections[1]['projected_loss_katha']:.1f} katha) more could be lost in 12 months (a scenario, not a forecast).{ml_phrase}{multiyr_note} "
         "This forecasts satellite-seen water loss, which includes seasonal fields, chars and silt; it is not a check of "
-        "illegal filling (see docs/guides/canal-label-audit-khulna.md)."
+        "illegal filling."
     )
 
     return {
@@ -815,6 +878,11 @@ def forecast_region(region: dict[str, Any]) -> dict[str, Any]:
         "region_id": region_id,
         "region_label": region.get("label", region_id),
         "model_mode": "canal_fill_and_choking_predictor_v4",
+        "detected_water_loss": detection,
+        "forecast_status": "experimental",
+        "forecast_validation": FORECAST_VALIDATION,
+        "projection_note": ("Scenarios: the past loss rate carried forward, adjusted by the risk score. "
+                            "The range is a fixed +/-35% guide, not a tested uncertainty."),
         "year_scale_pairs_used": len(year_scale),
         "narrowing_rate_basis": rate_basis,
         "narrowing_rate_ha_yr": round(blended_loss_rate_ha_yr, 3),
@@ -830,10 +898,9 @@ def forecast_region(region: dict[str, Any]) -> dict[str, Any]:
         "ml_honest_evaluation": ml_metrics.get("honest_evaluation"),
         "ml_forecast_window": ml_window,
         "ml_note": (
-            "Spatial GBDT v2 (multi-scale corridor context + historical MNDWI trend) forecasts persistent water loss "
-            "~12 months after the latest scan (held-out LOPO AUC 0.8725, LOYO AUC 0.8758; see docs/guides/canal-fill-v2-ablation.md). "
+            f"{ml_entry_active.get('arch')} forecasts persistent water loss about 12 months after the latest scan. "
             "Labels are 2-season satellite persistence rules, not field truth. Risk 50 = typical canal pixel, 100 = at least twice typical chance."
-            if (ml_entry_active.get("arch") == "canal_fill_gbdt_v2")
+            if (ml_entry_active.get("arch") in GBDT_ARCHES)
             else (
                 "CanalFillMLP forecasts water loss about 12 months after the latest scan that is still there the next "
                 "post-monsoon (persistent loss, not seasonal drying), from the current corridor state. Trained on pairs "

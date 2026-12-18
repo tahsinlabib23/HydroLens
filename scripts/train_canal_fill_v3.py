@@ -5,7 +5,7 @@ across all registered canal sites (pilot + training sites), compares:
   - v2_22f: BASE_8 + MULTISCALE_11 + ITEM4 (mndwi_slope_yr, hist_mndwi_min, has_hist)
   - v3_24f: v2_22f + ITEM4B (ndbi_slope_yr, ndvi_slope_yr)
 across N-fold LOPO and LOYO on the exact same pixels (reusing LOPO OOF predictions without
-re-running CV), promotes winning configuration into .data/models/canal_fill_gbdt_v2.joblib,
+re-running CV), promotes winning configuration into .data/models/canal_fill_gbdt_v3.joblib,
 and writes docs/guides/canal-fill-v3-30sites.md.
 """
 from __future__ import annotations
@@ -51,7 +51,7 @@ from evaluate_canal_fill import (  # noqa: E402
 from train_canal_fill_ml import CLASS_NAMES, _confirm_mndwi, _corridor_mask_for_raster  # noqa: E402
 from train_canal_fill_v2 import _fit_platt_params  # noqa: E402
 
-GBDT_PATH = ml_classifier.MODELS_DIR / "canal_fill_gbdt_v2.joblib"
+GBDT_PATH = ml_classifier.MODELS_DIR / "canal_fill_gbdt_v3.joblib"
 GBDT_METRICS_PATH = GBDT_PATH.with_suffix(".metrics.json")
 REPORT_MD = ROOT / "docs" / "guides" / "canal-fill-v3-30sites.md"
 
@@ -313,11 +313,12 @@ def main() -> None:
     base_fill = round(float(np.mean(y_all == 1)) * 100.0, 2)
     base_choke = round(float(np.mean(y_all == 2)) * 100.0, 2)
 
-    prev_metrics = json.loads(GBDT_METRICS_PATH.read_text(encoding="utf-8")) if GBDT_METRICS_PATH.is_file() else {}
+    prev_path = GBDT_PATH.with_name("canal_fill_gbdt_v2.metrics.json")
+    prev_metrics = json.loads(prev_path.read_text(encoding="utf-8")) if prev_path.is_file() else {}
     ml_classifier.MODELS_DIR.mkdir(parents=True, exist_ok=True)
     tmp_g = GBDT_PATH.with_suffix(".joblib.tmp")
     joblib.dump({
-        "arch": "canal_fill_gbdt_v2",
+        "arch": "canal_fill_gbdt_v3",
         "trained_at": now_iso,
         "feature_names": win_names,
         "use_item3": False,
@@ -330,8 +331,8 @@ def main() -> None:
     os.replace(tmp_g, GBDT_PATH)
 
     GBDT_METRICS_PATH.write_text(json.dumps({
-        "checkpoint": ".data\\models\\canal_fill_gbdt_v2.joblib",
-        "arch": "canal_fill_gbdt_v2",
+        "checkpoint": ".data\\models\\canal_fill_gbdt_v3.joblib",
+        "arch": "canal_fill_gbdt_v3",
         "trained_at": now_iso,
         "sites_count": n_sites,
         "training_regions": used_sites,
@@ -368,7 +369,7 @@ def main() -> None:
         f"| Expanded (`v2_22f`) | {n_sites} | 22f | {m22_lopo['auc']:.4f} | {m22_lopo['precision_at_top10_pct']:.1f}% | {m22_lopo['platt_brier']:.4f} | {m22_loyo['auc']:.4f} | {m22_loyo['precision_at_top10_pct']:.1f}% | {m22_loyo['platt_brier']:.4f} | **{mean_22:.4f}** |",
         f"| Expanded (`v3_24f`, +NDBI/NDVI slopes) | {n_sites} | 24f | {m24_lopo['auc']:.4f} | {m24_lopo['precision_at_top10_pct']:.1f}% | {m24_lopo['platt_brier']:.4f} | {m24_loyo['auc']:.4f} | {m24_loyo['precision_at_top10_pct']:.1f}% | {m24_loyo['platt_brier']:.4f} | **{mean_24:.4f}** |",
         "",
-        f"**Decision:** `use_item4b={use_item4b}` (`{len(win_names)}` features, mean AUC **{win_mean:.4f}**). Saved into `canal_fill_gbdt_v2.joblib`.",
+        f"**Decision:** `use_item4b={use_item4b}` (`{len(win_names)}` features, mean AUC **{win_mean:.4f}**). Saved into `canal_fill_gbdt_v3.joblib`.",
     ]
     REPORT_MD.parent.mkdir(parents=True, exist_ok=True)
     REPORT_MD.write_text("\n".join(lines) + "\n", encoding="utf-8")

@@ -22,6 +22,8 @@ export interface BangladeshMapHandle {
   fitBangladesh: (animate?: boolean) => void;
   focusPilot: (region?: RegionItem | null) => void;
   flyToPoint: (lat: number, lng: number, zoom?: number) => void;
+  /** keyboard alternative to a map click: acts as a click at the centre of the view */
+  pickCenter: () => void;
   exportPNG: (filename: string, title?: string) => void;
   searchRegions: (query: string, limit?: number) => SearchRegionResult[];
   focusRegionResult: (item: SearchRegionResult) => void;
@@ -38,6 +40,7 @@ interface BangladeshMapProps {
   activeRegion: RegionItem | null;
   activeModule: ModuleId;
   mapViewMode: MapViewMode;
+  viewedPlace?: SearchRegionResult | null;
   visibleLayers: Record<LayerKey, boolean>;
   analysisId: string | null;
   analysisGeoJson: GeoJSON.FeatureCollection | null;
@@ -70,6 +73,7 @@ export const BangladeshMap = forwardRef<BangladeshMapHandle, BangladeshMapProps>
     activeRegion,
     activeModule,
     mapViewMode,
+    viewedPlace,
     visibleLayers,
     analysisId,
     analysisGeoJson,
@@ -213,14 +217,16 @@ export const BangladeshMap = forwardRef<BangladeshMapHandle, BangladeshMapProps>
     const map = mapRef.current;
     if (!map) return;
     if (mapViewMode === 'bangladesh') {
-      map.fitBangladesh(true);
+      // a searched place stays in view; otherwise show the whole country
+      if (viewedPlace) map.focusRegionResult(viewedPlace);
+      else map.fitBangladesh(true);
     } else if (activeRegion) {
       map.setView(
         activeRegion.center,
         Number(activeRegion.map_zoom) || (activeRegion.module === 'canalwatch' ? 14 : 12)
       );
     }
-  }, [mapViewMode, activeRegion]);
+  }, [mapViewMode, activeRegion, viewedPlace]);
 
   // Sync reference layers
   useEffect(() => {
@@ -340,9 +346,8 @@ export const BangladeshMap = forwardRef<BangladeshMapHandle, BangladeshMapProps>
             `${p.braided ? ' <small>(braided: several channels, wider band)</small>' : ''}<br>` +
             (p.stopped ? `<span style="color:#047857">Bank has stayed within ${Math.round(p.recent_span_m)} m for 4 years (protected or stable), so its old movement counts for less.</span><br>` : '') +
             (p.osm_protection_m != null ? `<small>Mapped protection work (OSM groyne / revetment / hard point) ${p.osm_protection_m} m away.</small><br>` : '') +
-            `Bank risk: <strong>${escapeHTML(riskLabel[p.level] || p.level)} · ${p.p_retreat_gt50m_pct ?? '?'}%</strong> chance of retreating more than 50 m by next post-monsoon<br>` +
-            `1-year shift: ${p.shift_1y_m} m (${escapeHTML(p.method === 'no_change' ? 'no-change forecast' : 'half-trend')}), 90% band ±${Math.round(p.band90_half_m)} m<br>` +
-            `Inside the band: <strong>${p.buildings_in_band}</strong> buildings, ~${p.residents_in_band} residents, ${p.schools_in_band} schools<br>` +
+            `Inspection priority: <strong>${escapeHTML(riskLabel[p.level] || p.level)}</strong> · verify on site<br>` +
+            `In the screening area: <strong>${p.buildings_in_band}</strong> buildings, ~${p.residents_in_band} residents, ${p.schools_in_band} schools<br>` +
             `<small>Largest retreat in last 3 years: ${p.max_3yr_retreat_m} m · U-Net: ${Math.round((p.unet_strip_probability ?? 0) * 100)}% · last image ${p.last_year} · held-out AUC ${p.river === 'teesta' ? '0.70 (weak)' : '0.82'} · screening only</small>`
           );
         },
@@ -671,6 +676,7 @@ export const BangladeshMap = forwardRef<BangladeshMapHandle, BangladeshMapProps>
 
   useImperativeHandle(ref, () => ({
     zoomIn: () => mapRef.current?.zoomIn(),
+    pickCenter: () => mapRef.current?.pickCenter?.(),
     zoomOut: () => mapRef.current?.zoomOut(),
     fitBangladesh: (animate = true) => mapRef.current?.fitBangladesh(animate),
     focusPilot: (region) => {
@@ -778,5 +784,5 @@ export const BangladeshMap = forwardRef<BangladeshMapHandle, BangladeshMapProps>
     },
   }));
 
-  return <div ref={containerRef} className="w-full h-full" aria-label="Interactive Bangladesh waterway map" />;
+  return <div ref={containerRef} className="w-full h-full" />;
 });

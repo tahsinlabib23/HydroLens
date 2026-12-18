@@ -47,7 +47,7 @@ export function Sidebar({
       lang={lang}
       className="w-full lg:w-72 shrink-0 bg-white border-b lg:border-b-0 lg:border-r border-surface-line flex flex-col justify-between print:hidden lg:sticky lg:top-0 lg:h-dvh lg:overflow-y-auto"
     >
-      <div className="p-4 space-y-5">
+      <div className="p-3 sm:p-4 space-y-3 sm:space-y-5">
         {/* Brand */}
         <div className="flex items-center gap-3">
           <HydroLensLogo className="w-10 h-10 shrink-0" />
@@ -55,13 +55,13 @@ export function Sidebar({
             <div className="text-lg font-extrabold tracking-tight text-ink leading-tight">
               Hydro<span className="text-brand-600">Lens</span>
             </div>
-            <div className="text-xs text-ink-muted">{t.brandSub}</div>
+            <div className="hidden sm:block text-xs text-ink-muted">{t.brandSub}</div>
           </div>
         </div>
 
         {/* What to watch: shown on every screen size */}
         <section aria-labelledby="watch-heading">
-          <h2 id="watch-heading" className="px-1 mb-2 text-xs font-semibold text-ink-muted">
+          <h2 id="watch-heading" className="sr-only sm:not-sr-only px-1 mb-2 text-xs font-semibold text-ink-muted block">
             {t.modules}
           </h2>
           <div className="grid grid-cols-2 lg:grid-cols-1 gap-2" role="group" aria-labelledby="watch-heading">
@@ -80,7 +80,7 @@ export function Sidebar({
                   <span className={`mt-1.5 w-2.5 h-2.5 rounded-full shrink-0 ${m.dot}`} aria-hidden="true" />
                   <span className="min-w-0">
                     <span className="block text-sm font-bold leading-tight">{m.name}</span>
-                    <span className="block text-xs text-ink-muted mt-0.5">{m.desc}</span>
+                    <span className="hidden sm:block text-xs text-ink-muted mt-0.5">{m.desc}</span>
                   </span>
                 </button>
               );
@@ -90,7 +90,7 @@ export function Sidebar({
 
         {/* Main sections */}
         <nav aria-label={t.workspace}>
-          <h2 className="px-1 mb-2 text-xs font-semibold text-ink-muted">{t.workspace}</h2>
+          <h2 className="sr-only sm:not-sr-only px-1 mb-2 text-xs font-semibold text-ink-muted block">{t.workspace}</h2>
           <ul className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-1 gap-1">
             {NAV_ITEMS.map((item) => {
               const Icon = item.icon;

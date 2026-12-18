@@ -14,6 +14,7 @@ import {
 import { CloudOff, Cpu, Download, Play, Radio, Search, Sparkles } from 'lucide-react';
 import { api } from '../../api/client';
 import { InfoTip } from '../common/InfoTip';
+import { ChartTable } from '../common/ChartTable';
 import type {
   AnalysisSummary,
   MLPredictionResponse,
@@ -25,6 +26,7 @@ import { dhakaIsoDate, formatAreaMetric } from '../../utils/format';
 import { SatelliteSwipeComparator } from './SatelliteSwipeComparator';
 
 interface SatelliteMLPanelProps {
+  lang?: 'en' | 'bn';
   region: RegionItem | null;
   analysis: AnalysisSummary | null;
   mlResult: MLPredictionResponse | null;
@@ -37,6 +39,7 @@ interface SatelliteMLPanelProps {
 }
 
 export function SatelliteMLPanel({
+  lang = 'en',
   region,
   analysis,
   mlResult,
@@ -177,6 +180,7 @@ export function SatelliteMLPanel({
     }));
 
   const metrics = analysis?.metrics || {};
+  const tt = (en: string, b: string) => (lang === 'bn' ? b : en);
 
   return (
     <div className="space-y-5">
@@ -242,6 +246,12 @@ export function SatelliteMLPanel({
           champion && baseline && champion.checkpoint !== baseline.checkpoint
             ? [baseline, champion]
             : [champion || baseline];
+        const modelBars = featured.map((e) => ({
+          name: e.checkpoint === activeCkpt ? `${e.version} ★` : e.version,
+          'Practice score (%)': e.val_miou != null ? Number((e.val_miou * 100).toFixed(1)) : 0,
+          'Test score (%)': e.test_miou != null ? Number((e.test_miou * 100).toFixed(1)) : 0,
+          'Test Pixel Acc (%)': e.test_pixel_accuracy != null ? Number((e.test_pixel_accuracy * 100).toFixed(1)) : 0,
+        }));
         const miouDelta =
           featured.length === 2 &&
           champion?.test_miou != null &&
@@ -293,13 +303,7 @@ export function SatelliteMLPanel({
               <div className="h-56 w-full">
                 <ResponsiveContainer width="100%" height="100%">
                   <BarChart
-                    data={featured.map((e) => ({
-                      name: e.checkpoint === activeCkpt ? `${e.version} ★` : e.version,
-                      'Practice score (%)': e.val_miou != null ? Number((e.val_miou * 100).toFixed(1)) : 0,
-                      'Test score (%)': e.test_miou != null ? Number((e.test_miou * 100).toFixed(1)) : 0,
-                      'Test Pixel Acc (%)':
-                        e.test_pixel_accuracy != null ? Number((e.test_pixel_accuracy * 100).toFixed(1)) : 0,
-                    }))}
+                    data={modelBars}
                     margin={{ top: 8, right: 16, left: -12, bottom: 4 }}
                   >
                     <CartesianGrid strokeDasharray="3 3" stroke="#e2e8f0" />
@@ -312,6 +316,17 @@ export function SatelliteMLPanel({
                     <Bar dataKey="Test Pixel Acc (%)" fill="#0e5f4d" radius={[4, 4, 0, 0]} maxBarSize={48} />
                   </BarChart>
                 </ResponsiveContainer>
+                <ChartTable
+                  lang={lang}
+                  caption={tt('Model scores by version', 'সংস্করণ অনুযায়ী মডেলের স্কোর')}
+                  columns={[
+                    { key: 'name', label: tt('Model version (★ = in use)', 'মডেল সংস্করণ (★ = ব্যবহৃত)') },
+                    { key: 'Practice score (%)', label: tt('Practice score (%)', 'অনুশীলনের স্কোর (%)') },
+                    { key: 'Test score (%)', label: tt('Test score (%)', 'পরীক্ষার স্কোর (%)') },
+                    { key: 'Test Pixel Acc (%)', label: tt('Pixels right in test (%)', 'পরীক্ষায় সঠিক পিক্সেল (%)') },
+                  ]}
+                  rows={modelBars}
+                />
               </div>
 
               <div className="space-y-2.5">
@@ -555,6 +570,19 @@ export function SatelliteMLPanel({
               </LineChart>
             </ResponsiveContainer>
           </div>
+        ) : null}
+        {chartData.length > 0 ? (
+          <ChartTable
+            lang={lang}
+            caption={tt('Monthly satellite readings for this spot', 'এই জায়গার মাসিক স্যাটেলাইট মান')}
+            columns={[
+              { key: 'period', label: tt('Month', 'মাস') },
+              { key: 'MNDWI', label: tt('Water (MNDWI, higher = wetter)', 'পানি (MNDWI, বেশি = বেশি পানি)') },
+              { key: 'NDVI', label: tt('Plants (NDVI, higher = greener)', 'উদ্ভিদ (NDVI, বেশি = বেশি সবুজ)') },
+              { key: 'NDBI', label: tt('Built / bare (NDBI, higher = more concrete or soil)', 'নির্মিত / খোলা মাটি (NDBI, বেশি = বেশি পাকা বা মাটি)') },
+            ]}
+            rows={chartData}
+          />
         ) : (
           <div className="h-36 rounded-xl bg-slate-50 border border-dashed border-slate-200 grid place-items-center text-xs text-slate-500">
             No cached 24-month spectral series loaded for this pilot yet. Click any red hotspot on the map to sample it.

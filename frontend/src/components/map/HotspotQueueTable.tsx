@@ -99,7 +99,7 @@ export function HotspotQueueTable({
                   : 'bg-white text-slate-600 border-slate-200 hover:bg-slate-50'
               }`}
             >
-              {k === 'loss' ? (canalMode ? tt('Maybe filled', 'সম্ভাব্য ভরাট') : tt('Water lost', 'হারানো পানি')) : k === 'gain' ? tt('New water', 'নতুন পানি') : tt('All', 'সব')}
+              {k === 'loss' ? (canalMode ? tt('Water no longer seen', 'পানি আর দেখা যায়নি') : tt('Water lost', 'হারানো পানি')) : k === 'gain' ? tt('New water', 'নতুন পানি') : tt('All', 'সব')}
             </button>
           ))}
           <button
@@ -142,7 +142,7 @@ export function HotspotQueueTable({
                       <span aria-hidden="true" className={`w-2 h-2 rounded-full ${isLoss ? 'bg-red-600' : 'bg-cyan-600'}`} />
                       {isLoss
                         ? canalMode
-                          ? tt('Maybe filled', 'সম্ভাব্য ভরাট')
+                          ? tt('Water no longer seen', 'পানি আর দেখা যায়নি')
                           : tt('New sandbar', 'নতুন চর')
                         : canalMode
                         ? tt('New water', 'নতুন পানি')

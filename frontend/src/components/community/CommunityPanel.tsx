@@ -1,3 +1,4 @@
+import { saveObservation } from './saveObservation';
 import { useEffect, useRef, useState } from 'react';
 import {
   AlertTriangle,
@@ -33,6 +34,8 @@ interface CommunityPanelProps {
   onMicrozonesSaved: () => void;
   onObservationsChanged?: () => void;
 }
+
+const DRAFT_KEY = 'hydrolens_report_draft';
 
 const REPORT_TYPES = [
   {
@@ -107,14 +110,24 @@ export function CommunityPanel({
   onObservationsChanged,
 }: CommunityPanelProps) {
   const [observations, setObservations] = useState<ObservationItem[]>([]);
-  const [reporter, setReporter] = useState('');
-  const [category, setCategory] = useState<string>('bank_erosion');
-  const [note, setNote] = useState('');
-  const [lat, setLat] = useState('');
-  const [lng, setLng] = useState('');
+  // The draft survives leaving this section or changing place (kept in this browser only).
+  const draft0 = (() => {
+    try {
+      return JSON.parse(window.localStorage.getItem(DRAFT_KEY) || 'null') || {};
+    } catch {
+      return {};
+    }
+  })();
+  const [reporter, setReporter] = useState<string>(draft0.reporter || '');
+  const [category, setCategory] = useState<string>(draft0.category || '');  // no default: the reporter must choose
+  const [note, setNote] = useState<string>(draft0.note || '');
+  const [lat, setLat] = useState<string>(draft0.lat || '');
+  const [lng, setLng] = useState<string>(draft0.lng || '');
+  const [draftRegionId, setDraftRegionId] = useState<string | null>(draft0.regionId || null);
   const [photoFile, setPhotoFile] = useState<File | null>(null);
   const [photoPreviewUrl, setPhotoPreviewUrl] = useState<string | null>(null);
   const [obsStatus, setObsStatus] = useState<{ ok: boolean; text: string } | null>(null);
+  const [pendingPhotoId, setPendingPhotoId] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
 
   // Bangla Voice Input (Web Speech API)
@@ -144,6 +157,30 @@ export function CommunityPanel({
     loadObservations();
     setSmsPreview(null);
   }, [region]);
+
+  const hasDraft = !!(category || note.trim() || lat || lng || reporter.trim());
+  useEffect(() => {
+    try {
+      if (hasDraft) {
+        const rid = draftRegionId || region?.id || null;
+        if (!draftRegionId && rid) setDraftRegionId(rid);
+        window.localStorage.setItem(DRAFT_KEY, JSON.stringify({ reporter, category, note, lat, lng, regionId: rid }));
+      } else {
+        window.localStorage.removeItem(DRAFT_KEY);
+      }
+    } catch {}
+  }, [reporter, category, note, lat, lng, hasDraft, draftRegionId, region?.id]);
+
+  const clearDraft = () => {
+    setReporter('');
+    setCategory('');
+    setNote('');
+    setLat('');
+    setLng('');
+    setPhotoFile(null);
+    setDraftRegionId(null);
+  };
+  const draftForOtherPlace = hasDraft && !!draftRegionId && !!region && draftRegionId !== region.id;
 
   useEffect(() => {
     if (!photoFile) {
@@ -228,25 +265,36 @@ export function CommunityPanel({
 
   const handleSubmitObservation = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!region) return;
+    if (!region || submitting) return;
+    if (!category && !pendingPhotoId) {
+      setObsStatus({ ok: false, text: 'প্রথমে বাছুন আপনি কী দেখছেন · First choose what you see (step 1).' });
+      return;
+    }
+    if (draftForOtherPlace) {
+      setObsStatus({ ok: false, text: 'এই খসড়া অন্য এলাকার। নিচে নিশ্চিত করুন · This draft was started for another place. Confirm below.' });
+      return;
+    }
     setSubmitting(true);
     setObsStatus(null);
-    const selectedType = REPORT_TYPES.find((t) => t.id === category) || REPORT_TYPES[0];
+    const selectedType = REPORT_TYPES.find((t) => t.id === category) || REPORT_TYPES[REPORT_TYPES.length - 1];
     const finalNote = note.trim() || selectedType.defaultNote;
     try {
       const geometry =
         lat && lng ? { type: 'Point', coordinates: [Number(lng), Number(lat)] } : null;
-      const created = await api.createObservation(region.id, {
+      const retryId = await saveObservation(pendingPhotoId, () => api.createObservation(region.id, {
         reporter: reporter.trim() || 'স্থানীয় নাগরিক · Local Citizen',
         category,
         note: finalNote,
         geometry,
-      });
-      if (photoFile && created?.id) {
-        await api.uploadObservationPhoto(created.id, photoFile);
+      }), photoFile, api.uploadObservationPhoto);
+      setPendingPhotoId(retryId);
+      if (retryId) {
+        setObsStatus({ ok: false, text: 'রিপোর্ট জমা হয়েছে। শুধু ছবিটি আবার পাঠান। · Report saved. Retry the photo or finish without it.' });
+        loadObservations();
+        onObservationsChanged?.();
+        return;
       }
-      setNote('');
-      setPhotoFile(null);
+      clearDraft();
       setObsStatus({
         ok: true,
         text: 'ধন্যবাদ! আপনার রিপোর্ট মানচিত্রে যোগ হয়েছে · Thank you! Your report is now on the map.',
@@ -353,6 +401,7 @@ export function CommunityPanel({
           onSubmit={handleSubmitObservation}
           className="bg-white border border-emerald-950/10 rounded-2xl p-5 shadow-sm space-y-5"
         >
+          <fieldset className="space-y-5" disabled={submitting || !!pendingPhotoId}>
           {/* STEP 1: Visual Category Picker */}
           <div className="space-y-2.5">
             <div className="flex items-center gap-2">
@@ -373,6 +422,7 @@ export function CommunityPanel({
                     key={item.id}
                     type="button"
                     onClick={() => setCategory(item.id)}
+                    aria-pressed={selected}
                     className={`relative min-h-[92px] p-3 rounded-2xl border-2 text-left transition flex flex-col items-start justify-between gap-2 ${
                       selected
                         ? item.activeBg
@@ -387,7 +437,7 @@ export function CommunityPanel({
                     </div>
                     <div>
                       <div className="text-xs font-extrabold text-slate-900 leading-snug">{item.bn}</div>
-                      <div className="text-xs font-medium text-slate-500">{item.en}</div>
+                      <div className="text-xs font-medium text-slate-700">{item.en}</div>
                     </div>
                   </button>
                 );
@@ -557,13 +607,44 @@ export function CommunityPanel({
               />
             </div>
 
+          </div>
+          </fieldset>
+          <div className="space-y-3">
+            {draftForOtherPlace && (
+              <div className="text-xs px-3.5 py-2.5 rounded-xl border border-amber-300 bg-amber-50 text-amber-950 space-y-2" role="alert">
+                <div>এই খসড়া অন্য এলাকার জন্য শুরু হয়েছিল। এখন এটি পাঠালে <strong>{region?.label}</strong> এলাকার জন্য যাবে। · This draft was started for another place. Sending it now files it under <strong>{region?.label}</strong>.</div>
+                <div className="flex flex-wrap gap-2">
+                  <button type="button" className="h-9 px-3 rounded-lg border border-amber-700/40 bg-white font-semibold" onClick={() => setDraftRegionId(region?.id || null)}>
+                    এই এলাকার জন্য রাখুন · Use for this place
+                  </button>
+                  <button type="button" className="h-9 px-3 rounded-lg border border-slate-300 bg-white font-semibold" onClick={clearDraft}>
+                    খসড়া মুছুন · Clear draft
+                  </button>
+                </div>
+              </div>
+            )}
+            {category && !pendingPhotoId && (
+              <div className="text-xs px-3.5 py-2.5 rounded-xl border border-slate-200 bg-slate-50 text-slate-800 space-y-0.5">
+                <div className="font-bold">পাঠানোর আগে দেখুন · Before you send</div>
+                <div>{REPORT_TYPES.find((t) => t.id === category)?.bn} · {REPORT_TYPES.find((t) => t.id === category)?.en} — {region?.label}</div>
+                <div>অবস্থান · Location: {lat && lng ? `${Number(lat).toFixed(5)}, ${Number(lng).toFixed(5)}` : 'দেওয়া হয়নি · not given'}</div>
+                <div>ছবি · Photo: {photoFile ? photoFile.name : 'নেই · none'}</div>
+                <div>সবাই দেখবে: ধরন, লেখা, অবস্থান{reporter.trim() ? ' ও আপনার নাম' : ''}। · Shown publicly: type, note, location{reporter.trim() ? ' and your name' : ''}.</div>
+              </div>
+            )}
+            {pendingPhotoId && <button type="button" disabled={submitting} className="text-sm underline"
+              onClick={() => {
+                setPendingPhotoId(null);
+                clearDraft();
+                setObsStatus({ ok: true, text: 'রিপোর্ট জমা হয়েছে · Report saved without photo.' });
+              }}>ছবি ছাড়াই শেষ করুন · Finish without photo</button>}
             <button
               type="submit"
-              disabled={submitting}
-              className="w-full py-3.5 px-4 rounded-2xl bg-emerald-600 text-white text-sm font-extrabold hover:bg-emerald-700 disabled:opacity-50 inline-flex items-center justify-center gap-2 shadow-md transition"
+              disabled={submitting || (!category && !pendingPhotoId)}
+              className="w-full py-3.5 px-4 rounded-2xl bg-emerald-700 text-white text-sm font-extrabold hover:bg-emerald-800 disabled:opacity-50 inline-flex items-center justify-center gap-2 shadow-md transition"
             >
               <Send className="w-4 h-4" />
-              {submitting ? 'পাঠানো হচ্ছে… Sending…' : 'রিপোর্ট পাঠান · SEND REPORT'}
+              {submitting ? 'পাঠানো হচ্ছে… Sending…' : pendingPhotoId ? 'ছবি আবার পাঠান · Retry photo' : 'রিপোর্ট পাঠান · SEND REPORT'}
             </button>
 
             {obsStatus && (
@@ -615,7 +696,7 @@ export function CommunityPanel({
                               {meta.bn} <span className="font-semibold text-slate-500">· {meta.en}</span>
                             </div>
                             <div className="text-xs text-slate-500 truncate">
-                              {obs.reporter || 'Local Citizen'}
+                              স্থানীয় নাগরিক · Local Citizen
                             </div>
                           </div>
                         </div>

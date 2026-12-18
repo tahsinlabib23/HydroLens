@@ -1,0 +1,316 @@
+[
+  {
+    "file": "models/canal_fill_gbdt_v3.joblib",
+    "version": "v3",
+    "date": "2026-12-09",
+    "date_source": "training",
+    "scores": {
+      "leave_one_pilot_out": {
+        "gbdt_v3": {
+          "auc": 0.8805,
+          "precision_at_top10_pct": 51.3,
+          "platt_brier": 0.0671
+        },
+        "sites": 31,
+        "labels": "persistent"
+      },
+      "leave_one_year_out": {
+        "gbdt_v3": {
+          "auc": 0.8843,
+          "precision_at_top10_pct": 52.2,
+          "platt_brier": 0.0676
+        },
+        "sites": 31,
+        "labels": "persistent"
+      }
+    },
+    "sha256": "489b59afbdd1cac3496053b85b147f7aa031a8755d4806904d043930133ce2fc"
+  },
+  {
+    "file": "models/canal_fill_mlp_v1.pt",
+    "version": "v1",
+    "date": "2026-12-06",
+    "date_source": "training",
+    "scores": {
+      "leave_one_pilot_out": {
+        "mlp": {
+          "auc": 0.8535,
+          "precision_at_top10_pct": 42.4
+        },
+        "best_one_feature_baseline": {
+          "auc": 0.7001
+        },
+        "base_rate_pct": 10.6,
+        "labels": "persistent"
+      },
+      "leave_one_year_out": {
+        "mlp": {
+          "auc": 0.8408,
+          "precision_at_top10_pct": 38.6,
+          "platt_brier": 0.0847
+        },
+        "best_one_feature_baseline": {
+          "feature": "low_jrc_occurrence",
+          "auc": 0.7768
+        },
+        "base_rate_pct": 10.6,
+        "labels": "persistent",
+        "report": "docs/guides/canal-fill-evaluation-min270d-19sites-persistent.md"
+      },
+      "leave_one_scene_pair_out": {
+        "mlp": {
+          "auc": 0.8628,
+          "precision_at_top10_pct": 44.4,
+          "platt_brier": 0.0761
+        },
+        "best_one_feature_baseline": {
+          "feature": "low_jrc_occurrence",
+          "auc": 0.7768
+        },
+        "base_rate_pct": 10.6,
+        "labels": "persistent",
+        "grouping": "10-fold grouped by scene pair",
+        "report": "docs/guides/canal-fill-evaluation-min270d-19sites-persistent.md"
+      },
+      "previous_rule_label_model": {
+        "leave_one_pilot_out_auc": 0.8012,
+        "leave_one_year_out_auc": 0.7926,
+        "leave_one_scene_pair_out_auc": 0.8102
+      }
+    },
+    "sha256": "1f7188ff855a075ff48ce1b953def1727b288364ed3742ca1dc63ca894e2d9af"
+  },
+  {
+    "file": "models/canal_fill_unet_v2.pt",
+    "version": "v2",
+    "date": "2026-12-08",
+    "date_source": "training",
+    "scores": {
+      "leave_one_pilot_out": {
+        "unet_v2": {
+          "auc": 0.8247,
+          "precision_at_top10_pct": 32.1,
+          "platt_brier": 0.0868
+        },
+        "labels": "persistent"
+      },
+      "leave_one_year_out": {
+        "unet_v2": {
+          "auc": 0.77,
+          "precision_at_top10_pct": 25.6,
+          "platt_brier": 0.0927
+        },
+        "labels": "persistent"
+      }
+    },
+    "sha256": "9e8af3374a2475be8213762e58b6861365080f140639b8e59b9db418d366b0d3"
+  },
+  {
+    "file": "models/flood_exceedance_ne_rain_v1.json",
+    "version": "v1",
+    "date": "2026-12-16",
+    "date_source": "training",
+    "scores": {
+      "loyo_skill": {
+        "1d": {
+          "auc_all_days": 0.996,
+          "auc_premonsoon_onset": 0.998,
+          "auc_premonsoon_onset_without_rain": 0.998
+        },
+        "3d": {
+          "auc_all_days": 0.985,
+          "auc_premonsoon_onset": 0.935,
+          "auc_premonsoon_onset_without_rain": 0.904
+        },
+        "7d": {
+          "auc_all_days": 0.967,
+          "auc_premonsoon_onset": 0.858,
+          "auc_premonsoon_onset_without_rain": 0.771
+        }
+      }
+    },
+    "sha256": "44b923ad772706c81bb21b0d9ef4f07c45e23ae281a0f16d8924354ca5b9ed75"
+  },
+  {
+    "file": "models/flood_exceedance_v1.json",
+    "version": "v1",
+    "date": "2026-12-03",
+    "date_source": "training",
+    "scores": {
+      "loyo_skill": {
+        "1d": {
+          "monsoon_auc": 0.995,
+          "monsoon_brier_skill": 0.691
+        },
+        "3d": {
+          "monsoon_auc": 0.965,
+          "monsoon_brier_skill": 0.501
+        },
+        "7d": {
+          "monsoon_auc": 0.908,
+          "monsoon_brier_skill": 0.346
+        }
+      }
+    },
+    "sha256": "3af24bbd7d216b266e4c79e154a106a996a1717bff2cfbac7170714cb806b67b"
+  },
+  {
+    "file": "models/flood_exceedance_v2.json",
+    "version": "v2",
+    "date": "2026-12-04",
+    "date_source": "training",
+    "scores": {
+      "loyo_skill": {
+        "1d": {
+          "monsoon_auc": 0.995,
+          "monsoon_brier_skill": 0.696
+        },
+        "3d": {
+          "monsoon_auc": 0.965,
+          "monsoon_brier_skill": 0.497
+        },
+        "7d": {
+          "monsoon_auc": 0.906,
+          "monsoon_brier_skill": 0.336
+        }
+      }
+    },
+    "sha256": "a285e939ad60d98e6cc3603ceb0cf6dedcfdcb2ae34a0473aeadbc270f57fdba"
+  },
+  {
+    "file": "models/pond_loss_logistic.joblib",
+    "version": "48674cc5bf8a",
+    "date": "2026-12-16",
+    "date_source": "training",
+    "scores": {
+      "points": 362,
+      "real": 62,
+      "sites": 26,
+      "held_out_site_auc": 0.818,
+      "flagged_share": 0.202,
+      "precision_at_threshold": 0.438,
+      "recall_at_threshold": 0.516,
+      "base_rate": 0.171
+    },
+    "sha256": "48674cc5bf8a20f7b5ac1fd678af264588f79c9ea618ba2ae54b25830cc2b018"
+  },
+  {
+    "file": "models/unet_change_v1.pt",
+    "version": "v1",
+    "date": "2026-11-23",
+    "date_source": "file_mtime",
+    "scores": {
+      "test_miou": 0.8327,
+      "test_pixel_accuracy": 0.9131
+    },
+    "sha256": "1a50466c11321cc7f778e6dfa1d3c337f66ae90765e19db58a5dfe57a3cd4833"
+  },
+  {
+    "file": "models/unet_esa_worldcover_v1.pt",
+    "version": "v1",
+    "date": "2026-11-23",
+    "date_source": "file_mtime",
+    "scores": {
+      "test_miou": 0.5262,
+      "test_pixel_accuracy": 0.7289
+    },
+    "sha256": "3f2168131796327edbb238a608a80b9165d278dc96d7af40ba91b69ef0d55f71"
+  },
+  {
+    "file": "models/unet_esa_worldcover_v2.pt",
+    "version": "v2",
+    "date": "2026-11-24",
+    "date_source": "file_mtime",
+    "scores": {
+      "test_miou": 0.5209,
+      "test_pixel_accuracy": 0.7247
+    },
+    "sha256": "16209d5f1265929183c759e41fc02979c09a7f4bba45f46d53e50da1e3b11b5a"
+  },
+  {
+    "file": "models/unet_esa_worldcover_v3.pt",
+    "version": "v3",
+    "date": "2026-11-24",
+    "date_source": "file_mtime",
+    "scores": {
+      "test_miou": 0.5428,
+      "test_pixel_accuracy": 0.7221
+    },
+    "sha256": "c435044a2b4e949bbe6e992a7d238fa468b212097c08565084fba9310f4356a9"
+  },
+  {
+    "file": "models/unet_esa_worldcover_v4.pt",
+    "version": "v4",
+    "date": "2026-12-01",
+    "date_source": "file_mtime",
+    "scores": {
+      "test_miou": 0.8129,
+      "test_pixel_accuracy": 0.9005
+    },
+    "sha256": "4f41ae0c9746fd81bf92506b3b476c7187d8f90615213cc21aa5c3991214ac8b"
+  },
+  {
+    "file": "models/unet_sar_monsoon_pure_v2.pt",
+    "version": "v2",
+    "date": "2026-12-08",
+    "date_source": "file_mtime",
+    "scores": {
+      "test_miou": 0.6675,
+      "test_pixel_accuracy": 0.7923
+    },
+    "sha256": "edbe3da2af4bae72004e4c21ccb75d10cbdf4796a4f92f22bbb047ba5b870e84"
+  },
+  {
+    "file": "models/unet_sar_monsoon_v1.pt",
+    "version": "v1",
+    "date": "2026-12-02",
+    "date_source": "file_mtime",
+    "scores": {
+      "test_miou": 0.6913,
+      "test_pixel_accuracy": 0.8236
+    },
+    "sha256": "b9e9e43a530afd25c971c71c0826bcd9c3daef4b8b9d2fd55bd1d49048a563a3"
+  },
+  {
+    "file": "models/unet_sar_monsoon_v2.pt",
+    "version": "v2",
+    "date": "2026-12-08",
+    "date_source": "file_mtime",
+    "scores": {
+      "test_miou": 0.768,
+      "test_pixel_accuracy": 0.8761
+    },
+    "sha256": "82ea4a440d96d4d8e342dc1a59782f56d4e812bfb46e22f2a8ae2efc8bb8c516"
+  },
+  {
+    "file": "models/unet_sar_monsoon_v3.pt",
+    "version": "v3",
+    "date": "2026-12-08",
+    "date_source": "file_mtime",
+    "scores": {
+      "test_miou": 0.774,
+      "test_pixel_accuracy": 0.8726
+    },
+    "sha256": "780159b5a9c0bc3b6934ce2346bd840fa5efe09d2d6f142bb4df9c1f18c86309"
+  },
+  {
+    "file": "reference/erosion_probability/unet_deep_production.pt",
+    "version": "10fd4df0ecf2",
+    "date": "2026-12-08",
+    "date_source": "file_mtime",
+    "scores": {
+      "held_out_auc": "0.915-0.928",
+      "best_baseline_auc": "0.804-0.852",
+      "report": "docs/guides/jamunet-scaleup.md"
+    },
+    "sha256": "10fd4df0ecf25206da4841c1f8a50c4bc33e06f7a8343b35c6816e13e65d6c3e"
+  },
+  {
+    "file": "reference/erosion_probability/unet_production.pt",
+    "version": "ffe7f08b538b",
+    "date": "2026-12-06",
+    "date_source": "file_mtime",
+    "scores": null,
+    "sha256": "ffe7f08b538b5beda09957d1a453d43d3ae4def4a28806a8104de3c1d460c8de"
+  }
+]

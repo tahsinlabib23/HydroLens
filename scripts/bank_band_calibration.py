@@ -37,10 +37,10 @@ HISTORY_YEARS = 15
 
 # (reach, mask root, river group, app method). Non-app reaches use their river's method.
 REACHES = [
-    ("sariakandi", JL, "jamuna", "half_trend"), ("kazipur", JL, "jamuna", "half_trend"),
-    ("jamuna_sirajganj_hotspots", RL, "jamuna", "half_trend"), ("jamuna_chilmari", RL, "jamuna", "half_trend"),
-    ("jamuna_gaibandha", RL, "jamuna", "half_trend"), ("jamuna_bahadurabad", RL, "jamuna", "half_trend"),
-    ("jamuna_chouhali", RL, "jamuna", "half_trend"), ("jamuna_bera", RL, "jamuna", "half_trend"),
+    ("sariakandi", JL, "jamuna", "no_change"), ("kazipur", JL, "jamuna", "no_change"),
+    ("jamuna_sirajganj_hotspots", RL, "jamuna", "no_change"), ("jamuna_chilmari", RL, "jamuna", "no_change"),
+    ("jamuna_gaibandha", RL, "jamuna", "no_change"), ("jamuna_bahadurabad", RL, "jamuna", "no_change"),
+    ("jamuna_chouhali", RL, "jamuna", "no_change"), ("jamuna_bera", RL, "jamuna", "no_change"),
     ("chandpur_meghna", RL, "meghna", "half_trend"), ("haimchar_meghna", RL, "meghna", "half_trend"),
     ("meghna_char_bhairabi", RL, "meghna", "half_trend"), ("meghna_bhola_east", RL, "meghna", "half_trend"),
     ("padma_23p62_90p04", RL, "padma", "no_change"), ("padma_rajbari", RL, "padma", "no_change"),

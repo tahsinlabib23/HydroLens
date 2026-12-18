@@ -1,5 +1,6 @@
 import { Download, FileArchive, FileJson, FileText, Layers, X } from 'lucide-react';
 import type { AnalysisSummary, RegionItem } from '../../types/canalwatch';
+import { useDialogFocus } from '../../hooks/useDialogFocus';
 import { dhakaIsoDate, formatHectares } from '../../utils/format';
 
 interface EvidenceModalProps {
@@ -11,11 +12,13 @@ interface EvidenceModalProps {
 }
 
 export function EvidenceModal({ open, region, analysis, onClose, onExportGeoJson }: EvidenceModalProps) {
+  const boxRef = useDialogFocus<HTMLDivElement>(open, onClose);
   if (!open) return null;
 
   return (
-    <div className="fixed inset-0 z-50 bg-slate-950/50 grid place-items-center p-4" role="dialog" aria-modal="true" aria-labelledby="evidence-title">
-      <div className="bg-white rounded-2xl border border-slate-200 shadow-2xl max-w-lg w-full overflow-hidden">
+    <div className="fixed inset-0 z-50 bg-slate-950/50 grid place-items-center p-4" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
+      <div ref={boxRef} tabIndex={-1} role="dialog" aria-modal="true" aria-labelledby="evidence-title"
+        className="bg-white rounded-2xl border border-slate-200 shadow-2xl max-w-lg w-full overflow-hidden focus:outline-none">
         <div className="px-5 py-4 border-b border-slate-100 flex items-center justify-between">
           <div>
             <h2 id="evidence-title" className="text-lg font-bold text-ink">Download reports</h2>
@@ -25,7 +28,7 @@ export function EvidenceModal({ open, region, analysis, onClose, onExportGeoJson
             type="button"
             onClick={onClose}
             className="w-10 h-10 rounded-xl hover:bg-surface-sunk grid place-items-center text-ink-muted"
-            aria-label="Close"
+            aria-label="Close · বন্ধ করুন"
           >
             <X className="w-5 h-5" aria-hidden="true" />
           </button>

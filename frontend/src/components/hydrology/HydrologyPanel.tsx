@@ -13,9 +13,11 @@ import { api } from '../../api/client';
 import type { BankShiftForecastResponse, ModuleId, RegionItem, WaterHistoryResponse } from '../../types/canalwatch';
 import { InfoTip } from '../common/InfoTip';
 import { ChirpsRainfallCard } from './ChirpsRainfallCard';
-import { ForecastSuiteCards } from './ForecastSuiteCards';
+import { ForecastSuiteCards } from './ForecastSuiteCards';
+import { ChartTable } from '../common/ChartTable';
 
 interface HydrologyPanelProps {
+  lang?: 'en' | 'bn';
   region: RegionItem | null;
   activeModule: ModuleId;
   transectCoords: Array<[number, number]>;
@@ -29,6 +31,7 @@ interface HydrologyPanelProps {
 }
 
 export function HydrologyPanel({
+  lang = 'en',
   region,
   activeModule,
   transectCoords,
@@ -40,6 +43,7 @@ export function HydrologyPanel({
   onClearOsmScenario,
   onOsmScenarioResult,
 }: HydrologyPanelProps) {
+  const tt = (en: string, b: string) => (lang === 'bn' ? b : en);
   const [waterHistory, setWaterHistory] = useState<WaterHistoryResponse | null>(null);
   const [weather, setWeather] = useState<any>(null);
   const [weatherError, setWeatherError] = useState(false);
@@ -126,46 +130,46 @@ export function HydrologyPanel({
         <div className="bg-white border border-emerald-950/10 rounded-2xl p-4 shadow-sm space-y-1">
           <div className="flex items-center gap-2 text-xs font-bold text-slate-700">
             <CloudRain className="w-4 h-4 text-brand-600" />
-            Today&apos;s Weather
+            {tt("Today's weather", 'আজকের আবহাওয়া')}
           </div>
           <div className="text-xl font-extrabold text-slate-900">
             {weather?.current?.temperature_2m != null
               ? `${weather.current.temperature_2m}°C`
               : weatherError
-                ? 'Unavailable'
+                ? tt('Unavailable', 'পাওয়া যায়নি')
                 : '—'}
           </div>
           <div className="text-xs text-slate-500">
             {weatherError
-              ? 'Live weather temporarily offline.'
-              : `Next 24h rain: ${weather?.next_24h_precipitation_mm ?? '—'} mm (${weather?.next_24h_max_precipitation_probability_percent ?? '—'}% chance)`}
+              ? tt('Live weather temporarily offline.', 'আবহাওয়ার তথ্য এখন পাওয়া যাচ্ছে না।')
+              : tt(`Next 24h rain: ${weather?.next_24h_precipitation_mm ?? '—'} mm (${weather?.next_24h_max_precipitation_probability_percent ?? '—'}% chance)`, `আগামী ২৪ ঘণ্টায় বৃষ্টি: ${weather?.next_24h_precipitation_mm ?? '—'} মিমি (সম্ভাবনা ${weather?.next_24h_max_precipitation_probability_percent ?? '—'}%)`)}
           </div>
         </div>
 
         <div className="bg-white border border-emerald-950/10 rounded-2xl p-4 shadow-sm space-y-1">
           <div className="flex items-center gap-2 text-xs font-bold text-slate-700">
             <Activity className="w-4 h-4 text-canal-600" />
-            Mapped Rivers &amp; Canals
+            {tt('Mapped rivers & canals', 'ম্যাপ করা নদী ও খাল')}
           </div>
           <div className="text-xl font-extrabold text-slate-900">
             {osmSummary?.mapped_length_km != null ? `${Number(osmSummary.mapped_length_km).toFixed(1)} km` : '—'}
           </div>
           <div className="text-xs text-slate-500">
-            {osmSummary?.feature_count ?? 0} mapped channels · {osmSummary?.topology?.connected_components ?? '—'} network(s)
+            {tt(`${osmSummary?.feature_count ?? 0} mapped channels · ${osmSummary?.topology?.connected_components ?? '—'} network(s)`, `${osmSummary?.feature_count ?? 0}টি জলপথ · ${osmSummary?.topology?.connected_components ?? '—'}টি নেটওয়ার্ক`)}
           </div>
         </div>
 
         <div className="bg-white border border-emerald-950/10 rounded-2xl p-4 shadow-sm space-y-1">
           <div className="flex items-center gap-2 text-xs font-bold text-slate-700">
             <Mountain className="w-4 h-4 text-emerald-700" />
-            Ground Elevation
-            <InfoTip text="Height of the ground above sea level (Copernicus, 30 m detail)." />
+            {tt('Ground height', 'মাটির উচ্চতা')}
+            <InfoTip text={tt('Height of the ground above sea level (Copernicus, 30 m detail).', 'সমুদ্রপৃষ্ঠ থেকে মাটির উচ্চতা (কোপার্নিকাস, ৩০ মিটার)।')} />
           </div>
           <div className="text-xl font-extrabold text-slate-900">
             {terrain?.elevation?.median_m != null ? `${Number(terrain.elevation.median_m).toFixed(1)} m` : '—'}
           </div>
           <div className="text-xs text-slate-500">
-            Height variation:{' '}
+            {tt('Height variation', 'উচ্চতার পার্থক্য')}:{' '}
             {terrain?.elevation?.p90_minus_p10_relief_m != null
               ? `${Number(terrain.elevation.p90_minus_p10_relief_m).toFixed(1)} m`
               : '—'}
@@ -175,8 +179,8 @@ export function HydrologyPanel({
         <div className="bg-white border border-emerald-950/10 rounded-2xl p-4 shadow-sm space-y-1">
           <div className="flex items-center gap-2 text-xs font-bold text-slate-700">
             <Compass className="w-4 h-4 text-amber-700" />
-            Topsoil Clay Content
-            <InfoTip text="How much clay is in the top soil. Less clay means looser soil that washes away faster. (ISRIC SoilGrids, 250 m.)" />
+            {tt('Clay in the topsoil', 'উপরের মাটিতে কাদা')}
+            <InfoTip text={tt('How much clay is in the top soil. Less clay means looser soil that washes away faster. (ISRIC SoilGrids, 250 m.)', 'উপরের মাটিতে কতটা কাদা। কাদা কম হলে মাটি আলগা, দ্রুত ভেঙে যায়। (ISRIC SoilGrids, ২৫০ মিটার)')} />
           </div>
           <div className="text-xl font-extrabold text-slate-900">
             {soil?.layers?.clay?.spatial_median != null
@@ -184,13 +188,13 @@ export function HydrologyPanel({
               : '—'}
           </div>
           <div className="text-xs text-slate-500">
-            Organic carbon: {soil?.layers?.soc?.spatial_median != null ? `${Number(soil.layers.soc.spatial_median).toFixed(1)} g/kg` : '—'}
+            {tt('Organic carbon', 'জৈব কার্বন')}: {soil?.layers?.soc?.spatial_median != null ? `${Number(soil.layers.soc.spatial_median).toFixed(1)} g/kg` : '—'}
           </div>
         </div>
       </div>
 
       {/* Nationwide 14-Day Flood Risk + Canal Filling & Choking Prediction Cards */}
-      <ForecastSuiteCards region={region} activeModule={activeModule} />
+      <ForecastSuiteCards region={region} activeModule={activeModule} lang={lang} />
 
       {/* Primary Interactive Tool: Erosion Forecaster OR Canal Blockage Simulator */}
       {activeModule === 'charlife' ? (
@@ -202,12 +206,12 @@ export function HydrologyPanel({
               </div>
               <div>
                 <h3 className="text-base font-bold text-ink inline-flex items-center gap-1.5">
-                  How far the riverbank may move (3 months to 3 years)
-                  <InfoTip text="Uses 40 years of riverbank lines from satellites, recent rain, how sticky the soil is and how fast the river level drops." />
+                  {tt('How far the riverbank may move (3 months to 3 years)', 'নদীর তীর কতদূর সরতে পারে (৩ মাস থেকে ৩ বছর)')}
+                  <InfoTip text={tt('Uses 40 years of riverbank lines from satellites, recent rain, how sticky the soil is and how fast the river level drops.', '৪০ বছরের স্যাটেলাইট তীররেখা, সাম্প্রতিক বৃষ্টি, মাটির ধরন ও নদীর পানি কত দ্রুত নামে তা দেখে।')} />
                 </h3>
                 <p className="text-xs text-slate-500 mt-0.5">
-                  <strong>Step 1:</strong> Click <em>Draw line on map</em> and click from water to land across a riverbank ·{' '}
-                  <strong>Step 2:</strong> Click <em>Predict Erosion</em>.
+                  {tt('Step 1: press “Draw line on map”, then click two points across a riverbank, from water to land (keyboard: move the map with the arrow keys and press Enter at each point). Step 2: press “Predict erosion”.',
+                    'ধাপ ১: “মানচিত্রে রেখা আঁকুন” চাপুন, তারপর তীরের আড়াআড়ি পানি থেকে মাটির দিকে দুটি বিন্দুতে ক্লিক করুন (কিবোর্ড: তীর চিহ্নে মানচিত্র সরিয়ে প্রতিটি বিন্দুতে Enter চাপুন)। ধাপ ২: “ভাঙন অনুমান করুন” চাপুন।')}
                 </p>
               </div>
             </div>
@@ -218,7 +222,7 @@ export function HydrologyPanel({
                 className="px-3.5 py-2 rounded-xl border border-char-500 text-char-700 bg-orange-50 text-xs font-bold hover:bg-orange-100 inline-flex items-center gap-1.5"
               >
                 <Compass className="w-3.5 h-3.5" />
-                Draw line on map
+                {tt('Draw line on map', 'মানচিত্রে রেখা আঁকুন')}
               </button>
               <button
                 type="button"
@@ -226,7 +230,7 @@ export function HydrologyPanel({
                 onClick={handleRunForecast}
                 className="px-4 py-2 rounded-xl bg-brand-600 text-white text-xs font-bold hover:bg-brand-700 disabled:opacity-45 shadow-sm"
               >
-                {forecastLoading ? 'Predicting…' : 'Predict Erosion'}
+                {forecastLoading ? tt('Predicting…', 'হিসাব হচ্ছে…') : tt('Predict erosion', 'ভাঙন অনুমান করুন')}
               </button>
               {transectCoords.length > 0 && (
                 <button
@@ -237,7 +241,7 @@ export function HydrologyPanel({
                   }}
                   className="px-3 py-2 rounded-xl border border-slate-200 text-xs font-semibold text-slate-600 hover:bg-slate-50"
                 >
-                  Clear
+                  {tt('Clear', 'মুছুন')}
                 </button>
               )}
             </div>
@@ -245,7 +249,7 @@ export function HydrologyPanel({
 
           {transectCoords.length > 0 && (
             <div className="text-xs text-slate-600 bg-slate-50 px-3 py-2 rounded-xl font-mono border border-slate-200/70">
-              Line points: {transectCoords.map((c) => `${c[1].toFixed(4)}°N, ${c[0].toFixed(4)}°E`).join('  →  ')}
+              {tt('Line points', 'রেখার বিন্দু')}: {transectCoords.map((c) => `${c[1].toFixed(4)}°N, ${c[0].toFixed(4)}°E`).join('  →  ')}
             </div>
           )}
 
@@ -255,17 +259,16 @@ export function HydrologyPanel({
 
           {(forecast as any)?.monsoon_covariate?.applied_to_forecast === false && (
             <div className="text-xs text-slate-600">
-              <strong>Context only:</strong> these rain, soil and river-drop factors are shown for reference. They are not applied
-              to the forecast, because their weights were never fitted or backtested. The forecast uses the half-trend method
-              chosen by the 1988–2026 Jamuna backtest.
+              {tt('Context only: these rain, soil and river-drop factors are shown for reference. They are not applied to the forecast, because their weights were never fitted or backtested. The Jamuna distance forecast uses the last observed bank position. Inspect high-priority areas even when the central estimate shows no movement.',
+                'শুধু প্রসঙ্গের জন্য: বৃষ্টি, মাটি ও পানি নামার এই তথ্য পূর্বাভাসে যোগ করা হয় না, কারণ এগুলোর প্রভাব পরীক্ষা করা হয়নি। যমুনার দূরত্বের পূর্বাভাস শেষ দেখা তীরের অবস্থান ধরে। মাঝের অনুমানে নড়াচড়া না দেখালেও উচ্চ অগ্রাধিকারের জায়গা পরিদর্শন করুন।')}
             </div>
           )}
           {(forecast as any)?.monsoon_covariate && (
             <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 text-xs">
               <div className="p-3 rounded-xl bg-sky-50/70 border border-sky-200/80">
                 <div className="text-2xs font-bold text-sky-800 inline-flex items-center gap-1">
-                  Rain and soil wetness
-                  <InfoTip text="Rain forecast for the next 7 days and how wet the soil already is. Rain data older than 14 days is shown only as history." />
+                  {tt('Rain and soil wetness', 'বৃষ্টি ও মাটির আর্দ্রতা')}
+                  <InfoTip text={tt('Rain forecast for the next 7 days and how wet the soil already is. Rain data older than 14 days is shown only as history.', 'আগামী ৭ দিনের বৃষ্টির পূর্বাভাস ও মাটি কতটা ভেজা। ১৪ দিনের বেশি পুরোনো বৃষ্টির তথ্য শুধু ইতিহাস হিসেবে দেখানো হয়।')} />
                 </div>
                 <div className="font-extrabold text-slate-900 mt-0.5">
                   {!(forecast as any).monsoon_covariate.chirps_is_stale && (forecast as any).monsoon_covariate.chirps_mean_mm_day != null
@@ -286,8 +289,8 @@ export function HydrologyPanel({
               </div>
               <div className="p-3 rounded-xl bg-amber-50/70 border border-amber-200/80">
                 <div className="text-2xs font-bold text-amber-800 inline-flex items-center gap-1">
-                  Bank Soil Weakness
-                  <InfoTip text="How sandy or clayey the soil is. A rough guide only (ISRIC SoilGrids, 250 m)." />
+                  {tt('Bank soil weakness', 'তীরের মাটির দুর্বলতা')}
+                  <InfoTip text={tt('How sandy or clayey the soil is. A rough guide only (ISRIC SoilGrids, 250 m).', 'মাটি কতটা বালুময় বা কাদাময়। শুধু মোটামুটি ধারণা (ISRIC SoilGrids, ২৫০ মিটার)।')} />
                 </div>
                 <div className="font-extrabold text-slate-900 mt-0.5">
                   {(forecast as any).monsoon_covariate.soil_erodibility_factor != null
@@ -304,8 +307,8 @@ export function HydrologyPanel({
               </div>
               <div className="p-3 rounded-xl bg-cyan-50/70 border border-cyan-200/80">
                 <div className="text-2xs font-bold text-cyan-800 inline-flex items-center gap-1">
-                  Post-Flood Water Drop
-                  <InfoTip text="When the river falls quickly after a flood, soaked sandy banks lose support and collapse." />
+                  {tt('Water drop after a flood', 'বন্যার পর পানি নামা')}
+                  <InfoTip text={tt('When the river falls quickly after a flood, soaked sandy banks lose support and collapse.', 'বন্যার পর নদীর পানি দ্রুত নামলে ভেজা বালুময় তীর ধসে পড়ে।')} />
                 </div>
                 <div className="font-extrabold text-slate-900 mt-0.5">
                   {(forecast as any).monsoon_covariate.glofas_max_5d_drawdown_pct != null
@@ -320,7 +323,7 @@ export function HydrologyPanel({
               </div>
               <div className="p-3 rounded-xl bg-emerald-50/70 border border-emerald-200/80">
                 <div className="text-2xs font-bold text-emerald-800 inline-flex items-center gap-1">
-                  {(forecast as any).monsoon_covariate.applied_to_forecast === false ? 'Combined Factor (not applied)' : 'Combined Erosion Factor'}
+                  {(forecast as any).monsoon_covariate.applied_to_forecast === false ? tt('Combined factor (not applied)', 'মিলিত গুণক (প্রয়োগ হয়নি)') : tt('Combined erosion factor', 'মিলিত ভাঙন গুণক')}
                   <InfoTip text={(forecast as any).monsoon_covariate.applied_to_forecast === false
                     ? 'Heuristic multi-driver factor, shown for context only. It does not change the forecast.'
                     : 'Multi-driver scaling factor applied to the 90-day riverbank displacement forecast.'} />
@@ -341,7 +344,7 @@ export function HydrologyPanel({
             if (ru.status !== 'available') {
               return ru.notice ? (
                 <div className="text-xs text-slate-500 p-2 rounded-lg bg-slate-50 border border-slate-200">
-                  November radar bankline: {ru.notice}
+                  {tt('November radar bankline', 'নভেম্বরের রাডার তীররেখা')}: <span lang={lang === 'bn' ? 'en' : undefined}>{ru.notice}</span>
                 </div>
               ) : null;
             }
@@ -349,17 +352,17 @@ export function HydrologyPanel({
             return (
               <div className={`p-3 rounded-xl border text-xs space-y-1 ${cut ? 'bg-amber-50 border-amber-200' : 'bg-slate-50 border-slate-200'}`}>
                 <div className="flex flex-wrap items-center justify-between gap-1.5">
-                  <span className="text-2xs font-bold text-slate-600">Bank after this monsoon (radar images)</span>
+                  <span className="text-2xs font-bold text-slate-600">{tt('Bank after this monsoon (radar images)', 'এই বর্ষার পর তীর (রাডার ছবি)')}</span>
                   <span className={`px-2 py-0.5 rounded-full text-2xs font-bold ${cut ? 'bg-amber-100 text-amber-800' : 'bg-emerald-100 text-emerald-800'}`}>
-                    {cut ? `${Math.abs(ru.change_since_last_optical_m)} m cut since last optical bank`
-                      : ru.direction === 'accretion_toward_water' ? `${Math.abs(ru.change_since_last_optical_m)} m built out` : 'No clear change'}
+                    {cut ? tt(`${Math.abs(ru.change_since_last_optical_m)} m cut since last optical bank`, `আগের ছবির পর ${Math.abs(ru.change_since_last_optical_m)} মিটার ভেঙেছে`)
+                      : ru.direction === 'accretion_toward_water' ? tt(`${Math.abs(ru.change_since_last_optical_m)} m built out`, `${Math.abs(ru.change_since_last_optical_m)} মিটার জমি জেগেছে`) : tt('No clear change', 'স্পষ্ট পরিবর্তন নেই')}
                   </span>
                 </div>
-                <div className="text-xs text-slate-700">
+                <div lang={lang === 'bn' ? 'en' : undefined} className="text-xs text-slate-700">
                   Bank at <strong>{ru.position_m} m</strong> along the transect ({ru.window}, {ru.scenes} radar scenes);
                   last optical bank {forecast?.last_observed_position_m} m ({forecast?.last_observed_period}).
                 </div>
-                <div className="text-2xs text-slate-500">
+                <div lang={lang === 'bn' ? 'en' : undefined} className="text-2xs text-slate-500">
                   Backtest: {ru.skill?.mae_radar_m} m mean error vs {ru.skill?.mae_half_trend_m} m for last December's forecast
                   ({ru.skill?.sites}, {ru.skill?.years}). Mostly shows what this monsoon already eroded; changes under ~30 m are within noise.
                 </div>
@@ -395,7 +398,7 @@ export function HydrologyPanel({
                     return (
                       <span className={`px-2.5 py-0.5 rounded-full font-bold inline-flex items-center gap-1 ${cls}`}>
                         {ra.label}: max {ra.max_3yr_retreat_m} m/yr (3-yr)
-                        <InfoTip text="The biggest one-year bank loss in the last 3 years. It warns well where banks are already eroding, but misses banks that start eroding for the first time." />
+                        <InfoTip text={tt('The biggest one-year bank loss in the last 3 years. It warns well where banks are already eroding, but misses banks that start eroding for the first time.', 'গত ৩ বছরে এক বছরে সবচেয়ে বেশি তীর ভাঙন। যেখানে আগে থেকেই ভাঙছে সেখানে ভালো সতর্ক করে, কিন্তু প্রথমবার ভাঙা শুরু হলে ধরতে পারে না।')} />
                       </span>
                     );
                   })()}
@@ -411,19 +414,19 @@ export function HydrologyPanel({
                             : 'bg-slate-100 text-slate-700 border border-slate-200';
                     return (
                       <span className={`px-2.5 py-0.5 rounded-full font-bold inline-flex items-center gap-1 ${cls}`}>
-                        Bank risk: {cr.p_retreat_gt50m_pct}% chance of &gt;50 m retreat next year
+                        {tt('Inspection priority', 'পরিদর্শনের অগ্রাধিকার')}: {lang === 'bn' ? ({ very_high: 'খুব উচ্চ', high: 'উচ্চ', moderate: 'মাঝারি', low: 'কম' } as Record<string, string>)[cr.level] || cr.level : cr.level?.replace('_', ' ')}
                         <InfoTip text={`Combines the 2D U-Net, the largest recent retreat, the recent rate and the bank's usual yearly move. ${cr.skill?.weak ? `Teesta active-belt edges, held out by block: AUC ${cr.skill?.held_out_auc}, only slightly better than the base rate (${cr.skill?.base_rate_pct}%), so treat it as a rough guide.` : `Held-out reaches 2015–2026 (outer banks, braided banks and chars; v3 also weighs how still the bank has been lately): AUC ${cr.skill?.held_out_auc}, calibrated from 2% to 55% (base rate ${cr.skill?.base_rate_pct}%). The 20% riskiest banks retreated >50 m ${cr.skill?.top20_hit_rate_pct}% of the time.`}${cr.braided ? ' This transect has no single clear edge most years (braided), so it uses tracked edges and a wider band.' : ''}${cr.stopped ? ` The bank has stayed within ${cr.inputs?.recent_span_m} m for 4 years (protected or stable), which lowers the score.` : ''}`} />
                       </span>
                     );
                   })()}
                   <span className="px-2.5 py-0.5 rounded-full bg-emerald-50 text-emerald-800 border border-emerald-200 font-bold">
-                    2025–2026 Live Anchors: {forecast.live_satellite_anchor_count ?? 0}
+                    {tt('Recent satellite bank lines (2025–2026)', 'সাম্প্রতিক স্যাটেলাইট তীররেখা (২০২৫–২০২৬)')}: {forecast.live_satellite_anchor_count ?? 0}
                   </span>
                   {forecast.backtest?.status === 'available' && (
                     <span className="px-2.5 py-0.5 rounded-full bg-slate-100 text-slate-700 font-semibold">
-                      Backtest MAE: {forecast.backtest.mae_m} m
-                      {forecast.backtest.skill_vs_baseline_pct != null ? ` · ${forecast.backtest.skill_vs_baseline_pct}% better than a simple guess` : ''}
-                      {forecast.backtest.coverage_90_pct != null ? ` · 90% PI Cov: ${forecast.backtest.coverage_90_pct}%` : ''}
+                      {tt('Average error on past years', 'আগের বছরে গড় ভুল')}: {forecast.backtest.mae_m} m
+                      {forecast.backtest.skill_vs_baseline_pct != null ? tt(` · ${forecast.backtest.skill_vs_baseline_pct}% better than a simple guess`, ` · সাধারণ অনুমানের চেয়ে ${forecast.backtest.skill_vs_baseline_pct}% ভালো`) : ''}
+                      {forecast.backtest.coverage_90_pct != null ? tt(` · range held the true value ${forecast.backtest.coverage_90_pct}% of the time`, ` · সীমার মধ্যে আসল মান ছিল ${forecast.backtest.coverage_90_pct}% সময়`) : ''}
                     </span>
                   )}
                 </div>
@@ -439,7 +442,7 @@ export function HydrologyPanel({
                   return (
                     <div key={label} className="p-3.5 rounded-xl bg-violet-50/70 border border-violet-200 space-y-1.5">
                       <div className="flex items-center justify-between gap-1">
-                        <span className="text-xs font-bold text-violet-800">{label} projection</span>
+                        <span className="text-xs font-bold text-violet-800">{tt(`${label} projection`, `${label} পরের অনুমান`)}</span>
                         {exp?.available && (
                           <span
                             className={`px-1.5 py-0.5 rounded text-2xs font-extrabold ${
@@ -450,7 +453,7 @@ export function HydrologyPanel({
                                   : 'bg-emerald-100 text-emerald-800'
                             }`}
                           >
-                            {exp.risk_tier}
+                            {lang === 'bn' ? ({ critical: 'খুব উচ্চ', high: 'উচ্চ', moderate: 'মাঝারি', low: 'কম' } as Record<string, string>)[exp.risk_tier] || exp.risk_tier : exp.risk_tier}
                           </span>
                         )}
                       </div>
@@ -460,23 +463,23 @@ export function HydrologyPanel({
                       </div>
                       {low != null && high != null && (
                         <div className="text-xs text-slate-600">
-                          Likely range: {Number(low).toFixed(0)} m – {Number(high).toFixed(0)} m
+                          {tt('Likely range', 'সম্ভাব্য সীমা')}: {Number(low).toFixed(0)} m – {Number(high).toFixed(0)} m
                         </div>
                       )}
                       {/* band-based cut risk had little skill (docs/guides/bank-band-calibration.md): only shown where
                           the calibrated combined bank-risk score is not available */}
                       {h.prob_retreat_gt_25m_pct != null && (forecast as any).combined_risk?.status !== 'available' && (
                         <div className="text-2xs text-violet-900 font-semibold">
-                          Cut risk: &gt;25m {h.prob_retreat_gt_25m_pct}% · &gt;50m {h.prob_retreat_gt_50m_pct}% · &gt;100m {h.prob_retreat_gt_100m_pct}%
+                          {tt('Cut risk', 'ভাঙনের ঝুঁকি')}: &gt;25m {h.prob_retreat_gt_25m_pct}% · &gt;50m {h.prob_retreat_gt_50m_pct}% · &gt;100m {h.prob_retreat_gt_100m_pct}%
                         </div>
                       )}
                       {exp?.available && (
                         <div className="pt-1.5 border-t border-violet-200/70 text-xs text-slate-700 space-y-0.5">
                           <div>
-                            <strong>{exp.buildings ?? 0}</strong> buildings · ~<strong>{exp.estimated_residents ?? 0}</strong> residents
+                            <strong>{exp.buildings ?? 0}</strong> {tt('buildings', 'ভবন')} · ~<strong>{exp.estimated_residents ?? 0}</strong> {tt('residents', 'বাসিন্দা')}
                           </div>
                           <div className="text-slate-500">
-                            {exp.schools ?? 0} school(s) · {exp.hospitals_clinics ?? 0} clinic(s) · {exp.road_km ?? 0} km road
+                            {exp.schools ?? 0} {tt('school(s)', 'স্কুল')} · {exp.hospitals_clinics ?? 0} {tt('clinic(s)', 'ক্লিনিক')} · {exp.road_km ?? 0} {tt('km road', 'কিমি রাস্তা')}
                           </div>
                         </div>
                       )}
@@ -496,11 +499,11 @@ export function HydrologyPanel({
               </div>
               <div>
                 <h3 className="text-base font-bold text-ink">
-                  What happens if this canal is blocked?
+                  {tt('What happens if this canal is blocked?', 'খাল আটকে গেলে কী হবে?')}
                 </h3>
                 <p className="text-xs text-slate-500 mt-0.5">
-                  <strong>Step 1:</strong> Click <em>Pick Spot on Map</em> and click any canal ·{' '}
-                  <strong>Step 2:</strong> Click <em>Test Blockage</em> to see if blocking it cuts off drainage flow.
+                  {tt('Step 1: press “Pick spot on map”, then click any canal (keyboard: move the map with the arrow keys and press Enter). Step 2: press “Test blockage” to see if blocking it cuts off drainage.',
+                    'ধাপ ১: “মানচিত্রে জায়গা বাছুন” চাপুন, তারপর যেকোনো খালে ক্লিক করুন (কিবোর্ড: তীর চিহ্নে মানচিত্র সরিয়ে Enter চাপুন)। ধাপ ২: “আটকানো পরীক্ষা করুন” চাপুন, দেখুন পানি নিষ্কাশন বন্ধ হয় কি না।')}
                 </p>
               </div>
             </div>
@@ -510,7 +513,7 @@ export function HydrologyPanel({
                 onClick={onStartDrawOsmScenario}
                 className="px-3.5 py-2 rounded-xl border border-canal-500 text-canal-700 bg-cyan-50 text-xs font-bold hover:bg-cyan-100"
               >
-                Pick Spot on Map
+                {tt('Pick spot on map', 'মানচিত্রে জায়গা বাছুন')}
               </button>
               <button
                 type="button"
@@ -518,7 +521,7 @@ export function HydrologyPanel({
                 onClick={handleRunOsmScenario}
                 className="px-4 py-2 rounded-xl bg-brand-600 text-white text-xs font-bold hover:bg-brand-700 disabled:opacity-45 shadow-sm"
               >
-                {scenarioLoading ? 'Testing…' : 'Test Blockage'}
+                {scenarioLoading ? tt('Testing…', 'পরীক্ষা হচ্ছে…') : tt('Test blockage', 'আটকানো পরীক্ষা করুন')}
               </button>
               {osmScenarioCoord && (
                 <button
@@ -529,7 +532,7 @@ export function HydrologyPanel({
                   }}
                   className="px-3 py-2 rounded-xl border border-slate-200 text-xs font-semibold text-slate-600 hover:bg-slate-50"
                 >
-                  Clear
+                  {tt('Clear', 'মুছুন')}
                 </button>
               )}
             </div>
@@ -542,12 +545,12 @@ export function HydrologyPanel({
           {scenarioResult && (
             <div className="p-3.5 rounded-xl bg-cyan-50/50 border border-cyan-200 text-xs space-y-1">
               <div className="font-bold text-slate-900">
-                Canal tested: {scenarioResult.nearest_mapped_segment?.name || scenarioResult.nearest_mapped_segment?.waterway || 'Local khal segment'}
+                {tt('Canal tested', 'পরীক্ষিত খাল')}: {scenarioResult.nearest_mapped_segment?.name || scenarioResult.nearest_mapped_segment?.waterway || tt('Local khal segment', 'স্থানীয় খালের অংশ')}
               </div>
               <div className="text-slate-700">
                 {scenarioResult.connectivity_change?.network_split
-                  ? `Blocking this spot splits drainage into ${scenarioResult.network_after?.connected_components ?? 'multiple'} disconnected parts!`
-                  : `Drainage stays connected (${scenarioResult.network_after?.connected_components ?? 1} connected group(s)) via alternate channels.`}
+                  ? tt(`Blocking this spot splits drainage into ${scenarioResult.network_after?.connected_components ?? 'multiple'} disconnected parts!`, `এই জায়গা আটকালে নিষ্কাশন ${scenarioResult.network_after?.connected_components ?? 'কয়েকটি'} বিচ্ছিন্ন ভাগে ভাগ হয়ে যায়!`)
+                  : tt(`Drainage stays connected (${scenarioResult.network_after?.connected_components ?? 1} connected group(s)) via alternate channels.`, `অন্য খাল দিয়ে নিষ্কাশন যুক্ত থাকে (${scenarioResult.network_after?.connected_components ?? 1}টি যুক্ত দল)।`)}
               </div>
             </div>
           )}
@@ -558,10 +561,10 @@ export function HydrologyPanel({
       <div className="bg-white border border-emerald-950/10 rounded-2xl p-5 shadow-sm space-y-3">
         <div>
           <h3 className="text-base font-bold text-ink">
-            Water here over 40 years (1984–2024): {region?.label || ''}
+            {tt('Water here over 40 years (1984–2024)', 'এখানে ৪০ বছরের পানি (১৯৮৪–২০২৪)')}: {region?.label || ''}
           </h3>
           <p className="text-xs text-slate-500">
-            Percentage of this area covered by open water each year (JRC Global Surface Water).
+            {tt('Percentage of this area covered by open water each year (JRC Global Surface Water).', 'প্রতি বছর এই এলাকার কত শতাংশ খোলা পানিতে ঢাকা ছিল (JRC গ্লোবাল সারফেস ওয়াটার)।')}
           </p>
         </div>
 
@@ -578,20 +581,28 @@ export function HydrologyPanel({
                 <CartesianGrid strokeDasharray="3 3" stroke="#e2e8f0" />
                 <XAxis dataKey="year" tick={{ fontSize: 12 }} />
                 <YAxis unit="%" domain={[0, 100]} tick={{ fontSize: 12 }} />
-                <Tooltip formatter={(val: any) => [`${val}%`, 'Water coverage']} />
+                <Tooltip formatter={(val: any) => [`${val}%`, tt('Water coverage', 'পানির অংশ')]} />
                 <Area type="monotone" dataKey="waterPct" stroke="#0e7490" strokeWidth={2.2} fill="url(#waterFill)" />
               </AreaChart>
             </ResponsiveContainer>
           </div>
+        ) : null}
+        {annualData.length > 0 ? (
+          <ChartTable
+            lang={lang}
+            caption={tt('Share of the area that was water, by year', 'বছরভিত্তিক এলাকার কত শতাংশ পানি ছিল')}
+            columns={[{ key: 'year', label: tt('Year', 'বছর') }, { key: 'waterPct', label: tt('Water (% of area seen)', 'পানি (দেখা এলাকার %)') }]}
+            rows={annualData}
+          />
         ) : (
           <div className="h-32 rounded-xl bg-slate-50 border border-dashed border-slate-200 grid place-items-center text-xs text-slate-500">
-            40-year satellite history is unavailable for this newly scanned location.
+            {tt('40-year satellite history is unavailable for this newly scanned location.', 'এই নতুন জায়গার ৪০ বছরের স্যাটেলাইট ইতিহাস পাওয়া যায়নি।')}
           </div>
         )}
       </div>
 
       {/* CHIRPS v3 Rainfall Card */}
-      <ChirpsRainfallCard region={region} />
+      <ChirpsRainfallCard region={region} lang={lang} />
     </div>
   );
 }
