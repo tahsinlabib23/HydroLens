@@ -125,7 +125,6 @@ Five pilot AOIs cover Sariakandi, Kazipur, Ramchandrapur Khal, Chaktai Khal, and
 - `GET /api/v1/nisar/scenes?region_id=sariakandi&start=2026-06-01&end=2026-11-02` for public NASA GCOV granule discovery
 - `POST /api/v1/nisar/jobs/{job_id}/resume-download` to resume a failed local transfer from its previously accepted Harmony result without submitting duplicate NASA processing
 - `GET /api/v1/weather/{region_id}` (Open-Meteo guidance with MET Norway backup)
-- `GET /api/v1/reference/river-discharge/{region_id}` for optional GloFAS v4 daily discharge context via Open-Meteo (Sariakandi/Kazipur only; currently disabled pending grid-cell verification; never a gauge, warning, analysis input, or erosion forecast)
 - `POST /api/v1/analyses` with a `region_id`, an earlier `before` scene, a later `after` scene, optionally both `sar_before` and `sar_after`, and optionally an optical-only per-analysis `mndwi_water_threshold` override
 - `GET /api/v1/jobs/{job_id}`, `/api/v1/analyses`, `/api/v1/analyses/{id}`, and `/geojson`, `/raster`, `/report.pdf` outputs
 - `GET /api/v1/analyses/{id}/review-bundle.zip` for JSON, GeoJSON, GeoTIFF, review PDF, and a SHA-256 manifest; hashes support integrity checks but are not a digital signature or legal certification

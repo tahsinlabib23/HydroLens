@@ -1,4 +1,4 @@
-"""Prospective forecast log: recording, flood/erosion scoring and the scorecard."""
+"""Prospective forecast log: recording, erosion scoring and the scorecard (flood forecasts were removed)."""
 from __future__ import annotations
 
 from datetime import date
@@ -17,31 +17,38 @@ def clean_table():
     yield
 
 
-def _flood_fc(days=("2026-07-01", "2026-07-02", "2026-07-03"), p=(0.1, 0.6, 0.9)):
-    return {"status": "available", "model_mode": "glofas_rp2_exceedance_v4",
-            "historical_thresholds": {"rp2_m3s": 1000.0, "rp5_m3s": 2000.0},
-            "snapped_channel_coordinate": {"snapped_lat": 24.9, "snapped_lon": 89.5},
-            "daily_series": [{"date": d, "discharge_median_m3s": 900.0 + 100 * i, "rp2_exceedance_probability": p[i],
-                              "statistical_exceedance_probability": None, "risk_tier": "warning" if p[i] >= 0.5 else "normal"}
-                             for i, d in enumerate(days)]}
+def _canal_fc(score=40):
+    return {"status": "available", "overall_risk_score": score, "overall_risk_tier": "watch", "ml_fill_prob_pct": 30,
+            "ml_choke_prob_pct": 10, "latest_scan_date": "2026-11-01", "current_water_area_ha": 5.0,
+            "estimated_annual_narrowing_ha_yr": 0.2, "projections": [{"horizon": "1_year", "projected_loss_ha": 0.3}]}
 
 
-def test_record_flood_sets_leads_from_issue_date_and_drops_past_days():
-    assert fl.record("flood", "r1", _flood_fc(), issued_on="2026-07-02")
-    (row,) = fl.rows("flood")
-    leads = row["payload_json"]["leads"]
-    assert [l["date"] for l in leads] == ["2026-07-02", "2026-07-03"]
-    assert [l["lead_day"] for l in leads] == [0, 1]
-    assert row["status"] == "pending"
-
-
-def test_record_replaces_same_day_and_skips_unavailable():
-    fl.record("flood", "r1", _flood_fc(), issued_on="2026-07-01")
-    fl.record("flood", "r1", _flood_fc(p=(0.2, 0.2, 0.2)), issued_on="2026-07-01")
-    assert len(fl.rows("flood")) == 1
-    assert fl.rows("flood")[0]["payload_json"]["leads"][0]["p_rp2"] == 0.2
-    assert not fl.record("flood", "r1", {"status": "unavailable"})
+def test_record_replaces_same_day_and_skips_unavailable_and_retired_models():
+    fl.record("canal_fill", "r1", _canal_fc(), issued_on="2026-07-01")
+    fl.record("canal_fill", "r1", _canal_fc(score=55), issued_on="2026-07-01")
+    assert len(fl.rows("canal_fill")) == 1
+    assert fl.rows("canal_fill")[0]["payload_json"]["overall_risk_score"] == 55
+    assert not fl.record("canal_fill", "r1", {"status": "unavailable"})
+    assert not fl.record("flood", "r1", {"status": "available"})           # flood logging was removed
     assert not fl.record("nonsense_model", "r1", {"status": "available"})  # never raises
+
+
+def test_old_flood_rows_are_left_unscored(monkeypatch):
+    import score_forecast_log as sfl
+    from canalwatchai.database import forecast_log as table
+
+    with engine.begin() as c:
+        c.execute(table.insert().values(id="old-flood", model="flood", region_id="r1", subject="", issued_on="2026-07-01",
+                                        model_mode="", issued_at="2026-07-01T00:00:00+00:00", payload_json={"leads": []},
+                                        outcome_json=None, status="pending", scored_at=None))
+    monkeypatch.setattr(sfl, "issue_all", lambda: 0)
+    monkeypatch.setattr(sfl, "OUT", sfl.settings.DATA_DIR / "research" / "forecast_log_test")
+    monkeypatch.setattr(sfl, "REPORT_MD", sfl.settings.DATA_DIR / "forecast-log-scorecard-test.md")
+    monkeypatch.setattr("sys.argv", ["score_forecast_log.py"])
+    sfl.main()
+    assert fl.rows("flood")[0]["status"] == "pending"
+    card = sfl.scorecard(fl.rows())
+    assert "flood" not in card["rows"] and "flood_by_lead" not in card
 
 
 def test_record_erosion_keyed_by_transect():
@@ -53,31 +60,6 @@ def test_record_erosion_keyed_by_transect():
     fl.record("erosion", "sariakandi", fc, subject=k1, issued_on="2026-12-01")
     fl.record("erosion", "sariakandi", fc, subject=fl.transect_key([[89.0, 24.0], [89.1, 24.0]]), issued_on="2026-12-01")
     assert len(fl.rows("erosion")) == 2
-
-
-def test_score_flood_and_scorecard(monkeypatch):
-    import score_forecast_log as sfl
-
-    fl.record("flood", "r1", _flood_fc(), issued_on="2026-07-01")
-    monkeypatch.setattr(sfl, "_observed_discharge",
-                        lambda lat, lon, s, e: {"2026-07-01": 800.0, "2026-07-02": 1200.0, "2026-07-03": 2500.0})
-    (row,) = fl.rows("flood")
-    # too early: nothing settled yet
-    assert sfl.score_flood(row, date(2026, 7, 2)) is None
-    # partly settled
-    status, out = sfl.score_flood(row, date(2026, 7, 5))
-    assert status == "partial" and [l["date"] for l in out["leads"]] == ["2026-07-01", "2026-07-02"]
-    status, out = sfl.score_flood(row, date(2026, 7, 10))
-    assert status == "scored"
-    by_day = {l["date"]: l for l in out["leads"]}
-    assert by_day["2026-07-01"]["event_rp2"] is False and by_day["2026-07-01"]["brier"] == pytest.approx(0.01)
-    assert by_day["2026-07-02"]["event_rp2"] is True and by_day["2026-07-02"]["brier"] == pytest.approx(0.16)
-    assert by_day["2026-07-03"]["observed_tier"] == "severe"
-    fl.set_outcome(row["id"], status, out)
-    card = sfl.scorecard(fl.rows())
-    assert card["rows"]["flood"]["scored"] == 1
-    lead1 = card["flood_by_lead"][1]
-    assert lead1["events"] == 1 and lead1["warning_hits"] == 1 and lead1["warning_false_alarms"] == 0
 
 
 def test_score_erosion(monkeypatch):
@@ -103,14 +85,3 @@ def test_score_erosion(monkeypatch):
     assert one["abs_err_m"] == 30.0 and one["no_change_abs_err_m"] == 60.0 and one["inside_90_band"] is True
     ninety = [h for h in out["horizons"] if h["horizon"] == "90_days"][0]
     assert ninety["observed"] is None
-
-
-def test_warning_scored_using_issued_threshold(monkeypatch):
-    import score_forecast_log as sfl
-
-    fc = dict(_flood_fc(), warning_threshold_m3s=760, warning_trigger="danger_level_equivalent")
-    fl.record("flood", "r1", fc, issued_on="2026-07-01")
-    monkeypatch.setattr(sfl, "_observed_discharge", lambda *a: {"2026-07-01": 800})
-    _, out = sfl.score_flood(fl.rows("flood")[0], date(2026, 7, 10))
-    assert out["leads"][0]["observed_tier"] == "warning"
-    assert not out["leads"][0]["event_rp2"]

@@ -2,6 +2,9 @@
   {
     "file": "models/canal_fill_gbdt_v3.joblib",
     "version": "v3",
+    "role": "in use (experimental): 12-month canal water-shrink outlook",
+    "tested_against": "satellite persistence-rule labels (AUC 0.88 = agreement with its own labels)",
+    "real_world_check": "81 hand-judged channel points: AUC 0.52 vs still water, 0.45 vs water + fields, i.e. no better than a guess for real filling (docs/guides/canal-label-audit-khulna.md). Marked experimental in the app.",
     "date": "2026-12-09",
     "date_source": "training",
     "scores": {
@@ -29,6 +32,9 @@
   {
     "file": "models/canal_fill_mlp_v1.pt",
     "version": "v1",
+    "role": "fallback for the canal outlook if the GBDT is missing",
+    "tested_against": "satellite rule labels",
+    "real_world_check": null,
     "date": "2026-12-06",
     "date_source": "training",
     "scores": {
@@ -83,6 +89,9 @@
   {
     "file": "models/canal_fill_unet_v2.pt",
     "version": "v2",
+    "role": "experimental alternative canal outlook (not used by the app)",
+    "tested_against": "satellite rule labels",
+    "real_world_check": null,
     "date": "2026-12-08",
     "date_source": "training",
     "scores": {
@@ -106,97 +115,32 @@
     "sha256": "9e8af3374a2475be8213762e58b6861365080f140639b8e59b9db418d366b0d3"
   },
   {
-    "file": "models/flood_exceedance_ne_rain_v1.json",
-    "version": "v1",
-    "date": "2026-12-16",
-    "date_source": "training",
-    "scores": {
-      "loyo_skill": {
-        "1d": {
-          "auc_all_days": 0.996,
-          "auc_premonsoon_onset": 0.998,
-          "auc_premonsoon_onset_without_rain": 0.998
-        },
-        "3d": {
-          "auc_all_days": 0.985,
-          "auc_premonsoon_onset": 0.935,
-          "auc_premonsoon_onset_without_rain": 0.904
-        },
-        "7d": {
-          "auc_all_days": 0.967,
-          "auc_premonsoon_onset": 0.858,
-          "auc_premonsoon_onset_without_rain": 0.771
-        }
-      }
-    },
-    "sha256": "44b923ad772706c81bb21b0d9ef4f07c45e23ae281a0f16d8924354ca5b9ed75"
-  },
-  {
-    "file": "models/flood_exceedance_v1.json",
-    "version": "v1",
-    "date": "2026-12-03",
-    "date_source": "training",
-    "scores": {
-      "loyo_skill": {
-        "1d": {
-          "monsoon_auc": 0.995,
-          "monsoon_brier_skill": 0.691
-        },
-        "3d": {
-          "monsoon_auc": 0.965,
-          "monsoon_brier_skill": 0.501
-        },
-        "7d": {
-          "monsoon_auc": 0.908,
-          "monsoon_brier_skill": 0.346
-        }
-      }
-    },
-    "sha256": "3af24bbd7d216b266e4c79e154a106a996a1717bff2cfbac7170714cb806b67b"
-  },
-  {
-    "file": "models/flood_exceedance_v2.json",
-    "version": "v2",
-    "date": "2026-12-04",
-    "date_source": "training",
-    "scores": {
-      "loyo_skill": {
-        "1d": {
-          "monsoon_auc": 0.995,
-          "monsoon_brier_skill": 0.696
-        },
-        "3d": {
-          "monsoon_auc": 0.965,
-          "monsoon_brier_skill": 0.497
-        },
-        "7d": {
-          "monsoon_auc": 0.906,
-          "monsoon_brier_skill": 0.336
-        }
-      }
-    },
-    "sha256": "a285e939ad60d98e6cc3603ceb0cf6dedcfdcb2ae34a0473aeadbc270f57fdba"
-  },
-  {
     "file": "models/pond_loss_logistic.joblib",
-    "version": "48674cc5bf8a",
-    "date": "2026-12-16",
+    "version": "v2",
+    "role": "in use: pond / wetland water-loss candidates (purple map layer)",
+    "tested_against": "hand-checked points at held-out sites",
+    "real_world_check": "466 checked points (+90 flagged spots, training only), 26 sites: held-out-site AUC 0.84; 53% of flagged spots were real filling or plants (42% on user-checked points only), catching about 6 in 10 real changes. v2 adds seasonal-field signals from the year before (Dec 2026).",
+    "date": "2026-12-20",
     "date_source": "training",
     "scores": {
-      "points": 362,
-      "real": 62,
+      "points": 466,
+      "real": 87,
       "sites": 26,
-      "held_out_site_auc": 0.818,
+      "held_out_site_auc": 0.843,
       "flagged_share": 0.202,
-      "precision_at_threshold": 0.438,
-      "recall_at_threshold": 0.516,
-      "base_rate": 0.171
+      "precision_at_threshold": 0.532,
+      "recall_at_threshold": 0.575,
+      "base_rate": 0.187,
+      "train_only_flagged_points": 90
     },
-    "sha256": "48674cc5bf8a20f7b5ac1fd678af264588f79c9ea618ba2ae54b25830cc2b018"
+    "sha256": "168a0dda92d0e9df2f81de97d93abf80b07ef71d37162ffac74ee43cb0b0bdc2"
   },
   {
     "file": "models/unet_change_v1.pt",
     "version": "v1",
+    "role": "older version (early weak-label change model)",
+    "tested_against": "weak, rule-made change labels; its mIoU is not comparable with v4",
+    "real_world_check": null,
     "date": "2026-11-23",
     "date_source": "file_mtime",
     "scores": {
@@ -208,6 +152,9 @@
   {
     "file": "models/unet_esa_worldcover_v1.pt",
     "version": "v1",
+    "role": "older version (kept as a fallback)",
+    "tested_against": "ESA WorldCover 2021 land-cover maps",
+    "real_world_check": null,
     "date": "2026-11-23",
     "date_source": "file_mtime",
     "scores": {
@@ -219,6 +166,9 @@
   {
     "file": "models/unet_esa_worldcover_v2.pt",
     "version": "v2",
+    "role": "older version (kept as a fallback)",
+    "tested_against": "ESA WorldCover 2021 land-cover maps",
+    "real_world_check": null,
     "date": "2026-11-24",
     "date_source": "file_mtime",
     "scores": {
@@ -230,6 +180,9 @@
   {
     "file": "models/unet_esa_worldcover_v3.pt",
     "version": "v3",
+    "role": "older version (kept as a fallback)",
+    "tested_against": "ESA WorldCover 2021 land-cover maps",
+    "real_world_check": null,
     "date": "2026-11-24",
     "date_source": "file_mtime",
     "scores": {
@@ -241,6 +194,9 @@
   {
     "file": "models/unet_esa_worldcover_v4.pt",
     "version": "v4",
+    "role": "in use: optical land-cover classifier",
+    "tested_against": "ESA WorldCover 2021 land-cover maps (general land cover, not canal change)",
+    "real_world_check": "509 hand-checked canal points: caught 0 of 32 filled points; any-loss AUC 0.54 (docs/guides/unet-hand-label-evaluation.md). Not a canal-filling detector.",
     "date": "2026-12-01",
     "date_source": "file_mtime",
     "scores": {
@@ -252,6 +208,9 @@
   {
     "file": "models/unet_sar_monsoon_pure_v2.pt",
     "version": "v2",
+    "role": "in use: radar-only fallback when there is no cloud-free optical image",
+    "tested_against": "ESA WorldCover 2021 land-cover maps",
+    "real_world_check": "Hand-checked canal points: plant-choked AUC 0.65, filled 0 of 32 (docs/guides/unet-hand-label-evaluation.md).",
     "date": "2026-12-08",
     "date_source": "file_mtime",
     "scores": {
@@ -263,6 +222,9 @@
   {
     "file": "models/unet_sar_monsoon_v1.pt",
     "version": "v1",
+    "role": "older version (kept as a fallback)",
+    "tested_against": "ESA WorldCover 2021 land-cover maps",
+    "real_world_check": null,
     "date": "2026-12-02",
     "date_source": "file_mtime",
     "scores": {
@@ -274,6 +236,9 @@
   {
     "file": "models/unet_sar_monsoon_v2.pt",
     "version": "v2",
+    "role": "older version (kept as a fallback)",
+    "tested_against": "ESA WorldCover 2021 land-cover maps",
+    "real_world_check": null,
     "date": "2026-12-08",
     "date_source": "file_mtime",
     "scores": {
@@ -285,6 +250,9 @@
   {
     "file": "models/unet_sar_monsoon_v3.pt",
     "version": "v3",
+    "role": "in use: radar classifier and cause tagger (plants vs earth fill)",
+    "tested_against": "ESA WorldCover 2021 land-cover maps",
+    "real_world_check": "Hand-checked canal points: plant-choked AUC 0.80 (user-verified 380) / 0.80 (509); filled AUC 0.38, caught 0 of 32 (docs/guides/unet-hand-label-evaluation.md).",
     "date": "2026-12-08",
     "date_source": "file_mtime",
     "scores": {
@@ -295,7 +263,10 @@
   },
   {
     "file": "reference/erosion_probability/unet_deep_production.pt",
-    "version": "10fd4df0ecf2",
+    "version": "deep-v1",
+    "role": "in use: riverbank erosion susceptibility map",
+    "tested_against": "held-out river reaches, next-year satellite water masks",
+    "real_world_check": "Historical satellite only: AUC 0.915-0.928 vs simple methods 0.804-0.852 (docs/guides/jamunet-scaleup.md). Not checked on the ground.",
     "date": "2026-12-08",
     "date_source": "file_mtime",
     "scores": {
@@ -307,7 +278,10 @@
   },
   {
     "file": "reference/erosion_probability/unet_production.pt",
-    "version": "ffe7f08b538b",
+    "version": "v1",
+    "role": "older version (replaced by unet_deep_production; kept as a fallback)",
+    "tested_against": "held-out river reaches (pilot); scores not saved with this file",
+    "real_world_check": null,
     "date": "2026-12-06",
     "date_source": "file_mtime",
     "scores": null,

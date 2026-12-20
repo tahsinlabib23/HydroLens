@@ -18,9 +18,6 @@ CELERY_BROKER_URL = os.getenv("CELERY_BROKER_URL", "").strip()
 STAC_URL = os.getenv("STAC_URL", "https://planetarycomputer.microsoft.com/api/stac/v1")
 STAC_TIMEOUT_SECONDS = int(os.getenv("STAC_TIMEOUT_SECONDS", "45"))
 OPEN_METEO_URL = os.getenv("OPEN_METEO_URL", "https://api.open-meteo.com/v1/forecast")
-OPEN_METEO_FLOOD_NONCOMMERCIAL_ACCEPTED = os.getenv("OPEN_METEO_FLOOD_NONCOMMERCIAL_ACCEPTED", "").strip().lower() in {"1", "true", "yes", "accepted"}
-OPEN_METEO_FLOOD_CELL_VALIDATED = os.getenv("OPEN_METEO_FLOOD_CELL_VALIDATED", "").strip().lower() in {"1", "true", "yes", "validated"}
-CEMS_FLOODS_TERMS_ACCEPTED = os.getenv("CEMS_FLOODS_TERMS_ACCEPTED", "").strip().lower() in {"1", "true", "yes", "accepted"}
 MET_WEATHER_URL = os.getenv("MET_WEATHER_URL", "https://api.met.no/weatherapi/locationforecast/2.0/compact")
 MET_WEATHER_USER_AGENT = os.getenv("MET_WEATHER_USER_AGENT", "CanalWatchAI/0.1").strip()
 HARMONY_HTTP_TIMEOUT_SECONDS = float(os.getenv("HARMONY_HTTP_TIMEOUT_SECONDS", "20"))
@@ -224,20 +221,6 @@ REGIONS = {
             "and typical yearly moves (5-10 m) are below the measurement noise (about 31 m): treat only large shifts as real."
         ),
     },
-    "sunamganj_surma": {
-        "label": "Sunamganj · Surma (NE Flash-Flood)",
-        "module": "charlife",
-        "district": "Sunamganj",
-        "upazila": "Sunamganj Sadar",
-        "center": [25.07, 91.40],
-        "bbox": [91.33, 25.02, 91.47, 25.12],
-        "aoi_source": "northeast_flash_flood_pilot",
-        "aoi_scope": (
-            "Approximate 14 km × 11 km Surma basin monitoring window around Sunamganj Sadar, "
-            "using the Northeast flash-flood rain outlook (local + Cherrapunji + Barak hills forecast rain)."
-        ),
-        "map_zoom": 11,
-    },
     "ramchandrapur": {
         "label": "Ramchandrapur Khal · Dhaka",
         "module": "canalwatch",
@@ -278,3 +261,7 @@ REGIONS = {
 def ensure_data_dirs() -> None:
     for path in (DATA_DIR, RESULTS_DIR, UPLOADS_DIR, REPORTS_DIR):
         path.mkdir(parents=True, exist_ok=True)
+
+# Monitoring areas that were removed from the app. seed_regions() deletes their rows when nothing refers to them.
+# sunamganj_surma was the NE flash-flood pilot; flood forecasting was dropped in Dec 2026 (FFWC is the official source).
+RETIRED_REGIONS = ("sunamganj_surma",)

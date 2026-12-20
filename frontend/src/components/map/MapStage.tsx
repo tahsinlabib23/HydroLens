@@ -359,7 +359,8 @@ export function MapStage({
           ? `মানচিত্র: ${mapViewMode === 'bangladesh' ? 'পুরো বাংলাদেশ' : activeRegion?.label || 'বাংলাদেশ'}। সরাতে জুম বোতাম, এলাকা তালিকা বা খোঁজার ঘর ব্যবহার করুন।`
           : `Map: ${mapViewMode === 'bangladesh' ? 'all of Bangladesh' : activeRegion?.label || 'Bangladesh'}. Use the zoom buttons, the place list or the search box to move around.`}
       >
-        <BangladeshMapviewedPlace={viewedPlace}
+        <BangladeshMap
+viewedPlace={viewedPlace}
           
           ref={mapRef}
           lang={lang}
@@ -578,8 +579,8 @@ export function MapStage({
                 ))}
                 <div className="text-slate-600">
                   {tt(
-                    'Ponds and wetlands (0.3–100 ha) that held water most of the year before the first date below, but rarely after the second date. Big rivers are left out. These are places to check, not proof: about 4 in 10 turned out to be real filling or plant choking.',
-                    'যেসব পুকুর ও জলাভূমিতে (০.৩–১০০ হেক্টর) নিচের প্রথম তারিখের আগে প্রায় সারা বছর পানি ছিল, কিন্তু দ্বিতীয় তারিখের পরে খুব কম ছিল। বড় নদী বাদ দেওয়া হয়েছে। এগুলো যাচাইয়ের জায়গা, প্রমাণ নয়: প্রায় ১০টির মধ্যে ৪টি সত্যিই ভরাট বা কচুরিপানায় আটকানো পাওয়া গেছে।'
+                    'Ponds and wetlands (0.3–100 ha) that held water most of the year before the first date below, but rarely after the second date. Big rivers are left out. These are places to check, not proof: about 4 to 5 in 10 turned out to be real filling or plant choking.',
+                    'যেসব পুকুর ও জলাভূমিতে (০.৩–১০০ হেক্টর) নিচের প্রথম তারিখের আগে প্রায় সারা বছর পানি ছিল, কিন্তু দ্বিতীয় তারিখের পরে খুব কম ছিল। বড় নদী বাদ দেওয়া হয়েছে। এগুলো যাচাইয়ের জায়গা, প্রমাণ নয়: প্রায় ১০টির মধ্যে ৪–৫টি সত্যিই ভরাট বা কচুরিপানায় আটকানো পাওয়া গেছে।'
                   )}
                 </div>
                 <div>

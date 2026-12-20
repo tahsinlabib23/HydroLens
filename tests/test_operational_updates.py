@@ -2,7 +2,7 @@ from datetime import datetime, timezone
 
 import pytest
 
-from canalwatchai import flood_forecast as ff, refresh_status as runs, settings
+from canalwatchai import refresh_status as runs, settings
 
 
 def test_public_list_omits_reporter(client):
@@ -36,22 +36,6 @@ def test_river_routing():
     assert settings.REGIONS["chandpur_meghna"]["bank_forecast_method"] == "half_trend"
 
 
-@pytest.mark.parametrize("center,expected", [([25.18, 89.70], "warning"), ([22.0, 90.0], "normal")])
-def test_trigger_with_and_without_station(monkeypatch, center, expected):
-    today = datetime.now(timezone.utc).date().isoformat()
-    monkeypatch.setattr(ff, "_snap_glofas_main_channel", lambda rid, lat, lon: (lat, lon, {}))
-    monkeypatch.setattr(ff, "_fetch_glofas_climatology", lambda *a: {"rp2_m3s": 80000, "rp5_m3s": 95000})
-    daily = {"time": [today], "river_discharge_median": [65000], "river_discharge_min": [62000],
-             "river_discharge_max": [70000], "river_discharge_p25": [64000], "river_discharge_p75": [66000]}
-    monkeypatch.setattr(ff, "_fetch_glofas_forecast", lambda *a: {"daily": daily})
-    for name in ("_fetch_rain_window", "_fetch_upstream_rain", "_state_outlook"):
-        monkeypatch.setattr(ff, name, lambda *a: {})
-    fc = ff.forecast_region({"id": "test", "center": center})
-    assert fc["peak_risk_tier"] == expected
-    assert fc["warning_threshold_m3s"] == (60800 if expected == "warning" else 80000)
-    assert fc["daily_series"][0]["rp2_exceedance_probability"] == 0
-
-
 def test_interrupted_run_is_reconciled(tmp_path, monkeypatch):
     monkeypatch.setattr(settings, "DATA_DIR", tmp_path)
     path = tmp_path / "refresh/runs/daily-20000101.json"
@@ -61,3 +45,17 @@ def test_interrupted_run_is_reconciled(tmp_path, monkeypatch):
     with runs.track_run("daily"):
         assert runs.read_run(path, "daily")["state"] == "failed"
     assert runs.snapshot()["jobs"]["daily"] == "finished"
+
+
+def test_model_manifest_entries_say_what_they_are():
+    import json
+    from pathlib import Path
+
+    path = Path(__file__).resolve().parents[1] / "model_manifest.json"
+    if not path.is_file():
+        return
+    entries = json.loads(path.read_text(encoding="utf-8"))
+    assert all(e.get("role") and e["role"] != "unknown" for e in entries)
+    in_use = [e for e in entries if e["role"].startswith("in use")]
+    assert in_use and all(e.get("tested_against") for e in in_use)
+    assert not any(e["file"].endswith("canal_fill_gbdt_v2.joblib") for e in entries)

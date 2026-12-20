@@ -178,3 +178,47 @@ The in-sample figures of 83% and 75% hold up roughly. "Likely fill" is the more 
    - Tagged across all **23/23** sites with purple spots (**266** spots): **`31` likely plants, `73` likely fill, `162` unclear / mixed**.
 2. **Why `sar_v3` was NOT added as a ranking feature to `pond_loss_logistic.joblib`:**
    - Testing `sar_v3` `P(choked)` and `1 - P(water)` inside the leave-one-site-out pond model (362 pts / 62 real in 0.3–100 ha) moved held-out AUC from **`0.8183` $\to$ `0.8143–0.8154`** (no gain), so candidate scoring stays purely full-year S2 + S1 time series while radar U-Net runs post-hoc on the final 266 purple spots.
+
+## Size-specific cut-offs (18 Dec 2026): no gain, not adopted
+
+`scripts/pond_size_threshold_test.py`: same 362 points, 62 real, 26 sites, each site held out, all compared at 20% of points flagged.
+
+| Approach | Flagged | Real | Precision | Recall |
+|---|---|---|---|---|
+| One cut-off (current) | 72 | 32 | **44%** | 52% |
+| Separate calibration per size band (fitted on other sites) | 72 | 28 | 39% (−13 to 0 points) | 45% |
+| Water-body size as a model feature | 72 | 31 | 43% (−7 to +2 points) | 50% |
+
+Under the current cut-off, precision by size is: 0.3–2 ha 46% (48 flagged), 2–10 ha 53% (15), 10–100 ha 22% (2 of 9). Large water bodies look weaker, but 9 flags are too few to justify a separate rule. Revisit after the detector label round adds points.
+
+## Long-term water history (19 Dec 2026): no gain, not adopted
+
+Idea: false alarms are mostly ponds that dry seasonally, so a record of how often a spot was water over decades should separate them. `scripts/pond_history_test.py` adds JRC Global Surface Water v1.5 values (on disk) at each point: occurrence 1984–2024 (3×3 mean and max), months with water in 2024, and whether the JRC transition class is seasonal.
+
+These layers run to the end of 2024, so only points whose before scene is December 2024 or later are used; for older pairs the history would already contain the fill. 251 points, 63 real, 20 sites, each site held out, top 20% flagged.
+
+| Features | AUC | Precision | Recall |
+|---|---|---|---|
+| Current full-year features | **0.845** | **56%** | 44% |
+| Current + water history | 0.825 (−0.042 to −0.005) | 48% (−13 to +4 points) | 38% |
+| Water history only | 0.461 | 18% | 14% |
+
+Real and false-alarm points have nearly the same history: occurrence 30% vs 37%, 3.2 vs 4.6 wet months, and 84% vs 76% seasonal class. At 30 m Landsat resolution these small ponds blur into their surroundings. Not adopted. A per-year history (1984–2021 yearly and 2022–2024 monthly JRC files) would let older pairs be tested too, but the 30 m blur is the likelier limit.
+
+## Seasonal-field (paddy) signals (19 Dec 2026): adopted as pond-loss v2
+
+Seasonal fields were the largest false alarm in the user's check of 90 flagged spots (26 of 54 false flags). The current features describe the year before only by how often it was water. `scripts/pond_paddy_test.py` adds signals from the readings already downloaded: water in monsoon vs dry months, NDVI peak and swing, greening after a flood date (transplanted paddy), and radar VH swing and rise. The points were 466 scored (87 real) plus the 90 flagged points for training only, 26 sites, each site held out.
+
+| Features | AUC | Right at top 5% | Top 10% | Top 20% | Top 20%, user-checked only |
+|---|---|---|---|---|---|
+| Current | 0.822 | 65% | 49% | 44% (41 of 87 caught) | 30% |
+| **+ 3 before-year signals** (dry-season water, NDVI peak, NDVI swing) | **0.843** (+0.001 to +0.044) | 52% | 53% | **54%** (50 caught; −1 to +17 points) | **42%** |
+| + all 11 signals | 0.846 (−0.002 to +0.046) | 57% | 40% | 50% | 43% |
+| Separate "field" filter (field model AUC 0.69) | — | 57% | 38% | 38% | 31% |
+
+The three before-year signals are the clearest win: the AUC gain's 95% range is above zero, and at the app's 20% setting about 1 more flag in 10 is real. In the year before, fields had less dry-season water (54%, against 71% for real loss and 80% for water) and were greener (NDVI peak 0.36 against 0.27 and 0.19). It does not reach 8 in 10. The most confident 5% gets slightly worse.
+
+**Adopted (user approval, 19 Dec 2026).** The 3 signals are in `canal_change_detect.FEATURES`, and the model was retrained with `pond_retrain_compare.py --promote`. The previous model is in `.data/models/archive/pond_loss_logistic_20261219T104419Z.joblib`; the previous map layer is in `.data/research/archive/pond_loss_20261219_before_field_signals/`.
+
+v2 recorded scores: 466 scored points (87 real), held-out-site AUC 0.843, 53% of flags real, 58% of real changes caught. On the 104 user-checked points it never saw, it ties v1 (AUC 0.842 vs 0.843, both 62%). The compare script's strict rule said "keep" over that 0.001 gap. The app text now says "about 4 to 5 in 10" flagged spots are real.
+

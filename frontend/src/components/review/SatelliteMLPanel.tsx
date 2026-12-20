@@ -277,9 +277,13 @@ export function SatelliteMLPanel({
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div>
                 <h3 className="text-base font-bold text-ink inline-flex items-center gap-1.5">
-                  {`How accurate the AI is: first model vs. current ${activeShort}`}
-                  <InfoTip text="How well the AI's map of water, bare earth, buildings and plants matches a reference map. 100% would be a perfect match. (mIoU)" />
+                  {tt(`How accurate the AI is: first model vs. current ${activeShort}`, `এআই কতটা নির্ভুল: প্রথম মডেল বনাম বর্তমান ${activeShort}`)}
+                  <InfoTip text={tt("How well the AI's map of water, bare earth, buildings and plants matches a reference land-cover map (ESA WorldCover). 100% would be a perfect match. (mIoU)", 'এআই-এর পানি, খোলা মাটি, ভবন ও উদ্ভিদের মানচিত্র একটি সাধারণ ভূমি-আবরণ মানচিত্রের (ESA WorldCover) সাথে কতটা মেলে। ১০০% মানে পুরোপুরি মিল। (mIoU)')} />
                 </h3>
+                <p className="text-xs font-semibold text-amber-900 bg-amber-50 border border-amber-200 rounded-lg px-2.5 py-1.5 mt-1">
+                  {tt('This score is for general land cover, not canal filling. On 32 hand-checked filled canal points this AI caught none, so use the "water signal dropped" and pond-loss results for filling.',
+                    'এই স্কোর সাধারণ ভূমি-আবরণের জন্য, খাল ভরাটের জন্য নয়। হাতে যাচাই করা ৩২টি ভরাট খালের বিন্দুর একটিও এই এআই ধরতে পারেনি; ভরাটের জন্য "পানির সংকেত কমেছে" ও পুকুর হারানোর ফল দেখুন।')}
+                </p>
                 <p className="text-xs text-slate-500">
                   Higher % means the AI tells water, buildings and plants apart better on images it has not seen. Model in use:{' '}
                   <strong>{activeCkpt || '—'}</strong>

@@ -17,3 +17,12 @@ test('repeated photo failures create only one observation', async () => {
   assert.deepEqual(ids, ['1', '1', '1']);
   assert.equal(pending, null);
 });
+
+import { observedAtIso } from '../src/components/community/observedAt.ts';
+
+test('observed time: now for today, midday for an earlier day, always with an offset', () => {
+  const now = new Date(2026, 11, 18, 9, 30, 5);
+  const today = observedAtIso('2026-12-18', now);
+  assert.match(today, /^2026-12-18T09:30:05[+-]\d\d:\d\d$/);
+  assert.match(observedAtIso('2026-12-01', now), /^2026-12-01T12:00:00[+-]\d\d:\d\d$/);
+});

@@ -13,7 +13,8 @@ import { api } from '../../api/client';
 import type { BankShiftForecastResponse, ModuleId, RegionItem, WaterHistoryResponse } from '../../types/canalwatch';
 import { InfoTip } from '../common/InfoTip';
 import { ChirpsRainfallCard } from './ChirpsRainfallCard';
-import { ForecastSuiteCards } from './ForecastSuiteCards';
+import { ForecastSuiteCards } from './ForecastSuiteCards';
+
 import { ChartTable } from '../common/ChartTable';
 
 interface HydrologyPanelProps {
@@ -93,9 +94,17 @@ export function HydrologyPanel({
         `${region.label} transect`
       );
       setForecast(res);
-      if (res.horizons) onForecastReady(res.horizons);
+      // no-change rivers have no distance estimate worth pinning on the map (0 m would read as 'no erosion')
+      if (res.horizons) onForecastReady((res as any).forecast_method === 'no_change' ? [] : res.horizons);
     } catch (err: any) {
-      setForecastError(err.message || 'Riverbank erosion forecast failed.');
+      const msg = String(err?.message || '');
+      setForecastError(
+        /no longer than 5000/.test(msg)
+          ? tt('The line is too long: keep it under 5 km. Draw it across one riverbank, from water to land.', 'রেখাটি অনেক লম্বা: ৫ কিমির কম রাখুন। একটি তীরের আড়াআড়ি, পানি থেকে মাটির দিকে আঁকুন।')
+          : /at least 60 m/.test(msg)
+            ? tt('The line is too short: make it at least 60 m, from the water across the bank onto land.', 'রেখাটি খুব ছোট: পানি থেকে তীর পেরিয়ে মাটি পর্যন্ত অন্তত ৬০ মিটার করুন।')
+            : msg || tt('Riverbank erosion forecast failed.', 'তীর ভাঙনের অনুমান করা যায়নি।')
+      );
     } finally {
       setForecastLoading(false);
     }
@@ -193,7 +202,7 @@ export function HydrologyPanel({
         </div>
       </div>
 
-      {/* Nationwide 14-Day Flood Risk + Canal Filling & Choking Prediction Cards */}
+      {/* Flood information (FFWC links) + canal filling & choking and 2D erosion cards */}
       <ForecastSuiteCards region={region} activeModule={activeModule} lang={lang} />
 
       {/* Primary Interactive Tool: Erosion Forecaster OR Canal Blockage Simulator */}
@@ -305,22 +314,6 @@ export function HydrologyPanel({
                       : '250 m bank texture'}
                 </div>
               </div>
-              <div className="p-3 rounded-xl bg-cyan-50/70 border border-cyan-200/80">
-                <div className="text-2xs font-bold text-cyan-800 inline-flex items-center gap-1">
-                  {tt('Water drop after a flood', 'বন্যার পর পানি নামা')}
-                  <InfoTip text={tt('When the river falls quickly after a flood, soaked sandy banks lose support and collapse.', 'বন্যার পর নদীর পানি দ্রুত নামলে ভেজা বালুময় তীর ধসে পড়ে।')} />
-                </div>
-                <div className="font-extrabold text-slate-900 mt-0.5">
-                  {(forecast as any).monsoon_covariate.glofas_max_5d_drawdown_pct != null
-                    ? `-${(forecast as any).monsoon_covariate.glofas_max_5d_drawdown_pct}% (5d)`
-                    : 'Standby'}
-                </div>
-                <div className="text-2xs text-slate-500">
-                  {(forecast as any).monsoon_covariate.glofas_peak_discharge_m3s != null
-                    ? `Peak ${Number((forecast as any).monsoon_covariate.glofas_peak_discharge_m3s).toLocaleString()} m³/s`
-                    : 'Post-peak slump factor'}
-                </div>
-              </div>
               <div className="p-3 rounded-xl bg-emerald-50/70 border border-emerald-200/80">
                 <div className="text-2xs font-bold text-emerald-800 inline-flex items-center gap-1">
                   {(forecast as any).monsoon_covariate.applied_to_forecast === false ? tt('Combined factor (not applied)', 'মিলিত গুণক (প্রয়োগ হয়নি)') : tt('Combined erosion factor', 'মিলিত ভাঙন গুণক')}
@@ -384,7 +377,9 @@ export function HydrologyPanel({
                             : 'bg-slate-200 text-slate-800'
                       }`}
                     >
-                      Regime: {String(forecast.regime_shift.regime).replaceAll('_', ' ')} ({forecast.regime_shift.recent_3y_rate_m_per_year} m/yr)
+                      {lang === 'bn'
+                        ? `ধরন: ${({ accelerating_cut: 'দ্রুত ভাঙছে', accreting: 'চর জাগছে', steady: 'স্থির', stable: 'স্থির', decelerating: 'ভাঙন কমছে' } as Record<string, string>)[String(forecast.regime_shift.regime)] || String(forecast.regime_shift.regime).replaceAll('_', ' ')} (বছরে ${forecast.regime_shift.recent_3y_rate_m_per_year} মিটার)`
+                        : `Regime: ${String(forecast.regime_shift.regime).replaceAll('_', ' ')} (${forecast.regime_shift.recent_3y_rate_m_per_year} m/yr)`}
                     </span>
                   )}
                   {(forecast as any).recent_activity_risk?.status === 'available' && (() => {
@@ -397,7 +392,9 @@ export function HydrologyPanel({
                           : 'bg-slate-100 text-slate-700 border border-slate-200';
                     return (
                       <span className={`px-2.5 py-0.5 rounded-full font-bold inline-flex items-center gap-1 ${cls}`}>
-                        {ra.label}: max {ra.max_3yr_retreat_m} m/yr (3-yr)
+                        {lang === 'bn'
+                          ? `${({ very_active: 'খুব সক্রিয়', active: 'সক্রিয়' } as Record<string, string>)[ra.level] || 'গত ৩ বছর শান্ত'}: সর্বোচ্চ বছরে ${ra.max_3yr_retreat_m} মিটার (৩ বছরে)`
+                          : `${ra.label}: max ${ra.max_3yr_retreat_m} m/yr (3-yr)`}
                         <InfoTip text={tt('The biggest one-year bank loss in the last 3 years. It warns well where banks are already eroding, but misses banks that start eroding for the first time.', 'গত ৩ বছরে এক বছরে সবচেয়ে বেশি তীর ভাঙন। যেখানে আগে থেকেই ভাঙছে সেখানে ভালো সতর্ক করে, কিন্তু প্রথমবার ভাঙা শুরু হলে ধরতে পারে না।')} />
                       </span>
                     );
@@ -432,9 +429,18 @@ export function HydrologyPanel({
                 </div>
               )}
 
+              {(forecast as any).forecast_method === 'no_change' && (
+                <div className="text-xs p-3 rounded-xl bg-amber-50 border border-amber-200 text-amber-950">
+                  {tt('On this river, past bank lines were best predicted by "no change", so no distance is forecast. That does not mean the bank is safe: use the inspection priority above and the range below, and check on the ground.',
+                    'এই নদীতে আগের তীররেখা "কোনো পরিবর্তন নেই" ধরে সবচেয়ে ভালো মিলেছে, তাই দূরত্বের পূর্বাভাস দেওয়া হয়নি। এর মানে তীর নিরাপদ নয়: উপরের পরিদর্শনের অগ্রাধিকার ও নিচের সীমা দেখুন, মাঠে যাচাই করুন।')}
+                </div>
+              )}
               <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                 {forecast.horizons.map((h: any) => {
-                  const label = h.label || h.horizon_label || h.horizon;
+                  const rawLabel = String(h.label || h.horizon_label || h.horizon);
+                  const label = lang === 'bn'
+                    ? rawLabel.replace(/(\d+)\s*days?/i, '$1 দিন').replace(/(\d+)\s*years?/i, '$1 বছর').replace(/(\d+)\s*months?/i, '$1 মাস')
+                    : rawLabel;
                   const shift = h.projected_shift_m ?? h.predicted_shift_m ?? 0;
                   const low = h.band_90_m?.[0] ?? h.lower_m;
                   const high = h.band_90_m?.[1] ?? h.upper_m;
@@ -457,13 +463,18 @@ export function HydrologyPanel({
                           </span>
                         )}
                       </div>
-                      <div className="text-lg font-extrabold text-slate-900">
-                        {Number(shift) >= 0 ? '+' : ''}
-                        {Number(shift).toFixed(1)} m
-                      </div>
+                      {(forecast as any).forecast_method === 'no_change' ? (
+                        <div className="text-base font-extrabold text-slate-900">{tt('Distance uncertain', 'দূরত্ব অনিশ্চিত')}</div>
+                      ) : (
+                        <div className="text-lg font-extrabold text-slate-900">
+                          {Number(shift) >= 0 ? '+' : ''}
+                          {Number(shift).toFixed(1)} m
+                        </div>
+                      )}
                       {low != null && high != null && (
                         <div className="text-xs text-slate-600">
-                          {tt('Likely range', 'সম্ভাব্য সীমা')}: {Number(low).toFixed(0)} m – {Number(high).toFixed(0)} m
+                          {tt('Bank likely between', 'তীর সম্ভবত থাকবে')} {Number(low).toFixed(0)}–{Number(high).toFixed(0)} m{' '}
+                          {tt('along your line (from its water-side start)', 'আপনার রেখার উপর (পানির দিকের শুরু থেকে)')}
                         </div>
                       )}
                       {/* band-based cut risk had little skill (docs/guides/bank-band-calibration.md): only shown where

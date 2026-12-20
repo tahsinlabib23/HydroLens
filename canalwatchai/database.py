@@ -341,6 +341,16 @@ def seed_regions() -> None:
                 connection.execute(regions.update().where(regions.c.id == region_id).values(**{key: val for key, val in row.items() if key != "id"}))
             else:
                 connection.execute(regions.insert().values(**row))
+        for region_id in getattr(settings, "RETIRED_REGIONS", ()):
+            if region_id not in existing or region_id in settings.REGIONS:
+                continue
+            in_use = any(
+                connection.execute(select(t.c.region_id).where(t.c.region_id == region_id).limit(1)).first()
+                for t in metadata.sorted_tables
+                if "region_id" in t.c and any(fk.column.table is regions for fk in t.c.region_id.foreign_keys)
+            )
+            if not in_use:
+                connection.execute(regions.delete().where(regions.c.id == region_id))
         if engine.dialect.name == "postgresql":
             connection.exec_driver_sql("UPDATE regions SET geom = ST_SetSRID(ST_GeomFromGeoJSON(geometry_json::text), 4326) WHERE geom IS NULL")
 

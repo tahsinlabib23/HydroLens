@@ -25,6 +25,9 @@ FEATURES = (
     "ndvi_med_after", "ndvi_amp_after", "ndbi_med_after", "mndwi_max_after",
     "s1_water_freq_before", "s1_water_freq_after", "s1_water_freq_drop",
     "vv_med_before", "vv_med_after", "vv_rise", "vh_med_after", "vh_rise", "s1_wet_water_freq_after",
+    # seasonal-field signals from the year before (Dec 2026, scripts/pond_paddy_test.py): fields hold less water in the
+    # dry months and green up more than ponds do, so "water before, dry after" on a field is not read as filling
+    "s2_dry_water_freq_before", "ndvi_p90_before", "ndvi_amp_before",
 )
 
 
@@ -54,11 +57,15 @@ def point_features(ts: dict[str, Any], meta: dict[str, Any]) -> dict[str, float]
 
     dry = tuple(m for m in range(1, 13) if m not in WET_MONTHS)
     ndvi_a = np.array([r[2] for r in s2a])
+    ndvi_b = np.array([r[2] for r in s2b])
     f = {
         "s2_water_freq_before": wf(s2b),
         "s2_water_freq_after": wf(s2a),
         "s2_wet_water_freq_after": wf(s2a, WET_MONTHS),
         "s2_dry_water_freq_after": wf(s2a, dry),
+        "s2_dry_water_freq_before": wf(s2b, dry),
+        "ndvi_p90_before": float(np.percentile(ndvi_b, 90)),
+        "ndvi_amp_before": float(np.percentile(ndvi_b, 90) - np.percentile(ndvi_b, 10)),
         "ndvi_med_after": float(np.median(ndvi_a)),
         "ndvi_amp_after": float(np.percentile(ndvi_a, 90) - np.percentile(ndvi_a, 10)),
         "ndbi_med_after": float(np.median([r[3] for r in s2a])),

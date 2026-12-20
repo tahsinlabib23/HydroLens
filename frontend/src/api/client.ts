@@ -144,8 +144,6 @@ export const api = {
         body: JSON.stringify({ start_date: startDate, end_date: endDate }),
       }
     ),
-  getRiverDischarge: (regionId: string) =>
-    fetchJson<any>(`/api/v1/reference/river-discharge/${encodeURIComponent(regionId)}`),
   getTerrain: (regionId: string) =>
     fetchJson<any>(`/api/v1/reference/terrain/${encodeURIComponent(regionId)}`),
   getSoil: (regionId: string) =>
@@ -264,9 +262,7 @@ export const api = {
       body: JSON.stringify(payload),
     }),
 
-  // Upgraded Prediction Suite: 14-day Flood Forecast, Canal Filling Predictor & 2D Bank Erosion
-  getFloodForecast: (regionId: string) =>
-    fetchJson<any>(`/api/v1/forecasts/flood/${encodeURIComponent(regionId)}`),
+  // Prediction suite: canal filling predictor and 2D bank erosion
   getCanalFillForecast: (regionId: string) =>
     fetchJson<any>(`/api/v1/forecasts/canal-fill/${encodeURIComponent(regionId)}`),
   getPondLoss: (regionId: string) =>

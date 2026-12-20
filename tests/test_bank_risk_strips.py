@@ -86,3 +86,17 @@ def test_scorer_measures_same_cells_with_strict_rule():
     gone = np.full((3, 40), 2, dtype=np.uint8)
     assert sbf.outcome({**row, "edge_rule": "outer_v2"}, gone, 10.0) == 190.0   # bank gone: transect end
     assert sbf.outcome(row, gone, 10.0) is None                                 # strict rows unchanged
+
+
+def test_add_risk_reasons_uses_group_median_and_drops_temp_vector():
+    def feat(span, mean_move, char=False):
+        rx = bf.risk_features(30.0, 0.3, 5.0, mean_move, "jamuna", char=char, recent_span_m=span)
+        return {"properties": {"_risk_x": rx}}
+
+    feats = [feat(20, 15), feat(25, 18), feat(22, 16), feat(400, 150, char=True), {"properties": {"_risk_x": None}}]
+    brs.add_risk_reasons(feats)
+    assert all("_risk_x" not in f["properties"] for f in feats)
+    assert feats[-1]["properties"]["risk_reasons"] == []
+    keys = [r["key"] for r in feats[3]["properties"]["risk_reasons"]]
+    assert keys and set(keys) <= {"span", "mean_move", "char"}
+    assert feats[2]["properties"]["risk_reasons"] == []   # the median bank itself

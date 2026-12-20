@@ -84,3 +84,18 @@ The rule set before the test required the interval to exclude zero, and it doesn
 **A bank still for 4 years can be outflanked.** Protection works fail, and a calm bank can be attacked by a new channel. v3 lowers the score; it never sets it to zero.
 
 **Protection the satellite can't see is not counted.** A bank that was protected recently but hasn't been still for 4 years yet won't be flagged as stopped. That would need BWDB's work locations and dates.
+
+## Why each strip is flagged (Dec 2026)
+
+Each bank-risk strip now carries `risk_reasons`: the 1–2 model inputs that push its risk furthest above a typical strip's. A typical strip means the median of each input over all strips scored by the same model (v3, v2 or Teesta). Bank-Risk is a logistic model, so each push is exact: coefficient × (value − median), on the logit scale. No SHAP is needed. Pushes under 0.15 are not shown.
+
+A reason may name only:
+- the U-Net strip probability;
+- the mean yearly move;
+- the 4-year span;
+- being a char edge;
+- being braided.
+
+The 3-year-max retreat and the recent rate are never named. They overlap with the mean move and span, so the model gives them small or negative weights, and naming them would read as "fast retreat lowers risk".
+
+The map popup shows the reasons in English and Bangla (`frontend/src/components/map/bankRiskReasons.ts`). Risk values did not change, and the frozen forecast log is untouched. In the Dec 2026 build, 718 of 728 high and very-high strips name two reasons.

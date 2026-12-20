@@ -24,8 +24,6 @@ from sqlalchemy import select
 from . import (
     bank_shift,
     chirps_rainfall,
-    flood_discharge,
-    flood_forecast,
     imerg_rainfall,
     settings,
     soilgrids,
@@ -210,9 +208,8 @@ def _sample_multiyr_sentinel2_masks(
 def _monsoon_covariate(region: dict[str, Any]) -> dict[str, Any]:
     """Compute a multi-driver hydro-geomorphic covariate fusing:
       1. Bangladesh seasonal monsoon phase
-      2. 14-day live forecast rain + antecedent soil saturation (API) + CHIRPS v3 (5.6 km)
-      3. 14-day GloFAS v4 post-peak discharge drawdown rate (dQ/dt)
-      4. ISRIC SoilGrids (250 m) clay cohesion alluvial bank erodibility
+      2. CHIRPS v3 (5.6 km) or IMERG recent rainfall
+      3. ISRIC SoilGrids (250 m) clay cohesion alluvial bank erodibility
     """
     month = datetime.now(timezone.utc).month
     if month in (6, 7, 8, 9):
@@ -263,38 +260,12 @@ def _monsoon_covariate(region: dict[str, Any]) -> dict[str, Any]:
     except Exception:
         pass
 
-    # Pull unified 14-day flood forecast (GloFAS ensemble + 7d rain + API)
-    glofas_status = "unavailable"
+    # River discharge (GloFAS) was removed with the flood forecasts (Dec 2026); the keys stay for API stability.
+    glofas_status = "removed"
     glofas_peak_m3s: float | None = None
     glofas_drawdown_pct: float | None = None
     flood_risk_tier: str | None = None
     drawdown_boost = 0.0
-
-    try:
-        ff = flood_forecast.forecast_region(region)
-        if ff.get("status") == "available":
-            glofas_status = "available_14d_ensemble"
-            glofas_peak_m3s = ff.get("peak_discharge_m3s")
-            glofas_drawdown_pct = ff.get("max_5d_drawdown_pct")
-            rain_7d_forecast_mm = ff.get("rain_7d_forecast_mm")
-            soil_api_mm = ff.get("soil_saturation_api_mm")
-            flood_risk_tier = ff.get("peak_risk_tier")
-
-            if glofas_drawdown_pct is not None and float(glofas_drawdown_pct) >= 12.0:
-                drawdown_boost = min(0.16, (float(glofas_drawdown_pct) - 10.0) / 180.0)
-
-            forecast_rain_boost = min(
-                0.18,
-                max(0.0, (float(rain_7d_forecast_mm or 0.0) - 25.0) / 350.0)
-                + max(0.0, (float(soil_api_mm or 0.0) - 35.0) / 400.0),
-            )
-            rain_boost = max(rain_boost, forecast_rain_boost)
-            if rainfall_source == "none":
-                rainfall_source = "Open-Meteo 7d forecast + API soil moisture"
-            elif rain_7d_forecast_mm is not None:
-                rainfall_source = f"{rainfall_source} + 7d forecast"
-    except Exception:
-        pass
 
     if rainfall_source == "none":
         try:
@@ -305,29 +276,6 @@ def _monsoon_covariate(region: dict[str, Any]) -> dict[str, Any]:
                 rainfall_source = "NASA GPM IMERG (0.1° / ~11 km)"
                 rain_7d_mm = round(float(val), 1)
                 rain_boost = min(0.15, max(0.0, (rain_7d_mm - 50.0) / 500.0))
-        except Exception:
-            pass
-
-    if glofas_status == "unavailable":
-        try:
-            # Only use GloFAS discharge when the licence and cell-validation gates pass;
-            # review-only previews must never enter forecast covariates.
-            gdata = flood_discharge.discharge_for_region(region["id"])
-            series = gdata.get("series") or []
-            q_vals = [float(r["river_discharge"]) for r in series if r.get("river_discharge") is not None]
-            if len(q_vals) >= 6:
-                glofas_status = "available"
-                glofas_peak_m3s = round(max(q_vals), 1)
-                max_drop_pct = 0.0
-                for i in range(len(q_vals) - 5):
-                    q0, q5 = q_vals[i], q_vals[i + 5]
-                    if q0 > 500.0 and q5 < q0:
-                        drop_pct = ((q0 - q5) / q0) * 100.0
-                        if drop_pct > max_drop_pct:
-                            max_drop_pct = drop_pct
-                glofas_drawdown_pct = round(max_drop_pct, 1)
-                if max_drop_pct >= 12.0:
-                    drawdown_boost = min(0.14, (max_drop_pct - 10.0) / 200.0)
         except Exception:
             pass
 
@@ -399,8 +347,7 @@ def _monsoon_covariate(region: dict[str, Any]) -> dict[str, Any]:
         "combined_90d_multiplier": combined_multiplier,
         "note": (
             "Experimental uncalibrated heuristic sensitivity adjustment combining monsoon phase, "
-            "live 7d forecast rain + API soil moisture (or fresh CHIRPS <=14d old), 14-day GloFAS post-peak "
-            "drawdown (dQ/dt), and 250 m SoilGrids texture."
+            "fresh CHIRPS (<=14 d old) or IMERG recent rainfall, and 250 m SoilGrids texture."
         ),
     }
 
@@ -806,26 +753,59 @@ def recent_span(y: list[float] | np.ndarray) -> float | None:
     return float(max(y[-4:]) - min(y[-4:])) if len(y) >= 4 else None
 
 
+def risk_features(max3_m: float | None, unet_p: float, rate: float, mean_move: float, river: str,
+                  braided: bool = False, char: bool = False,
+                  recent_span_m: float | None = None) -> tuple[str, tuple[str, ...], tuple[float, ...]]:
+    """(model key, feature names, feature values) as fed to the bank-risk logistic."""
+    up = min(max(unet_p, 1e-3), 1 - 1e-3)
+    base = (math.log1p(max(0.0, max3_m or 0.0)), math.log(up / (1 - up)),
+            math.copysign(math.log1p(abs(rate)), rate), math.log1p(max(0.0, mean_move)))
+    names = ("max3", "unet", "rate", "mean_move")
+    if river == "teesta":
+        return "teesta", names + ("braided", "char"), base + (float(braided), float(char))
+    names = names + ("is_meghna", "is_padma", "braided", "char")
+    x = base + (float(river == "meghna"), float(river == "padma"), float(braided), float(char))
+    if recent_span_m is None:
+        return "v2", names, x
+    return "v3", names + ("span",), x + (math.log1p(max(0.0, recent_span_m)),)
+
+
+def _risk_model(key: str) -> dict[str, Any]:
+    return RISK_MODEL["teesta"] if key == "teesta" else RISK_MODEL_V2 if key == "v2" else RISK_MODEL
+
+
 def combined_risk_probability(max3_m: float | None, unet_p: float, rate: float, mean_move: float, river: str,
                               braided: bool = False, char: bool = False, recent_span_m: float | None = None) -> float:
     """P(retreat > 50 m by next post-monsoon) from the fitted logistic (shared by forecasts and the bank-risk map).
     braided: the latest mask has several water/land edges on this transect; char: the edge of a char (island);
     recent_span_m: range of the last 4 yearly edges (v3; without it the v2 coefficients are used)."""
-    up = min(max(unet_p, 1e-3), 1 - 1e-3)
-    base = (math.log1p(max(0.0, max3_m or 0.0)), math.log(up / (1 - up)),
-            math.copysign(math.log1p(abs(rate)), rate), math.log1p(max(0.0, mean_move)))
-    if river == "teesta":
-        m = RISK_MODEL["teesta"]
-        x = base + (float(braided), float(char))
-    else:
-        x = base + (float(river == "meghna"), float(river == "padma"), float(braided), float(char))
-        if recent_span_m is None:
-            m = RISK_MODEL_V2
-        else:
-            m = RISK_MODEL
-            x = x + (math.log1p(max(0.0, recent_span_m)),)
+    key, _, x = risk_features(max3_m, unet_p, rate, mean_move, river, braided, char, recent_span_m)
+    m = _risk_model(key)
     z = m["intercept"] + sum(c * v for c, v in zip(m["coef"], x))
     return 1.0 / (1.0 + math.exp(-z))
+
+
+# Features a reason may name. The 3-year-max retreat and the recent rate are left out: in the fitted model they
+# carry small or negative weights because they overlap with the mean yearly move and the 4-year span, so naming
+# them ("fast retreat lowers the risk") would mislead. River dummies are the same along a whole reach.
+REASON_FEATURES = ("unet", "mean_move", "span", "char", "braided")
+REASON_MIN_LOGIT = 0.15  # smaller pushes (about +/-3 percentage points near the base rate) are not shown
+
+
+def risk_reasons(key: str, names: tuple[str, ...], x: tuple[float, ...], ref: dict[str, float],
+                 top: int = 2) -> list[dict[str, Any]]:
+    """The features that push this bank's risk furthest ABOVE a typical bank's (ref = median feature values for
+    the same model), as logit contributions coef * (x - ref). Logistic, so this is exact, no SHAP needed."""
+    m = _risk_model(key)
+    out = []
+    for name, c, v in zip(names, m["coef"], x):
+        if name not in REASON_FEATURES or name not in ref:
+            continue
+        d = c * (v - ref[name])
+        if d >= REASON_MIN_LOGIT:
+            out.append({"key": name, "logit": round(d, 2)})
+    out.sort(key=lambda r: -r["logit"])
+    return out[:top]
 
 
 def risk_level(p: float) -> str:

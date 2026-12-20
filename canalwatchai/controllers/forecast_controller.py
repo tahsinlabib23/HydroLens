@@ -1,10 +1,10 @@
-"""MVC Controller: 14-day Nationwide Flood Risk Forecast & Canal Filling/Choking Predictor."""
+"""MVC Controller: canal filling/choking forecasts, pond-loss layers, 2D erosion and the forecast scorecard."""
 from __future__ import annotations
 
 from fastapi import APIRouter, HTTPException
 from sqlalchemy import select
 
-from .. import canal_fill_forecast, erosion_2d, flood_forecast, forecast_log, settings
+from .. import canal_fill_forecast, erosion_2d, forecast_log, settings
 from ..database import engine, regions, row_dict
 
 router = APIRouter(tags=["forecasts"])
@@ -29,14 +29,6 @@ def _resolve_region(region_id: str) -> dict:
     if region_id in settings.REGIONS:
         return {"id": region_id, **settings.REGIONS[region_id]}
     raise HTTPException(404, f"Unknown monitoring area: {region_id}")
-
-
-@router.get("/api/v1/forecasts/flood/{region_id}")
-def get_flood_forecast(region_id: str):
-    region = _resolve_region(region_id)
-    result = flood_forecast.forecast_region(region)
-    forecast_log.record("flood", region["id"], result)
-    return result
 
 
 @router.get("/api/v1/forecasts/canal-fill/{region_id}")
@@ -65,20 +57,6 @@ def get_pond_loss(region_id: str):
 def get_erosion_2d_forecast(region_id: str):
     region = _resolve_region(region_id)
     return erosion_2d.compute_erosion_2d(region)
-
-
-@router.get("/api/v1/forecasts/flood-susceptibility/{region_id}")
-def get_flood_susceptibility(region_id: str):
-    """Low-lying terrain flood susceptibility (HAND) checked against Sentinel-1 (build_hand_flood_layers.py)."""
-    import json
-    import re
-
-    if not re.fullmatch(r"[A-Za-z0-9_\-]+", region_id):
-        raise HTTPException(400, "Bad region id")
-    path = settings.DATA_DIR / "research" / "hand_flood" / f"{region_id}.geojson"
-    if not path.is_file():
-        return {"type": "FeatureCollection", "features": [], "meta": {"region_id": region_id, "status": "not_built"}}
-    return json.loads(path.read_text(encoding="utf-8"))
 
 
 @router.get("/api/v1/forecast-log/scorecard")

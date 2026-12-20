@@ -5,6 +5,7 @@ from fastapi import FastAPI
 
 from . import (
     basemap_controller,
+    feeds_controller,
     forecast_controller,
     intelligence_controller,
     media_controller,
@@ -17,6 +18,7 @@ from . import (
 
 def register_controllers(app: FastAPI) -> None:
     app.include_router(basemap_controller.router)
+    app.include_router(feeds_controller.router)
     app.include_router(forecast_controller.router)
     app.include_router(intelligence_controller.router)
     app.include_router(media_controller.router)

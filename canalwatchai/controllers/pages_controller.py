@@ -51,15 +51,6 @@ def frontend_asset(asset_path: str) -> FileResponse:
     return FileResponse(target)
 
 
-@router.get("/glofas-cell-review", response_class=HTMLResponse)
-def glofas_cell_review_page() -> FileResponse:
-    return views.render_file_view(
-        "artifacts/glofas-cell-review-2026-11-06/review-map.html",
-        media_type="text/html",
-        not_found_detail="The local GloFAS cell-review page is not installed.",
-    )
-
-
 @router.get("/guide/field-validation", response_class=Response)
 def field_validation_guide() -> FileResponse:
     return views.render_file_view(

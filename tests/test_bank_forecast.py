@@ -131,3 +131,24 @@ def test_combined_bank_risk_monotone_and_river_gated(monkeypatch):
     assert bf.combined_risk_probability(20.0, 0.3, 5.0, 30.0, "teesta", recent_span_m=5.0) == \
         bf.combined_risk_probability(20.0, 0.3, 5.0, 30.0, "teesta")
     assert bf.recent_span([0, 100, 110, 105, 112]) == 12.0 and bf.recent_span([1, 2, 3]) is None
+
+
+def test_risk_features_match_probability_and_reasons_name_the_big_pushes():
+    # refactor guard: probability from risk_features + model equals the stored v3 formula
+    key, names, x = bf.risk_features(120.0, 0.6, 30.0, 80.0, "jamuna", braided=False, char=True, recent_span_m=200.0)
+    assert key == "v3" and names[-1] == "span" and len(x) == len(bf.RISK_MODEL["coef"])
+    z = bf.RISK_MODEL["intercept"] + sum(c * v for c, v in zip(bf.RISK_MODEL["coef"], x))
+    assert bf.combined_risk_probability(120.0, 0.6, 30.0, 80.0, "jamuna", char=True, recent_span_m=200.0) == pytest.approx(1 / (1 + np.exp(-z)))
+    assert bf.risk_features(1, 0.5, 1, 1, "teesta")[0] == "teesta"
+    assert bf.risk_features(1, 0.5, 1, 1, "padma")[0] == "v2"
+
+    # typical bank: quiet, not a char; this one: char, moved 200 m in 4 years
+    _, _, ref_x = bf.risk_features(20.0, 0.2, 2.0, 15.0, "jamuna", recent_span_m=20.0)
+    ref = dict(zip(names, ref_x))
+    reasons = bf.risk_reasons(key, names, x, ref)
+    keys = [r["key"] for r in reasons]
+    assert len(reasons) == 2 and reasons[0]["logit"] >= reasons[1]["logit"] >= bf.REASON_MIN_LOGIT
+    assert set(keys) <= set(bf.REASON_FEATURES)
+    assert "max3" not in keys and "rate" not in keys       # overlapping features with misleading signs never named
+    # a bank identical to the typical one has no reasons
+    assert bf.risk_reasons(key, names, ref_x, ref) == []

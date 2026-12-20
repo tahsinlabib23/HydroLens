@@ -14,7 +14,7 @@ from typing import Any
 import httpx
 import numpy as np
 
-from . import chirps_rainfall, exposure, settings, surface_water, terrain
+from . import chirps_rainfall, exposure, ffwc_feed, settings, surface_water, terrain
 
 FLOOD_API_URL = "https://flood-api.open-meteo.com/v1/flood"
 WEATHER_API_URL = "https://api.open-meteo.com/v1/forecast"
@@ -212,27 +212,8 @@ def _haversine_km(lat1: float, lon1: float, lat2: float, lon2: float) -> float:
 
 
 def _nearest_bwdb_station(lat: float, lon: float) -> dict[str, Any]:
-    """Find the nearest static BWDB/FFWC benchmark station by geodesic distance."""
-    best = BWDB_REFERENCE_STATIONS[0]
-    best_dist = float("inf")
-    for st in BWDB_REFERENCE_STATIONS:
-        d_km = _haversine_km(lat, lon, float(st["lat"]), float(st["lon"]))
-        if d_km < best_dist:
-            best_dist = d_km
-            best = st
-    return {
-        "station_name": best["station_name"],
-        "station_id": best["station_id"],
-        "river_name": best["river_name"],
-        "district": best["district"],
-        "basin": best["basin"],
-        "danger_level_m_pwd": best["danger_level_m_pwd"],
-        "recorded_highest_level_m_pwd": best["recorded_highest_level_m_pwd"],
-        "station_lat": best["lat"],
-        "station_lon": best["lon"],
-        "distance_km": round(best_dist, 1),
-        "is_live_reading": False,
-    }
+    """Find nearest live FFWC/BWDB gauge reading when configured, else static benchmark."""
+    return ffwc_feed.nearest_gauge_reading(lat, lon, BWDB_REFERENCE_STATIONS)
 
 
 def _select_upstream_station(lat: float, lon: float) -> tuple[str, float, float]:

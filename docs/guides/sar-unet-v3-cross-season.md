@@ -30,3 +30,16 @@ Paired real Feb–Mar dry Sentinel-2 + Feb–Mar dry Sentinel-1 + Jul–Sep peak
 - **Mild tile overlap.** Tiles use stride 96 on 128 px windows with 2×2 block spatial splits, so neighbouring train and test tiles can share a 32 px strip at block edges. This flatters all versions slightly; it does not change the ranking.
 - **Before relying on blockage maps:** score them against hand labels or field polygons of actual choked canals.
 - **Hand-label evaluation completed:** See `docs/guides/unet-hand-label-evaluation.md` (`scripts/evaluate_unet_on_hand_labels.py`, `scripts/finetune_unet_hand_labels.py`) for scores across all 509 human-checked points (`sar_v3` `choked` AUC `0.796` with prior / `0.750` radar-only vs `0.677` for 1-date `pure_v2`, while WorldCover `bare_fill_or_built` misses canal filling `0/32`).
+
+## Radar-only fallback: keep pure_v2 (18 Dec 2026)
+
+This test asked whether radar v3 with its optical-prior channels set to zero should replace `unet_sar_monsoon_pure_v2.pt`, which the app uses when a place has no cached dry-season optical prior. Both models were compared on the same 509 hand-checked canal points (`.data/research/canal_labels/unet_hand_eval.json`), with a 95% bootstrap over sites. Results are in `.data/research/canal_labels/radar_fallback_compare.json`.
+
+| Task | v3, no prior | pure_v2 | Difference (95% CI) |
+|---|---|---|---|
+| Plant-choked vs rest (53) | 0.750 | 0.677 | −0.040 to +0.167 |
+| Any real change vs water + field (85) | 0.705 | 0.705 | −0.035 to +0.037 |
+| Filled vs rest (32) | 0.289 | 0.329 | −0.217 to +0.061 |
+| Still water vs rest (373) | 0.703 | 0.681 | −0.010 to +0.054 |
+
+No difference is clearly real. On the segmentation test, pure_v2 is also better for vegetation (IoU about 56% vs about 45% for v3 without the prior), and v3 run with zeros is outside its training data. So pure_v2 stays as the fallback. A radar-only model trained on several dates is the next step, not this swap.

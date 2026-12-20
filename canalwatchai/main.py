@@ -25,7 +25,7 @@ from sqlalchemy import select, update
 from shapely.geometry import Point, shape
 
 from . import settings
-from . import admin_context, bank_forecast, bank_shift, bamis_rainfall, barc_crop_suitability, basemap, chirps_rainfall, crop_calendars, event_spectral_history, flood_discharge, hydrobasins_context, hydrorivers_context, imerg_rainfall, ivr_prompts, ml_classifier, nisar, nisar_context, osm_context, osm_topology, osm_wetland_context, soilgrids, surface_water, terrain, water_history, water_persistence
+from . import admin_context, bank_forecast, bank_shift, bamis_rainfall, barc_crop_suitability, basemap, chirps_rainfall, crop_calendars, event_spectral_history, hydrobasins_context, hydrorivers_context, imerg_rainfall, ivr_prompts, ml_classifier, nisar, nisar_context, osm_context, osm_topology, osm_wetland_context, soilgrids, surface_water, terrain, water_history, water_persistence
 from .controllers import register_controllers
 from .analysis import run_analysis_and_persist
 from .spectral_history import build_spectral_history
@@ -102,13 +102,6 @@ def providers() -> dict[str, Any]:
     terrain_data = terrain.status()
     nisar_provider = nisar.provider_status()
     nisar_local = nisar_context.status()
-    glofas_auxiliary_ready = (
-        (ROOT / ".data" / "reference" / "glofas" / "uparea_glofas_v4_0.nc").is_file()
-        and (ROOT / ".data" / "reference" / "glofas" / "ldd_glofas_v4_0.nc").is_file()
-    )
-    glofas_forecast_dir = ROOT / ".data" / "reference" / "glofas" / "cems_downloads"
-    glofas_forecast_files = sorted(glofas_forecast_dir.glob("*.nc")) if glofas_forecast_dir.is_dir() else []
-    ewds_config_present = (Path.home() / ".cdsapirc").is_file()
     return {
         "satellite_catalog": {**catalog_status(), "status": "available"},
         "nisar": {"name": "NASA-ISRO NISAR", **nisar_provider,
@@ -165,34 +158,6 @@ def providers() -> dict[str, Any]:
         "imerg_rainfall": imerg_rainfall.provider_status(),
         "chirps_rainfall": chirps_rainfall.provider_status(),
         "weather": weather_provider_status(),
-        "glofas_openmeteo": flood_discharge.provider_status(),
-        "glofas": {"name": "Copernicus GloFAS river-flow forecast",
-                   "status": "reference_only",
-                   "configured": (ROOT / "artifacts" / "glofas-cell-review-2026-11-06" / "glofas-v4-network.geojson").is_file(),
-                   "auxiliary_grid_configured": glofas_auxiliary_ready,
-                   "forecast_configured": bool(glofas_forecast_files),
-                   "forecast_file_count": len(glofas_forecast_files),
-                   "ewds_client_config_detected": ewds_config_present,
-                   "cems_floods_terms_accepted": settings.CEMS_FLOODS_TERMS_ACCEPTED,
-                   "viewer_url": "https://global-flood.emergency.copernicus.eu/glofas-forecasting/",
-                   "registration_url": "https://global-flood.emergency.copernicus.eu/accounts/signup/",
-                   "dataset_url": "https://ewds.climate.copernicus.eu/datasets/cems-glofas-forecast?tab=overview",
-                   "terms_url": "https://ewds.climate.copernicus.eu/licences/cems-floods",
-                   "general_terms_url": "https://ewds.climate.copernicus.eu/licences/terms-of-use-cems",
-                   "api_setup_url": "https://ewds.climate.copernicus.eu/how-to-api",
-                   "auxiliary_data_url": "https://confluence.ecmwf.int/spaces/CEMS/pages/242067380/Auxiliary+Data",
-                   "documentation_url": "https://confluence.ecmwf.int/display/CEMS/CEMS-Flood+Data+User+Guide",
-                   "notice": ("The owner reports an EWDS account and CEMS-FLOODS licence acceptance. The local project includes a CEMS GloFAS v4.0 static upstream-area/drainage grid for Jamuna cell review. "
-                              "GloFAS is regional model context for large river catchments: the current documented grid is about 0.05° (~5 km), "
-                              "and ECMWF recommends it mainly for basins over 10,000 km². It may help frame Jamuna conditions after the model point and "
-                              "upstream area are checked; it cannot resolve urban khals or the Arial Beel sample, provide local water level, or replace "
-                              "Bangladesh FFWC/BWDB warnings. CEMS states its information is not an authorized national/regional warning. "
-                              f"{'EWDS licence acceptance is recorded' if settings.CEMS_FLOODS_TERMS_ACCEPTED else 'record the CEMS-FLOODS licence acceptance before using CEMS data'}. "
-                              f"{'An EWDS API config file is present, but access has not been verified' if ewds_config_present else 'No EWDS API config file is present'}. "
-                              f"{len(glofas_forecast_files)} local forecast file(s) detected; downloaded data remain manual references and are not imported. "
-                              "The static grid is context only and the account API is not recommended for time-critical operation. Open-Meteo is a separate feed: its non-commercial terms are "
-                              f"{'accepted' if settings.OPEN_METEO_FLOOD_NONCOMMERCIAL_ACCEPTED else 'not accepted'} and its model-cell mapping is "
-                              f"{'validated' if settings.OPEN_METEO_FLOOD_CELL_VALIDATED else 'pending review'}. This dashboard entry is a manual CEMS reference only.")},
         "ffwc": {"name": "Bangladesh FFWC / BWDB", "status": "needs_registration_and_official_docs",
                  "configured": False,
                  "configuration_values_present": bool(settings.FFWC_API_BASE_URL and settings.FFWC_STATIONS_PATH and settings.FFWC_LEVELS_PATH),
@@ -423,28 +388,6 @@ def cegis_2026_geojson() -> dict[str, Any]:
     if not path.is_file():
         raise HTTPException(404, "The CEGIS 2026 layer is not built: run scripts/build_cegis_2026_sites.py.")
     return json.loads(path.read_text(encoding="utf-8"))
-
-
-@app.get("/api/v1/reference/glofas-cell-review/geojson")
-def glofas_cell_review_geojson() -> dict[str, Any]:
-    path = ROOT / "artifacts" / "glofas-cell-review-2026-11-06" / "glofas-cells.geojson"
-    if not path.is_file():
-        raise HTTPException(404, "The local GloFAS cell-review packet is not installed.")
-    try:
-        return json.loads(path.read_text(encoding="utf-8"))
-    except (OSError, json.JSONDecodeError) as exc:
-        raise HTTPException(500, "The local GloFAS cell-review data could not be read.") from exc
-
-
-@app.get("/api/v1/reference/glofas-v4-network/geojson")
-def glofas_v4_network_geojson() -> dict[str, Any]:
-    path = ROOT / "artifacts" / "glofas-cell-review-2026-11-06" / "glofas-v4-network.geojson"
-    if not path.is_file():
-        raise HTTPException(404, "The local CEMS GloFAS v4.0 context grid is not installed.")
-    try:
-        return json.loads(path.read_text(encoding="utf-8"))
-    except (OSError, json.JSONDecodeError) as exc:
-        raise HTTPException(500, "The local CEMS GloFAS v4.0 context grid could not be read.") from exc
 
 
 @app.get("/api/v1/reference/hydrobasins/{region_id}")
@@ -1122,44 +1065,6 @@ def weather(region_id: str) -> dict[str, Any]:
     except Exception as exc:
         logger.exception("Weather request failed")
         raise HTTPException(502, f"Weather provider request failed: {type(exc).__name__}.") from exc
-
-
-@app.get("/api/v1/reference/river-discharge/{region_id}")
-def reference_river_discharge(region_id: str) -> dict[str, Any]:
-    get_region(region_id)
-    try:
-        return flood_discharge.discharge_for_region(region_id)
-    except flood_discharge.TermsNotAcceptedError as exc:
-        raise HTTPException(503, str(exc)) from exc
-    except flood_discharge.CellSelectionUnverifiedError as exc:
-        raise HTTPException(503, str(exc)) from exc
-    except flood_discharge.UnsupportedRegionError as exc:
-        raise HTTPException(404, str(exc)) from exc
-    except Exception as exc:
-        logger.exception("GloFAS discharge context request failed")
-        raise HTTPException(502, f"GloFAS discharge context is unavailable: {type(exc).__name__}.") from exc
-
-
-@app.get("/api/v1/reference/river-discharge-preview/{region_id}")
-def reference_river_discharge_preview(region_id: str) -> dict[str, Any]:
-    """Return explicitly requested, review-only model output after terms acceptance."""
-    get_region(region_id)
-    try:
-        return flood_discharge.discharge_for_region(region_id, allow_unverified=True)
-    except flood_discharge.TermsNotAcceptedError as exc:
-        raise HTTPException(503, str(exc)) from exc
-    except flood_discharge.UnsupportedRegionError as exc:
-        raise HTTPException(404, str(exc)) from exc
-    except Exception as exc:
-        logger.exception("GloFAS research preview request failed")
-        raise HTTPException(502, f"GloFAS research preview is unavailable: {type(exc).__name__}.") from exc
-
-
-@app.get("/api/v1/ffwc/{region_id}")
-def ffwc_placeholder(region_id: str) -> dict[str, Any]:
-    get_region(region_id)
-    raise HTTPException(503, detail={"status": "not_configured",
-        "message": "FFWC station and level paths, response schema, and auth scheme must come from your registered official API documentation. No live FFWC values are available."})
 
 
 class SceneChoice(BaseModel):

@@ -9,7 +9,7 @@
    .data/research/pond_loss/<site>.geojson.
 
 These are candidates to check, not confirmed filling: on held-out sites about 4 in 10 flagged spots were real
-filling/choking in sub-metre images. Usage: python scripts/build_pond_loss_layers.py [--sites a,b] [--train-only]
+filling/choking in sub-metre images (about 4 to 5 in 10 since the Dec 2026 seasonal-field signals). Usage: python scripts/build_pond_loss_layers.py [--sites a,b] [--train-only]
 """
 from __future__ import annotations
 
@@ -64,6 +64,11 @@ def _model():
 def train() -> dict:
     lab = tst.labels()
     size = json.loads((tst.LAB / "water_body_size.json").read_text())
+    # points sampled from this model's own flagged spots: train on them, but keep them out of the scores and the
+    # threshold, which must describe ordinary points (scripts/build_review_queue.py --flagged)
+    import csv
+    train_only = {p["vid"] for p in csv.DictReader(open(tst.LAB / "sample_points.csv", encoding="utf-8"))
+                  if p["stratum"] == "queue_flagged"}
     rows = []
     for f in sorted((tst.LAB / "timeseries").glob("*.json")):
         d = json.loads(f.read_text(encoding="utf-8"))
@@ -72,12 +77,15 @@ def train() -> dict:
             if lab.get(vid) in tst.REAL + tst.NOT and sz and MIN_HA <= sz["body_ha"] <= MAX_HA:
                 ft = point_features(ts, d["meta"])
                 if ft:
-                    rows.append((d["meta"]["site"], lab[vid] in tst.REAL, [ft[k] for k in FEATURES]))
+                    rows.append((d["meta"]["site"], lab[vid] in tst.REAL, [ft[k] for k in FEATURES], vid))
+    # record which labelled points this model saw, so later candidates can be compared on points it never saw
+    (tst.LAB / "pond_loss_used_vids.json").write_text(json.dumps(sorted(r[3] for r in rows)), encoding="utf-8")
     X = np.array([r[2] for r in rows], float)
     med = np.nanmedian(X, axis=0)
     X = np.where(np.isfinite(X), X, med)
     y = np.array([r[1] for r in rows]).astype(int)
     site = np.array([r[0] for r in rows])
+    sc = np.array([r[3] not in train_only for r in rows], bool)
     p = np.zeros(len(y))
     for s in sorted(set(site)):
         te = site == s
@@ -85,17 +93,19 @@ def train() -> dict:
             p[te] = y[~te].mean()
             continue
         p[te] = _model().fit(X[~te], y[~te]).predict_proba(X[te])[:, 1]
-    thr = float(np.quantile(p, 0.8))
-    flag = p >= thr
-    metrics = {"points": int(len(y)), "real": int(y.sum()), "sites": int(len(set(site))),
-               "held_out_site_auc": round(float(roc_auc_score(y, p)), 3),
+    ys, ps = y[sc], p[sc]
+    thr = float(np.quantile(ps, 0.8))
+    flag = ps >= thr
+    metrics = {"points": int(len(ys)), "real": int(ys.sum()), "sites": int(len(set(site[sc]))),
+               "held_out_site_auc": round(float(roc_auc_score(ys, ps)), 3),
                "flagged_share": round(float(flag.mean()), 3),
-               "precision_at_threshold": round(float(y[flag].mean()), 3),
-               "recall_at_threshold": round(float(y[flag].sum() / max(y.sum(), 1)), 3),
-               "base_rate": round(float(y.mean()), 3)}
+               "precision_at_threshold": round(float(ys[flag].mean()), 3),
+               "recall_at_threshold": round(float(ys[flag].sum() / max(ys.sum(), 1)), 3),
+               "base_rate": round(float(ys.mean()), 3),
+               "train_only_flagged_points": int((~sc).sum())}
     final = _model().fit(X, y)
     # threshold on the final model's scale: same flagged share of the labelled points
-    thr_final = float(np.quantile(final.predict_proba(X)[:, 1], 0.8))
+    thr_final = float(np.quantile(final.predict_proba(X[sc])[:, 1], 0.8))
     bundle = {"model": final, "features": list(FEATURES), "fill": med.tolist(), "threshold": thr_final,
               "metrics": metrics, "trained": datetime.now(timezone.utc).isoformat(timespec="seconds"),
               "water_body_ha": [MIN_HA, MAX_HA]}

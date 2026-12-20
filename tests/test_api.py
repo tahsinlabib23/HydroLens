@@ -46,7 +46,6 @@ def test_training_sites_hidden_unless_requested(client):
 
 def test_unknown_region_is_404(client):
     assert client.get("/api/v1/regions/nope").status_code == 404
-    assert client.get("/api/v1/forecasts/flood/nope").status_code == 404
     assert client.get("/api/v1/forecasts/canal-fill/nope").status_code == 404
 
 

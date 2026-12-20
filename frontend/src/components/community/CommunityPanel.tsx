@@ -1,4 +1,5 @@
 import { saveObservation } from './saveObservation';
+import { observedAtIso } from './observedAt';
 import { useEffect, useRef, useState } from 'react';
 import {
   AlertTriangle,
@@ -36,6 +37,7 @@ interface CommunityPanelProps {
 }
 
 const DRAFT_KEY = 'hydrolens_report_draft';
+
 
 const REPORT_TYPES = [
   {
@@ -123,6 +125,13 @@ export function CommunityPanel({
   const [note, setNote] = useState<string>(draft0.note || '');
   const [lat, setLat] = useState<string>(draft0.lat || '');
   const [lng, setLng] = useState<string>(draft0.lng || '');
+  // GPS accuracy (m) is only known when the phone gave the location; typed coordinates have none
+  const [accuracyM, setAccuracyM] = useState<number | null>(draft0.accuracyM ?? null);
+  const todayLocal = () => {
+    const d = new Date();
+    return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+  };
+  const [seenDate, setSeenDate] = useState<string>(draft0.seenDate || todayLocal());
   const [draftRegionId, setDraftRegionId] = useState<string | null>(draft0.regionId || null);
   const [photoFile, setPhotoFile] = useState<File | null>(null);
   const [photoPreviewUrl, setPhotoPreviewUrl] = useState<string | null>(null);
@@ -164,12 +173,12 @@ export function CommunityPanel({
       if (hasDraft) {
         const rid = draftRegionId || region?.id || null;
         if (!draftRegionId && rid) setDraftRegionId(rid);
-        window.localStorage.setItem(DRAFT_KEY, JSON.stringify({ reporter, category, note, lat, lng, regionId: rid }));
+        window.localStorage.setItem(DRAFT_KEY, JSON.stringify({ reporter, category, note, lat, lng, accuracyM, seenDate, regionId: rid }));
       } else {
         window.localStorage.removeItem(DRAFT_KEY);
       }
     } catch {}
-  }, [reporter, category, note, lat, lng, hasDraft, draftRegionId, region?.id]);
+  }, [reporter, category, note, lat, lng, accuracyM, seenDate, hasDraft, draftRegionId, region?.id]);
 
   const clearDraft = () => {
     setReporter('');
@@ -177,6 +186,8 @@ export function CommunityPanel({
     setNote('');
     setLat('');
     setLng('');
+    setAccuracyM(null);
+    setSeenDate(todayLocal());
     setPhotoFile(null);
     setDraftRegionId(null);
   };
@@ -254,6 +265,7 @@ export function CommunityPanel({
       (pos) => {
         setLat(pos.coords.latitude.toFixed(6));
         setLng(pos.coords.longitude.toFixed(6));
+        setAccuracyM(Math.max(1, Math.round(pos.coords.accuracy)));
         setObsStatus({
           ok: true,
           text: `লোকেশন যুক্ত হয়েছে · Location saved (±${Math.round(pos.coords.accuracy)} m)`,
@@ -286,6 +298,9 @@ export function CommunityPanel({
         category,
         note: finalNote,
         geometry,
+        // needed to match the report to satellite images of the right date, and to trust its location
+        observed_at: observedAtIso(seenDate),
+        ...(geometry && accuracyM != null ? { accuracy_m: accuracyM } : {}),
       }), photoFile, api.uploadObservationPhoto);
       setPendingPhotoId(retryId);
       if (retryId) {
@@ -532,7 +547,10 @@ export function CommunityPanel({
                   type="number"
                   step="any"
                   value={lat}
-                  onChange={(e) => setLat(e.target.value)}
+                  onChange={(e) => {
+                    setLat(e.target.value);
+                    setAccuracyM(null);
+                  }}
                   placeholder="Latitude"
                   aria-label="Latitude"
                   className="h-10 min-w-0 flex-1 px-2.5 rounded-lg border border-slate-200 text-sm text-slate-900"
@@ -541,13 +559,26 @@ export function CommunityPanel({
                   type="number"
                   step="any"
                   value={lng}
-                  onChange={(e) => setLng(e.target.value)}
+                  onChange={(e) => {
+                    setLng(e.target.value);
+                    setAccuracyM(null);
+                  }}
                   placeholder="Longitude"
                   aria-label="Longitude"
                   className="h-10 min-w-0 flex-1 px-2.5 rounded-lg border border-slate-200 text-sm text-slate-900"
                 />
               </div>
             </details>
+            <label className="block text-xs font-semibold text-slate-700">
+              কবে দেখেছেন? · When did you see it?
+              <input
+                type="date"
+                value={seenDate}
+                max={todayLocal()}
+                onChange={(e) => setSeenDate(e.target.value || todayLocal())}
+                className="mt-1 block h-10 px-2.5 rounded-lg border border-slate-200 text-sm text-slate-900"
+              />
+            </label>
           </div>
 
           {/* STEP 3: Voice Input, One-Tap Phrases & Big Send Button */}
@@ -627,7 +658,8 @@ export function CommunityPanel({
               <div className="text-xs px-3.5 py-2.5 rounded-xl border border-slate-200 bg-slate-50 text-slate-800 space-y-0.5">
                 <div className="font-bold">পাঠানোর আগে দেখুন · Before you send</div>
                 <div>{REPORT_TYPES.find((t) => t.id === category)?.bn} · {REPORT_TYPES.find((t) => t.id === category)?.en} — {region?.label}</div>
-                <div>অবস্থান · Location: {lat && lng ? `${Number(lat).toFixed(5)}, ${Number(lng).toFixed(5)}` : 'দেওয়া হয়নি · not given'}</div>
+                <div>অবস্থান · Location: {lat && lng ? `${Number(lat).toFixed(5)}, ${Number(lng).toFixed(5)}${accuracyM != null ? ` (±${accuracyM} m)` : ' (নির্ভুলতা অজানা · accuracy unknown)'}` : 'দেওয়া হয়নি · not given'}</div>
+                <div>দেখার তারিখ · Date seen: {seenDate}</div>
                 <div>ছবি · Photo: {photoFile ? photoFile.name : 'নেই · none'}</div>
                 <div>সবাই দেখবে: ধরন, লেখা, অবস্থান{reporter.trim() ? ' ও আপনার নাম' : ''}। · Shown publicly: type, note, location{reporter.trim() ? ' and your name' : ''}.</div>
               </div>

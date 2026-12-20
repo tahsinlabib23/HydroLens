@@ -55,3 +55,31 @@ The flood alerts predict GloFAS river discharge passing the local 2-year flood l
   - The 14-day card is titled "Will the river reach its flood level? (next 14 days)".
   - The Haor advisory text talks about the Surma–Kushiyara rising above its pre-monsoon flood level, which may overtop haor embankments.
 - **Bangla** section intro updated to match.
+
+## 3. Does knowing BWDB polders fix HAND? No (20 Dec 2026)
+
+Script: `scripts/polder_flood_check.py`. Output: `.data/research/flood_validation/polder_vs_unosat.json`.
+
+**Data.** BWDB project and polder polygons: 536 areas, from a public ArcGIS Online copy (owner `kymo.slager_deltares4`, last edited Feb 2021, no licence stated). Downloaded 20 Dec 2026 with the user's approval to `.data/reference/bwdb_polders/bwdb_projects.geojson`.
+- "Protected" means FC, FCD, FCDI or PRO: 438 areas.
+- Irrigation-only and drainage-only projects are left out.
+- 6 of the 7 sites have polders; Arial Beel has none.
+
+**Result** (24 site-events with polders, same UNOSAT events and land mask as section 1):
+
+| Measure (median) | Value |
+|---|---|
+| Flood rate inside polders vs outside | **0.51×**, so polders do flood less in an ordinary year |
+| HAND AUC, all land | 0.617 |
+| HAND AUC, protected land ranked as least flood-prone | **0.556**, worse |
+| HAND AUC, outside polders only | 0.605 |
+| Lift of HAND ≤ 1.5 m → HAND ≤ 1.5 m and unprotected | 1.14× → 1.26× (land flagged: 78% → 61%) |
+
+**Why it fails.** Protection holds in normal monsoons, but polders flood *more* than outside land in exactly the events that matter:
+- **Sunamganj, Aug 2017:** 1.7–2.2×. The haor FCDI schemes are submersible embankments, built to keep out pre-monsoon flash floods and to be overtopped in the monsoon.
+- **Sariakandi, late July 2024:** 3.0×.
+- **Teesta, all 2024 windows:** 1.2–1.9×.
+
+Treating polder land as "safe" therefore hides the floods that breach or overtop it.
+
+**Verdict:** not adopted. The HAND layer stays off the map. Without breach and overtopping information (FFWC water levels against embankment crest heights), polder outlines can't be turned into "protected" flags. The polder file stays on disk as reference data only. A plain "BWDB scheme area" information layer would be possible, but it isn't built.

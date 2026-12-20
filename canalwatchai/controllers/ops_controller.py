@@ -69,10 +69,6 @@ def ops_overview() -> dict[str, Any]:
                     else "Upload official DLRS CS/RS/BS mouza GeoJSON via /api/v1/regions/{id}/legal-baselines for legal parcel matching."
                 ),
             },
-            "ffwc_bwdb_gauge": {
-                "status": "configured" if bool(os.getenv("FFWC_API_KEY", "").strip()) else "api_key_required",
-                "note": "Connect official BWDB/FFWC gauge token via FFWC_API_KEY in .env for live river-level telemetry.",
-            },
             "active_learning_pool": {
                 "field_verified_2026_labels": int(verified_obs),
                 "total_field_observations": int(total_obs),
@@ -135,18 +131,23 @@ def run_retrain_cycle(actor: dict[str, Any] = Depends(rbac.resolve_actor)) -> di
     summary = {
         "field_verified_labels": verified_count,
         "min_required": 25,
-        "eligible_for_promotion": eligible,
-        "command": ".venv\\Scripts\\python.exe scripts\\finetune_unet_field.py",
+        # this endpoint only counts labels; it never trains, evaluates or replaces a model
+        "enough_labels_to_try_training": eligible,
+        "trains_a_model": False,
+        "next_step": (".venv\\Scripts\\python.exe scripts\\pond_retrain_compare.py  (pond-loss model: retrain on the "
+                      "ground-truth table, compare with the current model, promote only on approval)"),
         "status_note": (
-            "Sufficient 2026 field_verified labels available; ready to run encoder-frozen fine-tuning and holdout gating."
+            f"Readiness check only (nothing was trained): {verified_count} field-verified reports, enough to try a "
+            "candidate model. Run the next step and compare it with the current model before any change."
             if eligible
-            else f"Holding champion model: {verified_count}/25 field_verified 2026 labels collected. Zero fabricated labels used."
+            else f"Readiness check only (nothing was trained): {verified_count} of 25 field-verified reports so far. "
+                 "The current models stay in use."
         ),
     }
     row = {
         "id": run_id,
         "kind": "closed_loop_retrain_check",
-        "status": "ready_to_finetune" if eligible else "awaiting_field_labels",
+        "status": "enough_labels" if eligible else "awaiting_field_labels",
         "summary_json": summary,
         "created_at": database.now_iso(),
     }

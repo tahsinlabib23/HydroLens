@@ -927,7 +927,7 @@ export function App() {
 
         {/* Hydrology & Bank-Shift Tab */}
         {activeTab === 'hydrology' && (
-          <SectionIntro title={tt('Flood, rain and riverbank warnings', 'বন্যা, বৃষ্টি ও নদীভাঙনের সতর্কতা')} text={tt('Rain so far, the chance the river rises to its flood level in the next two weeks, and where riverbanks or canals are changing. These are estimates; follow official FFWC and BWDB warnings.', 'এ পর্যন্ত বৃষ্টি, আগামী দুই সপ্তাহে নদীর পানি স্বাভাবিক বন্যা-স্তর ছাড়ানোর সম্ভাবনা, আর কোথায় নদীতীর বা খাল বদলাচ্ছে। এগুলো অনুমান; সরকারি FFWC ও পানি উন্নয়ন বোর্ডের সতর্কতা মেনে চলুন।')} />
+          <SectionIntro title={tt('Riverbanks, canals and rain', 'নদীতীর, খাল ও বৃষ্টি')} text={tt('Where riverbanks or canals are changing, and rain so far. HydroLens does not forecast floods: for river levels and flood warnings, use the official FFWC links below.', 'কোথায় নদীতীর বা খাল বদলাচ্ছে, আর এ পর্যন্ত কত বৃষ্টি হয়েছে। HydroLens বন্যার পূর্বাভাস দেয় না: নদীর পানির উচ্চতা ও বন্যা সতর্কবার্তার জন্য নিচের সরকারি FFWC লিংক দেখুন।')} />
         )}
         {activeTab === 'hydrology' && (
           <Suspense fallback={<div role="status">{tt("Loading…", "লোড হচ্ছে…")}</div>}>

@@ -157,11 +157,13 @@ def site_features(site: str, root: Path, river: str, method: str, as_of: int | N
         p = (bf.combined_risk_probability(max3, unet_p, rate, mean_move, river, braided=braided, char=is_char,
                                           recent_span_m=span)
              if unet_p is not None and river in bf.RISK_RIVERS else None)
+        feat_x = (bf.risk_features(max3, unet_p, rate, mean_move, river, braided=braided, char=is_char,
+                                   recent_span_m=span) if p is not None else None)
         bank_pt = bf._position_to_wgs84(coords, float(y[-1]), L)
         reach_pt = bf._position_to_wgs84(coords, float(min(L, max(y[-1], central + kz * sigma))), L)
         points.append({"bank": bank, "row": row, "bank_pt": bank_pt, "reach_pt": reach_pt, "p": p,
                        "rate": rate, "max3": max3, "unet_p": unet_p, "mean_move": mean_move,
-                       "braided": braided, "char": is_char, "span": span,
+                       "braided": braided, "char": is_char, "span": span, "feat_x": feat_x,
                        "d_protect": protection_distance(bank_pt),
                        "shift_1y": float(central - y[-1]), "half90": float(kz * sigma),
                        "last_year": int(math.floor(t[-1])), "n_years": len(t_list),
@@ -194,6 +196,7 @@ def site_features(site: str, root: Path, river: str, method: str, as_of: int | N
     for bank, a, b in pairs:
             ps = [q["p"] for q in (a, b) if q["p"] is not None]
             p = max(ps) if ps else None
+            top = max((q for q in (a, b) if q["p"] is not None), key=lambda q: q["p"], default=None)
             strip = {"type": "Polygon", "coordinates": [[a["bank_pt"], b["bank_pt"], b["reach_pt"], a["reach_pt"], a["bank_pt"]]]}
             try:
                 ex = exposure.query_exposure_geometry(strip, buffer_m=0)
@@ -222,8 +225,28 @@ def site_features(site: str, root: Path, river: str, method: str, as_of: int | N
                               "buildings_in_band": int(ex.get("buildings") or 0),
                               "residents_in_band": int(ex.get("estimated_residents") or 0),
                               "schools_in_band": int(ex.get("schools") or 0),
+                              "mean_yearly_move_m": round((a["mean_move"] + b["mean_move"]) / 2, 1),
+                              "_risk_x": top["feat_x"] if top is not None else None,
                           }})
     return feats, [q["log"] for q in points]
+
+
+def add_risk_reasons(feats: list[dict]) -> None:
+    """Name the top 1-2 features that push each segment's risk above a typical segment's (the median of each
+    feature over all segments scored by the same model), so the popup can say WHY a bank is flagged."""
+    groups: dict[str, list[tuple[float, ...]]] = {}
+    for f in feats:
+        rx = f["properties"].get("_risk_x")
+        if rx is not None:
+            groups.setdefault(rx[0], []).append(rx[2])
+    refs = {k: dict(zip(next(f["properties"]["_risk_x"][1] for f in feats
+                             if f["properties"].get("_risk_x") and f["properties"]["_risk_x"][0] == k),
+                        np.median(np.array(v), axis=0).tolist()))
+            for k, v in groups.items()}
+    for f in feats:
+        rx = f["properties"].pop("_risk_x", None)
+        f["properties"]["risk_reasons"] = (bf.risk_reasons(rx[0], rx[1], rx[2], refs[rx[0]])
+                                           if rx is not None else [])
 
 
 def main() -> None:
@@ -245,6 +268,7 @@ def main() -> None:
         meta[site] = {"segments": len(f), **{k: lv.count(k) for k in ("low", "moderate", "high", "very_high")},
                       "buildings_in_band": sum(x["properties"]["buildings_in_band"] for x in f)}
         print(site, meta[site], flush=True)
+    add_risk_reasons(feats)
     LOG_DIR.mkdir(parents=True, exist_ok=True)
     season = max((r["issue_season"] for r in log_rows), default=None)
     log_doc = {"generated_utc": datetime.now(timezone.utc).isoformat(), "issue_season": season,

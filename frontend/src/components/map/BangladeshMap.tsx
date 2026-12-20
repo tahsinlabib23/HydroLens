@@ -10,9 +10,11 @@ import type {
   SearchRegionResult,
 } from '../../types/canalwatch';
 import { escapeHTML, featureBboxCenter, liveFeatureRole } from '../../utils/format';
+import { bankRiskReasonsHTML } from './bankRiskReasons.ts';
 
 
 const bnDigits = (t: string) => t.replace(/[0-9]/g, (d) => '০১২৩৪৫৬৭৮৯'[Number(d)]);
+
 
 export type MapDrawMode = 'none' | 'bank-transect' | 'osm-scenario' | 'microzone' | 'scan-anywhere';
 
@@ -319,7 +321,7 @@ export const BangladeshMap = forwardRef<BangladeshMapHandle, BangladeshMapProps>
           `<strong>${escapeHTML(f.properties?.reach || 'River reach')}</strong><br>` +
           `Chance this land is river by the ${escapeHTML(String(f.properties?.forecast_year || ''))} post-monsoon: ` +
           `<strong>${Math.round((f.properties?.prob_low ?? 0) * 100)}–${Math.round((f.properties?.prob_high ?? 1) * 100)}%</strong><br>` +
-          `<small>From water masks ${escapeHTML(String(f.properties?.based_on_years || ''))} · 2D U-Net, held-out AUC 0.91–0.92 · screening only</small>`,
+          `<small>From water masks ${escapeHTML(String(f.properties?.based_on_years || ''))} · 2D U-Net, held-out AUC 0.91–0.92 (simple methods 0.80–0.85) · screening only</small>`,
       });
     } else {
       map.removeLayer('erosion-probability');
@@ -347,6 +349,7 @@ export const BangladeshMap = forwardRef<BangladeshMapHandle, BangladeshMapProps>
             (p.stopped ? `<span style="color:#047857">Bank has stayed within ${Math.round(p.recent_span_m)} m for 4 years (protected or stable), so its old movement counts for less.</span><br>` : '') +
             (p.osm_protection_m != null ? `<small>Mapped protection work (OSM groyne / revetment / hard point) ${p.osm_protection_m} m away.</small><br>` : '') +
             `Inspection priority: <strong>${escapeHTML(riskLabel[p.level] || p.level)}</strong> · verify on site<br>` +
+            bankRiskReasonsHTML(p, lang) +
             `In the screening area: <strong>${p.buildings_in_band}</strong> buildings, ~${p.residents_in_band} residents, ${p.schools_in_band} schools<br>` +
             `<small>Largest retreat in last 3 years: ${p.max_3yr_retreat_m} m · U-Net: ${Math.round((p.unet_strip_probability ?? 0) * 100)}% · last image ${p.last_year} · held-out AUC ${p.river === 'teesta' ? '0.70 (weak)' : '0.82'} · screening only</small>`
           );
@@ -431,7 +434,7 @@ export const BangladeshMap = forwardRef<BangladeshMapHandle, BangladeshMapProps>
               `স্কোর: <strong>${bnDigits(String(p.score_pct ?? '—'))}/১০০</strong> · ${bnDigits(area)} বর্গমিটার<br>` +
               `${bnDigits(before)} এর আগে বছরের বেশির ভাগ সময় পানি ছিল; ${bnDigits(after)} এর পরের বছরে খুব কম পানি ছিল।<br>` +
               (hint ? `${hint.bn}<br>` : '') +
-              `<em>এটি প্রমাণ নয়: চিহ্নিত ১০টি জায়গার মধ্যে প্রায় ৪টি সত্যিই ভরাট বা কচুরিপানায় আটকানো পাওয়া গেছে।</em>`
+              `<em>এটি প্রমাণ নয়: চিহ্নিত ১০টি জায়গার মধ্যে প্রায় ৪–৫টি সত্যিই ভরাট বা কচুরিপানায় আটকানো পাওয়া গেছে।</em>`
             );
           }
           return (
@@ -439,7 +442,7 @@ export const BangladeshMap = forwardRef<BangladeshMapHandle, BangladeshMapProps>
             `Score: <strong>${p.score_pct ?? '—'}/100</strong> · ${area} m²<br>` +
             `Water most of the year before ${before}; rarely water in the year after ${after}.<br>` +
             (hint ? `${hint.en}<br>` : '') +
-            `<em>Not proof: about 4 in 10 flagged spots turned out to be real filling or plant choking (under 2 in 10 at random).</em>`
+            `<em>Not proof: about 4 to 5 in 10 flagged spots turned out to be real filling or plant choking (under 2 in 10 at random).</em>`
           );
         },
       });

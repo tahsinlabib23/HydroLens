@@ -2111,7 +2111,7 @@ function renderProviders(statuses) {
     license_url: 'https://open-meteo.com/en/licence',
     notice: 'Open-Meteo non-commercial terms have been accepted. The nominal returned-cell footprints overlap local HydroRIVERS major-river reaches, but that coarse geometry does not confirm GloFAS model-grid identity. The response omits the GloFAS sub-version, and the sampled daily discharge values remain unexplained for Jamuna main-channel context; HydroRIVERS averages are not same-date validation. No values are shown until the exact cell and version are independently reviewed.'
   };
-  const providerStatuses = { ...statuses, glofas: statuses.glofas || glofasReference, glofas_openmeteo: statuses.glofas_openmeteo || openMeteoFloodReference, barc_climate: statuses.barc_climate || barcClimateReference };
+  const providerStatuses = { ...statuses, barc_climate: statuses.barc_climate || barcClimateReference };
   $('#provider-grid').innerHTML = Object.entries(providerStatuses).map(([key, item]) => {
     const available = ['available', 'fallback_available', 'partial'].includes(item.status);
     const state = key === 'glofas_openmeteo'
@@ -3087,35 +3087,9 @@ async function loadWeather() {
 }
 
 async function loadRiverDischarge() {
+  // GloFAS river-flow context was removed with the flood forecasts (Dec 2026); FFWC is the official source.
   const output = $('#river-discharge-summary');
-  if (!output || !apiMode) return;
-  if (!['sariakandi', 'kazipur'].includes(activeSiteId)) {
-    output.innerHTML = '<small>Not requested for this area. The 0.05° GloFAS model is used here only as broad Jamuna context; it cannot resolve the urban khals or the compact Arial Beel sample.</small>';
-    return;
-  }
-  output.textContent = 'Loading GloFAS discharge context…';
-  try {
-    const response = await fetch(`/api/v1/reference/river-discharge/${encodeURIComponent(activeSiteId)}`);
-    const result = await response.json();
-    if (!response.ok) throw new Error(typeof result.detail === 'string' ? result.detail : 'GloFAS discharge context is unavailable.');
-    const rows = Array.isArray(result.series) ? result.series.slice(0, 7) : [];
-const formatFlow = value => value !== null && value !== undefined && Number.isFinite(Number(value)) ? `${Number(value).toLocaleString(undefined, { maximumFractionDigits: 1 })} m³/s` : '—';
-    const tableRows = rows.map(row => {
-      const central = row.river_discharge_mean ?? row.river_discharge_median ?? row.river_discharge;
-      const spread = row.river_discharge_p25 != null && row.river_discharge_p75 != null
-        ? `${formatFlow(row.river_discharge_p25)}–${formatFlow(row.river_discharge_p75)}`
-        : 'ensemble range unavailable';
-      return `<div><strong>${escapeHTML(row.date_utc || '')} UTC</strong> · ${escapeHTML(formatFlow(central))} · ${escapeHTML(spread)}</div>`;
-    }).join('') || '<div>No daily values returned.</div>';
-    const cell = result.model_cell || {};
-    const retrieved = result.retrieved_at ? new Date(result.retrieved_at).toLocaleString('en-GB', { timeZone: 'Asia/Dhaka', dateStyle: 'medium', timeStyle: 'short' }) : 'unknown';
-    const freshness = result.cache_state === 'fresh' && Number(result.cache_age_minutes) > 0
-      ? ` · cached ${escapeHTML(result.cache_age_minutes)} min`
-      : '';
-    output.innerHTML = `<strong>${escapeHTML(result.source || 'GloFAS v4 · Open-Meteo')}</strong><br>${tableRows}<small>Model cell ${Number(cell.latitude).toFixed(3)}, ${Number(cell.longitude).toFixed(3)} · about ${escapeHTML(cell.distance_from_requested_point_km ?? '—')} km from pilot center · retrieved ${escapeHTML(retrieved)} BDT${freshness}. ${escapeHTML(result.notice || '')}<br><a href="${escapeHTML(result.attribution_url || 'https://open-meteo.com/') }" target="_blank" rel="noopener noreferrer">Open-Meteo attribution</a> · <a href="${escapeHTML(result.license_url || 'https://open-meteo.com/en/licence')}" target="_blank" rel="noopener noreferrer">CC BY 4.0</a></small>`;
-  } catch (error) {
-    output.innerHTML = `<strong>GloFAS context unavailable</strong><br><small>${escapeHTML(error.message)} It stays separate from FFWC/BWDB gauge data and official warnings.</small>`;
-  }
+  if (output) output.innerHTML = '<small>HydroLens no longer shows river-flow forecasts. Use the official FFWC links below.</small>';
 }
 
 async function loadLiveObservations() {

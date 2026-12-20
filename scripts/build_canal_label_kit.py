@@ -18,6 +18,8 @@ Labels (compare the imagery at before_date and after_date at the point):
 """
 from __future__ import annotations
 
+from datetime import date
+
 import argparse
 import csv
 import json
@@ -87,6 +89,32 @@ def latest_year_pair(region_id: str) -> dict[str, Any] | None:
             continue
         if best is None or a > best["after"]:
             best = {"row": r, "before": b, "after": a}
+    return best
+
+
+MATCH_AFTER_DAYS = 120  # the after scene must be within this many days of the report
+
+
+def pair_for_date(region_id: str, observed: date) -> dict[str, Any] | None:
+    """Year-scale pair matched to a report's own date, instead of the site's latest pair.
+
+    The after scene must be the closest one to the observation date (within MATCH_AFTER_DAYS), and the before scene
+    must come before the observation. The model score is read from the BEFORE scene only, so nothing from after the
+    observation leaks into the forecast check."""
+    with engine.connect() as conn:
+        rows = [row_dict(r) for r in conn.execute(select(analyses).where(analyses.c.region_id == region_id)).all()]
+    best = None
+    for r in rows:
+        b, a = _scene_date(r.get("before_item") or ""), _scene_date(r.get("after_item") or "")
+        if not b or not a or (a - b).days < 270 or not r.get("after_raster"):
+            continue
+        if not (settings.RESULTS_DIR / r["after_raster"]).is_file() or b >= observed:
+            continue
+        gap = abs((a - observed).days)
+        if gap > MATCH_AFTER_DAYS:
+            continue
+        if best is None or gap < best["gap_days"]:
+            best = {"row": r, "before": b, "after": a, "gap_days": gap}
     return best
 
 

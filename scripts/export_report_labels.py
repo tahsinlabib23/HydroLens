@@ -11,7 +11,8 @@ removed, dismissed = not confirmed).
 
 Output folder artifacts/canal-label-kit/from-reports/ uses the labelling kit's file names, so the kit's scorer works:
   canal_label_sheet.csv   points with labels (same columns as the hand-label sheet)
-  canal_label_key.csv     model chance of loss (before scene of the site's latest year-scale pair), rule outcome
+  canal_label_key.csv     model chance of loss (before scene of the year-scale pair matched to the report's own date,
+                          after scene within 120 days of it; nothing after the report feeds the score), rule outcome
   erosion_points.csv, case_summary.json
 Then: .venv\\Scripts\\python.exe scripts\\build_canal_label_kit.py score artifacts\\canal-label-kit\\from-reports\\canal_label_sheet.csv
 
@@ -85,14 +86,28 @@ def main() -> None:
     canal, erosion, dropped = usable_points(obs)
     regions = canal_regions()
     sheet, key = [], []
-    by_site: dict[str, list[dict]] = defaultdict(list)
+    # group by (site, matched image pair): each report is scored on images from around its own date
+    from datetime import datetime
+    by_pair: dict[tuple, list[dict]] = defaultdict(list)
+    pairs: dict[tuple, dict] = {}
     for p in canal:
-        by_site[p["site"]].append(p)
-    for site, pts in by_site.items():
-        pair = kit.latest_year_pair(site)
-        if site not in regions or not pair:
-            dropped[f"site {site} has no year-scale canal screen"] += len(pts)
+        if p["site"] not in regions:
+            dropped[f"site {p['site']} is not a canal site"] += 1
             continue
+        try:
+            seen = datetime.fromisoformat(str(p["observed_at"]).replace("Z", "+00:00")).date()
+        except ValueError:
+            dropped["observation date unreadable"] += 1
+            continue
+        pair = kit.pair_for_date(p["site"], seen)
+        if not pair:
+            dropped[f"no year-scale image pair within {kit.MATCH_AFTER_DAYS} days of the report"] += 1
+            continue
+        k = (p["site"], pair["row"]["id"])
+        pairs[k] = pair
+        by_pair[k].append(p)
+    for (site, _aid), pts in by_pair.items():
+        pair = pairs[(site, _aid)]
         vals = kit.model_scores(regions[site], pair, [(p["lon"], p["lat"], "") for p in pts])
         top = Counter(p["reporter"] for p in pts).most_common(1)[0]
         if len(pts) >= 5 and top[1] / len(pts) > 0.5:
@@ -107,13 +122,15 @@ def main() -> None:
                           "confidence": "high", "imagery_used": f"field report {str(p['observed_at'])[:10]} (verified)",
                           "notes": f"{p['category']}; GPS ±{p['accuracy_m']:.0f} m"})
             key.append({"point_id": pid, "analysis_id": pair["row"]["id"], "sample_stratum": "verified_report",
+                        "image_gap_days": pair["gap_days"],
                         "rule_water_loss": int(v.get("water_loss", 0) > 0.5), "model_loss_prob": round(v["model"], 4),
                         "risk_rank_score": round(v.get("proxy", 0.0), 4)})
     OUT_DIR.mkdir(parents=True, exist_ok=True)
     with (OUT_DIR / "canal_label_sheet.csv").open("w", newline="", encoding="utf-8") as f:
         w = csv.DictWriter(f, fieldnames=SHEET_FIELDS); w.writeheader(); w.writerows(sheet)
     with (OUT_DIR / "canal_label_key.csv").open("w", newline="", encoding="utf-8") as f:
-        w = csv.DictWriter(f, fieldnames=["point_id", "analysis_id", "sample_stratum", "rule_water_loss", "model_loss_prob", "risk_rank_score"])
+        w = csv.DictWriter(f, fieldnames=["point_id", "analysis_id", "sample_stratum", "image_gap_days", "rule_water_loss",
+                                          "model_loss_prob", "risk_rank_score"])
         w.writeheader(); w.writerows(key)
     with (OUT_DIR / "erosion_points.csv").open("w", newline="", encoding="utf-8") as f:
         w = csv.DictWriter(f, fieldnames=["id", "site", "lon", "lat", "observed_at", "accuracy_m"])

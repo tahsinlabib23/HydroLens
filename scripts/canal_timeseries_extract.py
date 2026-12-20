@@ -7,7 +7,9 @@ Sentinel-1 RTC gives VV and VH (dB) per date. Values are read from Microsoft Pla
 around the site's points; nothing but the per-point values is kept.
 
 Output: .data/research/canal_labels/timeseries/<site>__<year>.json  {vid: {"s2": [[date, mndwi, ndvi, ndbi]], "s1": [[date, vv, vh]]}}
-Resumable: site-years already written are skipped.
+--include-unchecked also fetches sampled points that are still waiting for review, so the comparison can run as soon
+as they are checked. Resumable: points already in a site-year file are skipped; newly labelled points (e.g. from the review page) are
+fetched and merged into the existing file.
 """
 from __future__ import annotations
 
@@ -52,15 +54,20 @@ S2_VALID_SCL = {4, 5, 6, 7, 11}  # vegetation, bare, water, unclassified, snow (
 TODAY = date.today()
 
 
+INCLUDE_UNCHECKED = "--include-unchecked" in sys.argv  # also fetch sampled points still waiting for review
+
+
 def labelled_points():
     """(site, year_key, b, a, vid, lon, lat) for every labelled point, new and 2024 sets."""
     with engine.connect() as c:
         rows = [row_dict(r) for r in c.execute(select(analyses)).all()]
     by_id = {r["id"]: r for r in rows}
     out = []
-    lab = {l.split()[0] for l in open(LAB / "claude_labels.txt") if l.strip()}
+    # every judged point: first-pass labels, strict sheets and the user's own review-page verdicts
+    from canal_timeseries_test import labels as _labels
+    lab = {vid for vid, v in _labels().items() if v}
     for p in csv.DictReader(open(LAB / "sample_points.csv", encoding="utf-8")):
-        if p["vid"] in lab:
+        if p["vid"] in lab or (INCLUDE_UNCHECKED and p["analysis_id"] in by_id):
             r = by_id[p["analysis_id"]]
             out.append((p["site"], p["year"] + ("a" if p["stratum"] == "active" else ""), vpt._scene_date(r["before_item"]), vpt._scene_date(r["after_item"]),
                         p["vid"], float(p["lon"]), float(p["lat"])))
@@ -169,10 +176,12 @@ def main() -> None:
     with ThreadPoolExecutor(max_workers=48) as pool:
         for n, ((site, yk, b, a), pts) in enumerate(sorted(groups.items(), key=lambda kv: str(kv[0]))):
             path = OUT / f"{site}__{yk}.json"
-            if path.is_file():
+            existing = json.loads(path.read_text(encoding="utf-8"))["points"] if path.is_file() else {}
+            pts = [p for p in pts if p[4] not in existing]
+            if not pts:
                 continue
             t0 = _time.time()
-            res = site_year(cat, pool, pts)
+            res = {**existing, **site_year(cat, pool, pts)}
             meta = {"site": site, "year": yk, "before": b.isoformat(), "after": a.isoformat()}
             path.write_text(json.dumps({"meta": meta, "points": res}), encoding="utf-8")
             n2 = sum(len(v["s2"]) for v in res.values()) / max(len(res), 1)

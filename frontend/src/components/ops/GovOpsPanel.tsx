@@ -94,7 +94,7 @@ export function GovOpsPanel({ region, analysis }: GovOpsPanelProps) {
     setStatusMsg('Checking 2026 verified label count & AI model readiness…');
     try {
       const res = await api.runRetrainCycle(authHeaders());
-      setStatusMsg(res.summary_json?.status_note || `Retrain check: ${res.status}`);
+      setStatusMsg(res.summary_json?.status_note || `Readiness check: ${res.status}`);
       loadAll();
     } catch (err: any) {
       setStatusMsg(err.message || 'Retrain check failed.');
@@ -427,7 +427,7 @@ export function GovOpsPanel({ region, analysis }: GovOpsPanelProps) {
                   className="px-2.5 py-1 rounded-lg bg-violet-600 text-white text-xs font-bold hover:bg-violet-700 inline-flex items-center gap-1"
                 >
                   <GitCommit className="w-3 h-3" />
-                  Retrain Gate Check
+                  Check retraining readiness (no training)
                 </button>
               </div>
             </div>

@@ -1,13 +1,11 @@
 """Prospective forecast log: store what each model predicted when it was issued, score it later.
 
-Every flood, canal-fill and bank-erosion forecast the app serves is reduced to the few numbers
+Every canal-fill and bank-erosion forecast the app serves is reduced to the few numbers
 that can be checked later and stored in the `forecast_log` table (one row per model, region,
 transect and issue day; a later forecast the same day replaces the earlier one). Scoring is done
-by scripts/score_forecast_log.py once outcomes exist:
+by scripts/score_forecast_log.py once outcomes exist (flood forecasts were removed in Dec 2026;
+old flood rows stay in the table, unscored):
 
-  flood       each lead day's P(Q >= 2-yr flood), median discharge and tier, checked against the
-              GloFAS discharge later reported for that day at the same river cell (model-consolidated,
-              not gauge data; swap in FFWC gauges when available).
   canal_fill  fill probability and 12-month projected water loss, checked against the next
               year-scale satellite screen of the same canal.
   erosion     predicted bank position and 90% band per horizon, checked against the satellite
@@ -44,30 +42,6 @@ def transect_key(coordinates: list[list[float]]) -> str:
     return hashlib.sha1(raw.encode("utf-8")).hexdigest()[:12]
 
 
-def _flood_payload(fc: dict[str, Any]) -> dict[str, Any] | None:
-    if fc.get("status") != "available":
-        return None
-    th = fc.get("historical_thresholds") or {}
-    cell = fc.get("snapped_channel_coordinate") or {}
-    leads = []
-    for i, row in enumerate(fc.get("daily_series") or []):
-        leads.append({
-            "lead_day": i, "date": row.get("date"),
-            "q_median_m3s": row.get("discharge_median_m3s"),
-            "p_rp2": row.get("rp2_exceedance_probability"),
-            "p_statistical": row.get("statistical_exceedance_probability"),
-            "tier": row.get("risk_tier"),
-        })
-    return {
-        "warning_threshold_m3s": fc.get("warning_threshold_m3s"),
-        "warning_trigger": fc.get("warning_trigger"),
-        "rp2_m3s": th.get("rp2_m3s"), "rp5_m3s": th.get("rp5_m3s"),
-        "snapped_lat": cell.get("snapped_lat"), "snapped_lon": cell.get("snapped_lon"),
-        "peak_risk_tier": fc.get("peak_risk_tier"), "peak_risk_score": fc.get("peak_risk_score"),
-        "leads": leads,
-    }
-
-
 def _canal_payload(fc: dict[str, Any]) -> dict[str, Any] | None:
     if fc.get("status") != "available":
         return None
@@ -93,7 +67,8 @@ def _erosion_payload(fc: dict[str, Any]) -> dict[str, Any] | None:
     }
 
 
-PAYLOADS = {"flood": _flood_payload, "canal_fill": _canal_payload, "erosion": _erosion_payload}
+# Flood forecasts were removed in Dec 2026; old "flood" rows stay in the table but are no longer written or scored.
+PAYLOADS = {"canal_fill": _canal_payload, "erosion": _erosion_payload}
 
 
 def record(model: str, region_id: str, forecast: dict[str, Any], *, subject: str = "", issued_on: str | None = None) -> bool:
@@ -103,16 +78,6 @@ def record(model: str, region_id: str, forecast: dict[str, Any], *, subject: str
         if payload is None:
             return False
         issued_on = issued_on or _today()
-        if model == "flood":  # lead = days after the issue date; drop days that were already past
-            issue_day = date.fromisoformat(issued_on)
-            leads = []
-            for lead in payload["leads"]:
-                d = parse_day(lead.get("date"))
-                if d is not None and d >= issue_day:
-                    leads.append({**lead, "lead_day": (d - issue_day).days})
-            payload["leads"] = leads
-            if not leads:
-                return False
         now = datetime.now(timezone.utc).isoformat()
         key = and_(forecast_log.c.model == model, forecast_log.c.region_id == region_id,
                    forecast_log.c.subject == subject, forecast_log.c.issued_on == issued_on)
