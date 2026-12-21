@@ -14,6 +14,7 @@ import math
 import sqlite3
 from datetime import datetime, timezone
 from typing import Any
+from zoneinfo import ZoneInfo
 
 import numpy as np
 import rasterio
@@ -27,6 +28,8 @@ from sqlalchemy import select
 from . import canal_fill_features, exposure, ml_classifier, settings, surface_water
 from .database import analyses, engine, row_dict
 from .land_units import estimated_land_units
+
+BANGLADESH_TIMEZONE = ZoneInfo("Asia/Dhaka")
 
 _CANAL_MLP_CACHE: dict[str, Any] = {}
 _CANAL_GBDT_CACHE: dict[str, Any] = {}
@@ -653,6 +656,9 @@ def forecast_region(region: dict[str, Any]) -> dict[str, Any]:
         }
 
     latest = clean_series[-1]
+    # Read the corridor, hotspots and pair dates from the same scan as the headline numbers (the latest after-date),
+    # not from whichever analysis was saved last: re-running an old or few-day pair must not change the card.
+    latest_rec = next((r for r in rows if r["id"] == latest["analysis_id"]), latest_rec)
     latest_ml = _latest_cached_ml(latest["analysis_id"])
     ml_summary = (latest_ml or {}).get("class_summary") or {}
     ml_bare_ha = float(((ml_summary.get("bare_fill_or_built") or {}).get("area_ha")) or 0.0)
@@ -706,7 +712,7 @@ def forecast_region(region: dict[str, Any]) -> dict[str, Any]:
         rate_basis = "Sentinel-2 multi-year narrowing + recent net change"
 
     water_ref_ha = max(latest["water_area_after_ha"], latest["water_area_before_ha"], 0.5)
-    month = datetime.now(timezone.utc).month
+    month = datetime.now(BANGLADESH_TIMEZONE).month  # season is a local-calendar fact (UTC is 6 h behind)
     fill_season_mult = 1.15 if month in (11, 12, 1, 2, 3, 4) else 0.94
     veg_season_mult = 1.15 if month in (9, 10, 11, 12) else 0.96
     dry_flag = 1.0 if month in (11, 12, 1, 2, 3, 4) else 0.0

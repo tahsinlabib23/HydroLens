@@ -19,6 +19,10 @@ M_PER_DEG_LAT = 110750.0
 M_PER_DEG_LON = 101900.0
 
 
+
+ROW_LIMIT = 120_000   # most rows read per query (Dhaka-sized boxes hit this; the result then says "truncated")
+MAX_SPAN_DEG = 1.2    # same limit as the bbox endpoint
+
 def exposure_db_available() -> bool:
     return EXPOSURE_SQLITE.is_file()
 
@@ -140,9 +144,9 @@ def query_exposure_bbox(
             JOIN exposure e ON e.id = r.id
             WHERE r.max_lon >= ? AND r.min_lon <= ?
               AND r.max_lat >= ? AND r.min_lat <= ?
-            LIMIT 120000
+            LIMIT ?
             """,
-            (west, east, south, north),
+            (west, east, south, north, ROW_LIMIT),
         ).fetchall()
     finally:
         conn.close()
@@ -227,6 +231,8 @@ def query_exposure_bbox(
         "bridges": bridges,
         "road_km": round(road_m / 1000.0, 2),
         "risk_tier": _risk_tier(buildings, schools, health, embankments, est_res_int),
+        # the row cap was hit: counts are a lower bound for this area (ask for a smaller area for full counts)
+        "truncated": len(rows) >= ROW_LIMIT,
         "named_facilities": named_facilities,
         "waterways_in_zone": waterways,
         "methodology": (
@@ -238,12 +244,15 @@ def query_exposure_bbox(
 
 
 def query_exposure_geometry(geojson_obj: dict[str, Any], *, buffer_m: float = 150.0) -> dict[str, Any]:
-    """Accept a GeoJSON Geometry, Feature, or FeatureCollection and return OSM exposure."""
+    """Accept a GeoJSON Geometry, Feature, or FeatureCollection and return OSM exposure.
+    Malformed input raises ValueError (the API turns it into a 422, not a 500)."""
+    if not isinstance(geojson_obj, dict):
+        raise ValueError("GeoJSON must be an object.")
     gtype = geojson_obj.get("type")
     geoms = []
     if gtype == "FeatureCollection":
-        for feat in geojson_obj.get("features", []):
-            g = feat.get("geometry")
+        for feat in geojson_obj.get("features") or []:
+            g = feat.get("geometry") if isinstance(feat, dict) else None
             if g:
                 try:
                     geom = shape(g)
@@ -251,18 +260,21 @@ def query_exposure_geometry(geojson_obj: dict[str, Any], *, buffer_m: float = 15
                         geoms.append(geom)
                 except Exception:
                     continue
-    elif gtype == "Feature":
-        g = geojson_obj.get("geometry")
-        if g:
-            geoms.append(shape(g))
     else:
-        geoms.append(shape(geojson_obj))
+        g = geojson_obj.get("geometry") if gtype == "Feature" else geojson_obj
+        if g:
+            try:
+                geoms.append(shape(g))
+            except Exception as exc:  # KeyError / GeometryTypeError / ValueError from shapely
+                raise ValueError(f"Invalid GeoJSON geometry: {type(exc).__name__}.") from exc
 
     if not geoms:
         raise ValueError("No valid geometries supplied for exposure analysis.")
 
     merged = unary_union(geoms)
     w, s, e, n = merged.bounds
+    if (e - w) > MAX_SPAN_DEG or (n - s) > MAX_SPAN_DEG:
+        raise ValueError(f"Geometry is too large for an exposure query (max {MAX_SPAN_DEG}° span).")
     return query_exposure_bbox(w, s, e, n, polygon_geom=merged, buffer_m=buffer_m)
 
 

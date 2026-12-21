@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Building2,
   ChevronDown,
@@ -60,9 +60,13 @@ export function GovOpsPanel({ region, analysis }: GovOpsPanelProps) {
     return h;
   }, [actorRole, actorName, adminToken]);
 
+  // the place currently shown: case lists for an earlier place are dropped
+  const regionIdRef = useRef<string | undefined>(region?.id);
+  regionIdRef.current = region?.id;
   const loadAll = useCallback(() => {
     api.getOpsOverview().then(setOverview).catch(() => {});
-    api.getOpsCases(region?.id).then(setCases).catch(() => {});
+    const rid = region?.id;
+    api.getOpsCases(rid).then((d) => { if (regionIdRef.current === rid) setCases(d); }).catch(() => {});
     api.getAuditLogs().then(setAuditLogs).catch(() => {});
   }, [region?.id]);
 

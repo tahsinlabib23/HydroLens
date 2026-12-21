@@ -68,19 +68,25 @@ export function HydrologyPanel({
     setOsmSummary(null);
     setForecast(null);
     setScenarioResult(null);
-    api.getWaterHistory(region.id).then(setWaterHistory).catch(() => {});
+    // a slow reply for the previous place must not show under the new place's name
+    let cancelled = false;
+    const keep = <T,>(set: (v: T) => void) => (v: T) => { if (!cancelled) set(v); };
+    api.getWaterHistory(region.id).then(keep(setWaterHistory)).catch(() => {});
     api.getWeather(region.id)
       .then((data) => {
+        if (cancelled) return;
         setWeather(data);
         setWeatherError(false);
       })
       .catch(() => {
+        if (cancelled) return;
         setWeather(null);
         setWeatherError(true);
       });
-    api.getTerrain(region.id).then(setTerrain).catch(() => {});
-    api.getSoil(region.id).then(setSoil).catch(() => {});
-    api.getOsmWaterwaysSummary(region.id).then(setOsmSummary).catch(() => {});
+    api.getTerrain(region.id).then(keep(setTerrain)).catch(() => {});
+    api.getSoil(region.id).then(keep(setSoil)).catch(() => {});
+    api.getOsmWaterwaysSummary(region.id).then(keep(setOsmSummary)).catch(() => {});
+    return () => { cancelled = true; };
   }, [region]);
 
   const handleRunForecast = async () => {

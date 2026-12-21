@@ -15,8 +15,6 @@ export default defineConfig({
       '/api': proxied,
       '/bangladesh-map.js': proxied,
       '/guide': proxied,
-      '/glofas-cell-review': proxied,
-      '/forecast-skill': proxied,
     },
   },
   build: {

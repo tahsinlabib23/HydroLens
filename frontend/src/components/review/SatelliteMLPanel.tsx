@@ -110,7 +110,9 @@ export function SatelliteMLPanel({
     setScenes([]);
     setBeforeId('');
     setAfterId('');
-    api.getSpectralHistory(region.id).then(setSpectral).catch(() => {});
+    let cancelled = false;
+    api.getSpectralHistory(region.id).then((d) => { if (!cancelled) setSpectral(d); }).catch(() => {});
+    return () => { cancelled = true; };
   }, [region]);
 
   const handleSearchScenes = async (e: React.FormEvent) => {

@@ -120,20 +120,20 @@
     "role": "in use: pond / wetland water-loss candidates (purple map layer)",
     "tested_against": "hand-checked points at held-out sites",
     "real_world_check": "466 checked points (+90 flagged spots, training only), 26 sites: held-out-site AUC 0.84; 53% of flagged spots were real filling or plants (42% on user-checked points only), catching about 6 in 10 real changes. v2 adds seasonal-field signals from the year before (Dec 2026).",
-    "date": "2026-12-20",
+    "date": "2026-12-21",
     "date_source": "training",
     "scores": {
       "points": 466,
       "real": 87,
       "sites": 26,
-      "held_out_site_auc": 0.843,
+      "held_out_site_auc": 0.844,
       "flagged_share": 0.202,
-      "precision_at_threshold": 0.532,
-      "recall_at_threshold": 0.575,
+      "precision_at_threshold": 0.5,
+      "recall_at_threshold": 0.54,
       "base_rate": 0.187,
       "train_only_flagged_points": 90
     },
-    "sha256": "168a0dda92d0e9df2f81de97d93abf80b07ef71d37162ffac74ee43cb0b0bdc2"
+    "sha256": "5e83810a7b82b6a39ba3a7695b58722a783ad7005a479ae5faddd441eb68b488"
   },
   {
     "file": "models/unet_change_v1.pt",

@@ -83,3 +83,15 @@ def test_paddy_features_see_flood_then_green_cycle():
     assert f["green_after_water_before"] > 0.6 and f["green_after_water_after"] == 0.0
     assert f["s2_wet_water_freq_before"] == 0.5 and f["s2_dry_water_freq_before"] == 0.0
     assert f["ndvi_p90_before"] > 0.5
+
+
+def test_s2_offset_only_for_baseline_04_and_later():
+    import canal_timeseries_extract as tse
+
+    class It:
+        def __init__(self, b):
+            self.properties = {"s2:processing_baseline": b} if b else {}
+
+    assert tse.s2_offset(It("02.12")) == 0.0
+    assert tse.s2_offset(It("04.00")) == 1000.0 and tse.s2_offset(It("05.11")) == 1000.0
+    assert tse.s2_offset(It(None)) == 0.0

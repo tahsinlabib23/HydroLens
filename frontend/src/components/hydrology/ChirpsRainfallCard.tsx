@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { Area, AreaChart, CartesianGrid, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
 import { ChevronDown, CloudRain, Download, RefreshCw } from 'lucide-react';
 import { api } from '../../api/client';
@@ -98,18 +98,26 @@ export function ChirpsRainfallCard({ region, lang = 'en' }: { region: RegionItem
     }
   };
 
+  // the place currently shown: an import that finishes after a switch must not fill this card
+  const regionIdRef = useRef<string | undefined>(region?.id);
+  regionIdRef.current = region?.id;
+  useEffect(() => () => { regionIdRef.current = undefined; }, []);
+
   const importPeriod = async () => {
     if (!region || !adminToken.trim() || !isValidRange(startDate, endDate)) return;
     setLoading(true);
     setError(null);
     setJobMessage('Starting rainfall import…');
     try {
-      const job = await api.startChirpsRainfallImport(region.id, startDate, endDate, adminToken.trim());
+      const rid = region.id;
+      const job = await api.startChirpsRainfallImport(rid, startDate, endDate, adminToken.trim());
       for (let attempt = 0; attempt < 900; attempt += 1) {
+        if (regionIdRef.current !== rid) return;  // place changed or card closed: stop polling
         const status = await api.getJobStatus(job.job_id);
         setJobMessage(`${status.message || 'Loading rainfall data…'}${status.progress != null ? ` (${status.progress}%)` : ''}`);
         if (status.state === 'complete') {
-          const data = await api.getChirpsRainfall(region.id, startDate, endDate);
+          const data = await api.getChirpsRainfall(rid, startDate, endDate);
+          if (regionIdRef.current !== rid) return;
           setSummary(data);
           setJobMessage(`Loaded ${data.available_days} of ${data.requested_days} requested days.`);
           return;

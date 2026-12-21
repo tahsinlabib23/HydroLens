@@ -76,6 +76,19 @@ def _read_asset(item, asset_key: str, grid: dict[str, Any], *, categorical: bool
     return destination
 
 
+S2_OFFSET_FROM_BASELINE = "04.00"
+
+
+def s2_reflectance_offset(item) -> float:
+    """Sentinel-2 L2A from processing baseline 04.00 (Jan 2022) stores DN = reflectance*10000 + 1000.
+
+    Returns the additive offset (in reflectance units) to apply after scaling by 1e-4.
+    L2A is already surface reflectance, so s2:reflectance_conversion_factor (a TOA sun-distance term) is not applied.
+    """
+    base = str((item.properties or {}).get("s2:processing_baseline") or "")
+    return -0.1 if base and base >= S2_OFFSET_FROM_BASELINE else 0.0
+
+
 def _read_optical(item, grid: dict[str, Any]) -> tuple[SpectralStack, str]:
     collection_id = item.collection_id or ""
     keys = OPTICAL_ASSETS.get(collection_id)
@@ -89,8 +102,8 @@ def _read_optical(item, grid: dict[str, Any]) -> tuple[SpectralStack, str]:
     if collection_id == "sentinel-2-l2a":
         cloud_classes = np.isin(qa, [0, 1, 3, 7, 8, 9, 10, 11])
         valid = ~cloud_classes
-        scale = 0.0001 * float(item.properties.get("s2:reflectance_conversion_factor", 1.0))
-        offset = 0.0
+        scale = 0.0001
+        offset = s2_reflectance_offset(item)
     else:
         # Landsat Collection 2 Level-2 surface reflectance scale and offset.
         qa_cloud_bits = (1 << 0) | (1 << 1) | (1 << 2) | (1 << 3) | (1 << 4) | (1 << 5)

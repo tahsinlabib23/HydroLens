@@ -63,7 +63,20 @@ async def limit_request_size(request: Request, call_next):
 @app.on_event("startup")
 def startup() -> None:
     init_db()
+    _fail_interrupted_local_jobs()
     _recover_nisar_jobs()
+
+
+def _fail_interrupted_local_jobs() -> None:
+    """Jobs run in this process's threads die with it. Left as queued/running they would be reused forever by the
+    "already running" checks (CHIRPS, IMERG, spectral and feature history), so mark them failed at startup.
+    NASA Harmony jobs are resumed by _recover_nisar_jobs; analyses belong to a Celery worker when one is configured."""
+    keep = ["nisar_harmony"] + (["analysis"] if settings.CELERY_BROKER_URL else [])
+    with engine.begin() as connection:
+        connection.execute(jobs.update().where(
+            jobs.c.state.in_(["queued", "running"]), jobs.c.kind.not_in(keep)
+        ).values(state="failed", progress=100, message="Stopped: the app restarted while this was running. Start it again.",
+                 error="Interrupted by an app restart.", updated_at=now_iso()))
 
 
 def get_region(region_id: str) -> dict[str, Any]:

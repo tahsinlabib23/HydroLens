@@ -170,6 +170,12 @@ def _parse_view(p: dict[str, str]) -> _View:
         a, b, c, d = b, a, d, c  # WMS 1.3.0 EPSG:4326 axis order is lat,lon
     if not all(map(math.isfinite, (a, b, c, d))) or c <= a or d <= b:
         raise WMSError("BBOX must have min < max on both axes", "InvalidParameterValue")
+    # a near-zero span makes the pixel scale overflow; 1e-7 deg (~1 cm) / 0.01 m is far below any real map
+    if min(c - a, d - b) < (0.01 if crs == "EPSG:3857" else 1e-7):
+        raise WMSError("BBOX is too small", "InvalidParameterValue")
+    limit = _MERC_MAX_XY * 1.01 if crs == "EPSG:3857" else 1e4
+    if max(abs(a), abs(b), abs(c), abs(d)) > limit:
+        raise WMSError("BBOX is outside the world extent for this CRS", "InvalidParameterValue")
     width, height = _int(p, "width"), _int(p, "height")
     if not (1 <= width <= MAX_SIZE and 1 <= height <= MAX_SIZE):
         raise WMSError(f"WIDTH and HEIGHT must be 1-{MAX_SIZE}", "InvalidParameterValue")
@@ -191,7 +197,12 @@ def _merc(lon: float, lat: float) -> tuple[float, float]:
     return _R * math.radians(lon), _R * math.log(math.tan(math.pi / 4 + math.radians(lat) / 2))
 
 
+_MERC_MAX_XY = _R * math.pi  # half the web-mercator world width; beyond it exp() can overflow
+
+
 def _inv_merc(x: float, y: float) -> tuple[float, float]:
+    x = max(-_MERC_MAX_XY, min(_MERC_MAX_XY, x))
+    y = max(-_MERC_MAX_XY, min(_MERC_MAX_XY, y))
     return math.degrees(x / _R), math.degrees(2 * math.atan(math.exp(y / _R)) - math.pi / 2)
 
 

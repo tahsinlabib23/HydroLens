@@ -157,9 +157,13 @@ export function CommunityPanel({
   const [smsPreview, setSmsPreview] = useState<SMSPreviewResponse | null>(null);
   const [copied, setCopied] = useState(false);
 
+  // the place currently shown: replies for an earlier place are dropped
+  const regionIdRef = useRef<string | undefined>(region?.id);
+  regionIdRef.current = region?.id;
   const loadObservations = () => {
     if (!region) return;
-    api.getObservations(region.id).then(setObservations).catch(() => {});
+    const rid = region.id;
+    api.getObservations(rid).then((d) => { if (regionIdRef.current === rid) setObservations(d); }).catch(() => {});
   };
 
   useEffect(() => {

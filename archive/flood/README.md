@@ -11,12 +11,14 @@ The models were also weak where it mattered:
 - `modules/`: `flood_forecast.py` (GloFAS exceedance v1/v2, NE Haor rain model, Haor advisory), `flood_discharge.py` (Open-Meteo GloFAS), `ffwc_feed.py` (FFWC gauge adapter).
 - `scripts/`: training, backtests and validation (GloFAS skill, FFWC danger levels, UNOSAT, polder check, ICIMOD 2020 comparison).
 - `docs/`: the write-ups of those checks.
+- `views/jamuna_skill/`: the old `/forecast-skill` page (July 2020 Jamuna flood replay, ICIMOD comparison, early erosion pilot table), built by `scripts/build_jamuna_skill_report.py`.
 - `tests/`: the old flood tests.
 
 **What was removed from the app:**
 - the flood forecast and HAND API routes;
 - the CAP v1.2 flood feed;
 - the river-discharge and GloFAS review routes;
+- the `/forecast-skill` evidence page;
 - the 14-day flood card and Haor advisory;
 - flood logging and scoring in the forecast log;
 - the Sunamganj flash-flood pilot area.

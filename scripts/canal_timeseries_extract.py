@@ -52,6 +52,18 @@ STAC = "https://planetarycomputer.microsoft.com/api/stac/v1"
 S2_BANDS = ("B03", "B04", "B08", "B11", "SCL")
 S2_VALID_SCL = {4, 5, 6, 7, 11}  # vegetation, bare, water, unclassified, snow (no cloud/shadow/saturated)
 TODAY = date.today()
+# Sentinel-2 L2A from processing baseline 04.00 on (Planetary Computer: late 2021 onwards) stores reflectance with a
+# +1000 offset (BOA_ADD_OFFSET = -1000). Older scenes (02.xx) have none. Without removing it, NDVI/MNDWI/NDBI from
+# newer scenes are pulled toward 0 and do not match older ones. Files written with the correction carry
+# meta["s2_offset_corrected"] = True.
+S2_OFFSET = 1000.0
+S2_OFFSET_FROM_BASELINE = "04.00"
+
+
+def s2_offset(item) -> float:
+    """Reflectance offset to subtract for this Sentinel-2 L2A item (0 for processing baselines before 04.00)."""
+    base = str(item.properties.get("s2:processing_baseline") or "")
+    return S2_OFFSET if base and base >= S2_OFFSET_FROM_BASELINE else 0.0
 
 
 INCLUDE_UNCHECKED = "--include-unchecked" in sys.argv  # also fetch sampled points still waiting for review
@@ -144,7 +156,8 @@ def site_year(cat, pool, pts):
                 scl = g["SCL"][k]
                 if not np.isfinite(scl) or int(scl) not in S2_VALID_SCL:
                     continue
-                g3, r4, n8, s11 = (g[x][k] for x in ("B03", "B04", "B08", "B11"))
+                off = s2_offset(it)
+                g3, r4, n8, s11 = (g[x][k] - off for x in ("B03", "B04", "B08", "B11"))
                 if not all(np.isfinite([g3, r4, n8, s11])) or min(g3, r4, n8, s11) <= 0:
                     continue
                 res[p[4]]["s2"].append([d, round((g3 - s11) / (g3 + s11), 4), round((n8 - r4) / (n8 + r4), 4),
@@ -176,13 +189,15 @@ def main() -> None:
     with ThreadPoolExecutor(max_workers=48) as pool:
         for n, ((site, yk, b, a), pts) in enumerate(sorted(groups.items(), key=lambda kv: str(kv[0]))):
             path = OUT / f"{site}__{yk}.json"
-            existing = json.loads(path.read_text(encoding="utf-8"))["points"] if path.is_file() else {}
+            doc = json.loads(path.read_text(encoding="utf-8")) if path.is_file() else {}
+            # files read before the offset fix are re-read from scratch rather than mixed with corrected values
+            existing = doc.get("points", {}) if doc.get("meta", {}).get("s2_offset_corrected") else {}
             pts = [p for p in pts if p[4] not in existing]
             if not pts:
                 continue
             t0 = _time.time()
             res = {**existing, **site_year(cat, pool, pts)}
-            meta = {"site": site, "year": yk, "before": b.isoformat(), "after": a.isoformat()}
+            meta = {"site": site, "year": yk, "before": b.isoformat(), "after": a.isoformat(), "s2_offset_corrected": True}
             path.write_text(json.dumps({"meta": meta, "points": res}), encoding="utf-8")
             n2 = sum(len(v["s2"]) for v in res.values()) / max(len(res), 1)
             n1 = sum(len(v["s1"]) for v in res.values()) / max(len(res), 1)

@@ -53,7 +53,7 @@ TRAIN_ONLY_STRATA = {"queue_flagged"}  # picked by the model itself: train on th
 
 
 def load_points() -> dict:
-    gt = ground_truth.build()["rows"]
+    gt = ground_truth.build(write=False)["rows"]  # read only: a full build (with field reports) is ground_truth.py's job
     label = {r["vid"]: r["label"] for r in gt if r["label"] in ground_truth.REAL + ground_truth.NOT}
     stratum = {r["vid"]: r["stratum"] for r in gt}
     size = {r["vid"]: float(r["water_body_ha"]) for r in gt if r["water_body_ha"] not in ("", None)}

@@ -134,3 +134,11 @@ def test_wms_capabilities_getmap_and_featureinfo(client):
     too_big = client.get(base.replace("WIDTH=100", "WIDTH=99999") + "&REQUEST=GetMap&CRS=CRS:84&BBOX=89,22,91,24")
     assert too_big.status_code == 400
     assert client.get("/api/v1/feeds/wms?SERVICE=WMS&REQUEST=Nope").status_code == 400
+    # bad bounding boxes are a 400, never a crash: non-finite, zero-size, or far outside web-mercator
+    for bbox, crs in (("nan,22,91,24", "CRS:84"), ("89,22,89.00000001,24", "CRS:84"),
+                      ("0,0,1e300,1e300", "EPSG:3857"), ("0,1e10,1,1e10", "EPSG:3857")):
+        r = client.get(base + f"&REQUEST=GetMap&CRS={crs}&BBOX={bbox}")
+        assert r.status_code == 400 and b"InvalidParameterValue" in r.content, bbox
+    # a world-edge 3857 box still renders
+    edge = client.get(base + "&REQUEST=GetMap&CRS=EPSG:3857&BBOX=-20037508,-20037508,20037508,20037508")
+    assert edge.status_code == 200 and edge.headers["content-type"] == "image/png"

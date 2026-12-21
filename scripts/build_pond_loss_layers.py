@@ -9,7 +9,8 @@
    .data/research/pond_loss/<site>.geojson.
 
 These are candidates to check, not confirmed filling: on held-out sites about 4 in 10 flagged spots were real
-filling/choking in sub-metre images (about 4 to 5 in 10 since the Dec 2026 seasonal-field signals). Usage: python scripts/build_pond_loss_layers.py [--sites a,b] [--train-only]
+filling/choking in sub-metre images (about 4 to 5 in 10 since the Dec 2026 seasonal-field signals). Usage: python scripts/build_pond_loss_layers.py [--sites a,b] [--retrain | --train-only]. Without --retrain the installed
+model is used as is
 """
 from __future__ import annotations
 
@@ -62,7 +63,9 @@ def _model():
 
 
 def train() -> dict:
-    lab = tst.labels()
+    # labels from the ground-truth table, so the user's verdict wins exactly as in pond_retrain_compare.py
+    from canalwatchai import ground_truth
+    lab = {r["vid"]: r["label"] for r in ground_truth.build(write=False)["rows"]}
     size = json.loads((tst.LAB / "water_body_size.json").read_text())
     # points sampled from this model's own flagged spots: train on them, but keep them out of the scores and the
     # threshold, which must describe ordinary points (scripts/build_review_queue.py --flagged)
@@ -158,11 +161,12 @@ def build_site(rid, bbox, rows, bundle, cat, pool) -> dict | None:
     ts = tse.site_year(cat, pool, pts)
     meta = {"before": b.isoformat(), "after": a.isoformat()}
     fill = np.array(bundle["fill"])
-    F = np.full((len(pts), len(FEATURES)), np.nan)
+    names = bundle.get("features") or list(FEATURES)  # the installed model's own inputs (v1 had 18, v2 has 21)
+    F = np.full((len(pts), len(names)), np.nan)
     for i in range(len(pts)):
         ft = point_features(ts[str(i)], meta)
         if ft:
-            F[i] = [ft[k] for k in FEATURES]
+            F[i] = [ft.get(k, np.nan) for k in names]
     ok = np.isfinite(F).any(axis=1)
     F = np.where(np.isfinite(F), F, fill)
     score = np.where(ok, bundle["model"].predict_proba(F)[:, 1], 0.0)
@@ -227,7 +231,10 @@ def group_spots(fc: dict) -> dict:
 def main() -> None:
     ap = argparse.ArgumentParser()
     ap.add_argument("--sites", default="")
-    ap.add_argument("--train-only", action="store_true")
+    ap.add_argument("--train-only", action="store_true", help="retrain and install the model, build no layers")
+    ap.add_argument("--retrain", action="store_true",
+                    help="retrain the model before building (default: use the installed model; promote and roll back "
+                         "with scripts/pond_retrain_compare.py)")
     ap.add_argument("--regroup", action="store_true", help="re-group existing per-pixel layers without new reads")
     ap.add_argument("--tag-causes", action="store_true", help="run Sentinel-1 radar cause tagging on built spots")
     args = ap.parse_args()
@@ -246,7 +253,11 @@ def main() -> None:
             f.write_text(json.dumps(g), encoding="utf-8")
             print(f.stem[:30], len(fc["features"]), "->", len(g["features"]), "spots", flush=True)
         return
-    bundle = train()
+    if args.train_only or args.retrain or not MODEL.is_file():
+        bundle = train()
+    else:
+        bundle = joblib.load(MODEL)
+        print("model (installed)", bundle.get("metrics"), flush=True)
     if args.train_only:
         return
     OUT.mkdir(parents=True, exist_ok=True)

@@ -283,7 +283,9 @@ def main() -> None:
         if issued.exists():
             old = json.loads(issued.read_text(encoding="utf-8"))
             def key(r):
-                return r["site"], r["bank"], r["row"], r.get("kind", "bank")
+                # water_col too: one grid row can cross several char edges, each its own transect
+                # (same-season masks, so a transect's anchor column is stable between rebuilds)
+                return r["site"], r["bank"], r["row"], r.get("kind", "bank"), r.get("water_col")
             have = {key(r) for r in old["forecasts"]}
             new_rows = [r for r in log_rows if key(r) not in have and r["issue_season"] == season]
             if new_rows:

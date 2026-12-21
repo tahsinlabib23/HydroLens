@@ -372,6 +372,8 @@ def create_job(kind: str, region_id: str, request_json: dict[str, Any]) -> str:
 def update_job(job_id: str, *, state: str, progress: int, message: str,
                result: dict[str, Any] | None = None, error: str | None = None) -> None:
     with engine.begin() as connection:
-        connection.execute(jobs.update().where(jobs.c.id == job_id).values(
-            state=state, progress=max(0, min(100, progress)), message=message,
-            result_json=result, error=error, updated_at=now_iso()))
+        values = {"state": state, "progress": max(0, min(100, progress)), "message": message,
+                  "error": error, "updated_at": now_iso()}
+        if result is not None:  # keep what was stored at queue time (e.g. the analysis_id) on progress updates
+            values["result_json"] = result
+        connection.execute(jobs.update().where(jobs.c.id == job_id).values(**values))

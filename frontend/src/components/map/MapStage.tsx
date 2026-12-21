@@ -505,49 +505,54 @@ viewedPlace={viewedPlace}
             {visibleLayers['real-erosion'] && (
               <div className="mt-2.5 p-2 rounded-lg bg-slate-50 border border-slate-200 text-xs text-slate-600 space-y-1">
                 <div className="font-bold text-slate-700">{tt('Bank erosion rate, 2000–2019 (average per ~10 km)', 'তীর ভাঙনের হার, ২০০০–২০১৯ (প্রতি ~১০ কিমি গড়)')}</div>
-                {[['#2c7bb6', '< 5 m/yr'], ['#fdae61', '5–15 m/yr'], ['#f46d43', '15–30 m/yr'], ['#a50026', '> 30 m/yr']].map(([c, t]) => (
+                {[['#2c7bb6', tt('< 5 m/yr', '< ৫ মি/বছর')], ['#fdae61', tt('5–15 m/yr', '৫–১৫ মি/বছর')], ['#f46d43', tt('15–30 m/yr', '১৫–৩০ মি/বছর')], ['#a50026', tt('> 30 m/yr', '> ৩০ মি/বছর')]].map(([c, t]) => (
                   <div key={t} className="flex items-center gap-2">
                     <span className="inline-block w-5 h-1.5 rounded" style={{ background: c }} />
                     <span>{t}</span>
                   </div>
                 ))}
                 <div>
-                  {realErosion ? `${realErosion.features.length} reaches across Bangladesh. ` : 'Layer not available. '}
-                  Landsat screening layer, not a forecast. Source: REAL, Langhorst &amp; Pavelsky 2022 (CC BY 4.0).
+                  {realErosion ? tt(`${realErosion.features.length} reaches across Bangladesh. `, `সারা দেশে ${realErosion.features.length}টি নদী-অংশ। `) : tt('Layer not available. ', 'স্তরটি পাওয়া যায়নি। ')}
+                  {tt('Landsat screening layer, not a forecast. Source: REAL, Langhorst & Pavelsky 2022 (CC BY 4.0).',
+                    'ল্যান্ডস্যাট থেকে প্রাথমিক বাছাই, পূর্বাভাস নয়। উৎস: REAL, Langhorst & Pavelsky 2022 (CC BY 4.0)।')}
                 </div>
               </div>
             )}
             {visibleLayers['erosion-probability'] && (
               <div className="mt-2.5 p-2 rounded-lg bg-slate-50 border border-slate-200 text-xs text-slate-600 space-y-1">
                 <div className="font-bold text-slate-700">{tt('Chance this land is river after next monsoon', 'আগামী বর্ষার পর এই জমি নদী হয়ে যাওয়ার সম্ভাবনা')}</div>
-                {[['#fed976', '20–40%'], ['#fd8d3c', '40–60%'], ['#bd0026', 'over 60%']].map(([c, t]) => (
+                {[['#fed976', tt('20–40%', '২০–৪০%')], ['#fd8d3c', tt('40–60%', '৪০–৬০%')], ['#bd0026', tt('over 60%', '৬০%-এর বেশি')]].map(([c, t]) => (
                   <div key={t} className="flex items-center gap-2">
                     <span className="inline-block w-4 h-3 rounded-sm" style={{ background: c, opacity: 0.8 }} />
                     <span>{t}</span>
                   </div>
                 ))}
                 <div>
-                  {erosionProb ? `${erosionProb.features.length} areas across ${Object.keys((erosionProb as any).metadata?.sites || {}).length || 'several'} river reaches (chars included). ` : 'Layer not available. '}
-                  2D U-Net on four years of satellite water masks. On reaches it never saw it ranked next-year erosion at AUC 0.91–0.92
-                  (simple baselines 0.80–0.85). Shows where erosion is likely, not the exact bank line; misses sudden new channels.
+                  {erosionProb
+                    ? tt(`${erosionProb.features.length} areas across ${Object.keys((erosionProb as any).metadata?.sites || {}).length || 'several'} river reaches (chars included). `,
+                      `${Object.keys((erosionProb as any).metadata?.sites || {}).length || 'কয়েকটি'} নদী-অংশে ${erosionProb.features.length}টি এলাকা (চরসহ)। `)
+                    : tt('Layer not available. ', 'স্তরটি পাওয়া যায়নি। ')}
+                  {tt('2D U-Net on four years of satellite water masks. On reaches it never saw it ranked next-year erosion at AUC 0.91–0.92 (simple baselines 0.80–0.85). Shows where erosion is likely, not the exact bank line; misses sudden new channels.',
+                    'চার বছরের স্যাটেলাইট পানির মানচিত্রে ২ডি ইউ-নেট। যে নদী-অংশ আগে দেখেনি সেখানে আগামী বছরের ভাঙন বাছাইয়ে এইউসি ০.৯১–০.৯২ (সরল পদ্ধতি ০.৮০–০.৮৫)। কোথায় ভাঙন হতে পারে তা দেখায়, নির্দিষ্ট পাড়ের রেখা নয়; হঠাৎ নতুন ধারা তৈরি হলে তা ধরতে পারে না।')}
                 </div>
               </div>
             )}
             {visibleLayers['bank-risk'] && (
               <div className="mt-2.5 p-2 rounded-lg bg-slate-50 border border-slate-200 text-xs text-slate-600 space-y-1">
                 <div className="font-bold text-slate-700">{tt('Inspection priority by erosion likelihood', 'ভাঙনের সম্ভাবনা অনুযায়ী পরিদর্শনের অগ্রাধিকার')}</div>
-                {[['#16a34a', 'Low'], ['#facc15', 'Moderate'], ['#f97316', 'High'], ['#dc2626', 'Very high']].map(([c, t]) => (
+                {[['#16a34a', tt('Low', 'কম')], ['#facc15', tt('Moderate', 'মাঝারি')], ['#f97316', tt('High', 'উচ্চ')], ['#dc2626', tt('Very high', 'খুব উচ্চ')]].map(([c, t]) => (
                   <div key={t} className="flex items-center gap-2">
                     <span className="inline-block w-5 h-1.5 rounded-sm" style={{ background: c }} />
                     <span>{t}</span>
                   </div>
                 ))}
                 <div>
-                  {bankRisk ? `${bankRisk.features.length} bank segments (250 m) across ${Object.keys((bankRisk as any).metadata?.sites || {}).length} reaches. ` : 'Layer not available. '}
-                  Combines the 2D U-Net, recent retreats and how much each bank usually moves. On held-out reaches: AUC 0.82,
-                  calibrated from 2% to 55% (base rate 21%). Banks that have stopped moving (protected or stable) are
-                  no longer flagged for erosion they had years ago. Solid lines are outer banks (braided ones included), dashed lines
-                  are char edges; the Teesta's score is weaker (AUC 0.70). Inspect high-priority segments first. Colors do not predict distance.
+                  {bankRisk
+                    ? tt(`${bankRisk.features.length} bank segments (250 m) across ${Object.keys((bankRisk as any).metadata?.sites || {}).length} reaches. `,
+                      `${Object.keys((bankRisk as any).metadata?.sites || {}).length}টি নদী-অংশে ${bankRisk.features.length}টি পাড়-অংশ (২৫০ মিটার)। `)
+                    : tt('Layer not available. ', 'স্তরটি পাওয়া যায়নি। ')}
+                  {tt("Combines the 2D U-Net, recent retreats and how much each bank usually moves. On held-out reaches: AUC 0.82, calibrated from 2% to 55% (base rate 21%). Banks that have stopped moving (protected or stable) are no longer flagged for erosion they had years ago. Solid lines are outer banks (braided ones included), dashed lines are char edges; the Teesta's score is weaker (AUC 0.70). Inspect high-priority segments first. Colors do not predict distance.",
+                    '২ডি ইউ-নেট, সাম্প্রতিক ভাঙন এবং প্রতিটি পাড় সাধারণত কতটা সরে, তা মিলিয়ে তৈরি। যাচাই নদী-অংশে: এইউসি ০.৮২, সম্ভাবনা ২% থেকে ৫৫% (গড় হার ২১%)। যেসব পাড় সরা বন্ধ করেছে (সুরক্ষিত বা স্থির), সেগুলো বহু বছর আগের ভাঙনের জন্য আর চিহ্নিত হয় না। পূর্ণ রেখা বাইরের পাড় (বিনুনি নদীসহ), ভাঙা রেখা চরের কিনারা; তিস্তার স্কোর দুর্বল (এইউসি ০.৭০)। উচ্চ অগ্রাধিকারের অংশ আগে পরিদর্শন করুন। রং দিয়ে দূরত্ব বোঝায় না।')}
                 </div>
               </div>
             )}
@@ -598,12 +603,12 @@ viewedPlace={viewedPlace}
               <div className="mt-2.5 p-2 rounded-lg bg-slate-50 border border-slate-200 text-xs text-slate-600 space-y-1">
                 <div className="flex items-center gap-2 font-bold text-slate-700">
                   <span className="inline-block w-4 h-3 rounded-sm border-2 border-dashed" style={{ borderColor: '#7b2cbf', background: 'rgba(123,44,191,0.12)' }} />
-                  CEGIS predicted erosion hotspots
+                  {tt('CEGIS predicted erosion hotspots', 'সিইজিআইএস-এর পূর্বাভাসিত ভাঙন-প্রবণ এলাকা')}
                 </div>
                 <div>
-                  {cegisHotspots ? `${cegisHotspots.features.length} areas on the Jamuna. ` : 'Layer not available. '}
-                  Areas CEGIS predicted for severe erosion (2018/2019 prediction for BWDB), via Freihardt &amp; Frey 2023 (CC BY 4.0).
-                  A reference, not a HydroLens forecast.
+                  {cegisHotspots ? tt(`${cegisHotspots.features.length} areas on the Jamuna. `, `যমুনায় ${cegisHotspots.features.length}টি এলাকা। `) : tt('Layer not available. ', 'স্তরটি পাওয়া যায়নি। ')}
+                  {tt('Areas CEGIS predicted for severe erosion (2018/2019 prediction for BWDB), via Freihardt & Frey 2023 (CC BY 4.0). A reference, not a HydroLens forecast.',
+                    'যেসব এলাকায় সিইজিআইএস তীব্র ভাঙনের পূর্বাভাস দিয়েছিল (পাউবোর জন্য ২০১৮/২০১৯), Freihardt & Frey 2023 (CC BY 4.0) থেকে। তথ্যের জন্য, হাইড্রোলেন্সের পূর্বাভাস নয়।')}
                 </div>
               </div>
             )}
@@ -633,9 +638,11 @@ viewedPlace={viewedPlace}
               <p className="mt-2.5 text-xs leading-relaxed text-slate-600">
                 {osmWetlands
                   ? osmWetlands.features.length > 0
-                    ? `${osmWetlands.features.length} contributor-mapped wetland polygon(s) loaded for this pilot; reference only, not an official boundary.`
-                    : 'No mapped wetland polygons in this pilot window. This does not prove wetlands are absent.'
-                  : 'OSM wetland reference is unavailable for this pilot window.'}
+                    ? tt(`${osmWetlands.features.length} contributor-mapped wetland polygon(s) loaded for this pilot; reference only, not an official boundary.`,
+                      `এই এলাকার জন্য স্বেচ্ছাসেবকদের আঁকা ${osmWetlands.features.length}টি জলাভূমি দেখানো হচ্ছে; শুধু তথ্যের জন্য, সরকারি সীমানা নয়।`)
+                    : tt('No mapped wetland polygons in this pilot window. This does not prove wetlands are absent.',
+                      'এই এলাকায় মানচিত্রে কোনো জলাভূমি আঁকা নেই। এর মানে এই নয় যে এখানে জলাভূমি নেই।')
+                  : tt('OSM wetland reference is unavailable for this pilot window.', 'এই এলাকার ওএসএম জলাভূমির তথ্য পাওয়া যায়নি।')}
               </p>
             )}
             <p className="mt-2.5 text-xs leading-relaxed text-slate-600">
@@ -690,7 +697,7 @@ viewedPlace={viewedPlace}
                 className="h-7 px-2.5 rounded-md border border-slate-200 bg-white text-xs font-semibold text-slate-700 inline-flex items-center gap-1 disabled:opacity-40"
               >
                 {playing ? <Pause className="w-3 h-3" /> : <Play className="w-3 h-3" />}
-                {playing ? 'Pause' : 'Play'}
+                {playing ? tt('Pause', 'থামান') : tt('Play', 'চালান')}
               </button>
               <button
                 type="button"

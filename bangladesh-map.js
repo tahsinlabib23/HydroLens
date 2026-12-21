@@ -1,5 +1,10 @@
 /* CanalWatchAI self-rendered Bangladesh interactive vector map (zero Leaflet dependency). */
 (() => {
+  // OSM names are contributor-edited: escape them before they go into popup HTML (popups use innerHTML)
+  function escapeMapHTML(value) {
+    return String(value ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  }
+
   const TILE_SIZE = 256;
   const MIN_ZOOM = 6.2;
   const MAX_ZOOM = 18;
@@ -2059,7 +2064,7 @@
               const sub = p.bn && p.n && p.bn !== p.n ? ` (${p.bn})` : '';
               return {
                 tooltip: `${title}${sub} · ${String(p.w || 'waterway').replaceAll('_', ' ')}`,
-                popup: `<strong>${title}${sub}</strong><br>OSM ${String(p.w || 'waterway').replaceAll('_', ' ')}${p.l ? ` · ${Number(p.l).toFixed(2)} km` : ''}<br><small>© OpenStreetMap contributors (ODbL)</small>`,
+                popup: `<strong>${escapeMapHTML(title)}${escapeMapHTML(sub)}</strong><br>OSM ${escapeMapHTML(String(p.w || 'waterway').replaceAll('_', ' '))}${p.l ? ` · ${Number(p.l).toFixed(2)} km` : ''}<br><small>© OpenStreetMap contributors (ODbL)</small>`,
                 lat,
                 lng
               };
@@ -2080,7 +2085,7 @@
           const sub = p.bn && p.n && p.bn !== p.n ? ` (${p.bn})` : '';
           return {
             tooltip: `${title}${sub} · ${String(p.w || 'water').replaceAll('_', ' ')}`,
-            popup: `<strong>${title}${sub}</strong><br>OSM ${String(p.w || 'water').replaceAll('_', ' ')}${p.a ? ` · ${Number(p.a).toFixed(2)} km²` : ''}<br><small>© OpenStreetMap contributors (ODbL)</small>`,
+            popup: `<strong>${escapeMapHTML(title)}${escapeMapHTML(sub)}</strong><br>OSM ${escapeMapHTML(String(p.w || 'water').replaceAll('_', ' '))}${p.a ? ` · ${Number(p.a).toFixed(2)} km²` : ''}<br><small>© OpenStreetMap contributors (ODbL)</small>`,
             lat,
             lng
           };
