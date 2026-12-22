@@ -132,51 +132,60 @@ def search(cat, coll, bbox, start, end, query=None):
 
 
 def site_year(cat, pool, pts):
+    """Readings for the year before and the year after the pair, at every point."""
+    b, a = pts[0][2], pts[0][3]
+    res = {p[4]: {"s2": [], "s1": []} for p in pts}
+    for start, end in ((b - timedelta(days=330), b + timedelta(days=30)),
+                       (a - timedelta(days=30), min(a + timedelta(days=330), TODAY))):
+        for vid, got in read_window(cat, pool, pts, start, end).items():
+            res[vid]["s2"] += got["s2"]
+            res[vid]["s1"] += got["s1"]
+    return res
+
+
+def read_window(cat, pool, pts, start, end):
+    """Sentinel-2 and Sentinel-1 readings between two dates; pts are (.., vid, lon, lat) as in labelled_points()."""
     lons = [p[5] for p in pts]
     lats = [p[6] for p in pts]
     pad = 0.001
     bbox = [min(lons) - pad, min(lats) - pad, max(lons) + pad, max(lats) + pad]
-    b, a = pts[0][2], pts[0][3]
-    windows = {"before": (b - timedelta(days=330), b + timedelta(days=30)),
-               "after": (a - timedelta(days=30), min(a + timedelta(days=330), TODAY))}
     res = {p[4]: {"s2": [], "s1": []} for p in pts}
-    for _, (start, end) in windows.items():
-        s2 = search(cat, "sentinel-2-l2a", bbox, start, end, {"eo:cloud_cover": {"lt": 70}})
-        jobs = [(it, band) for it in s2 for band in S2_BANDS if band in it.assets]
-        vals = list(pool.map(lambda j: read_points(j[0].assets[j[1]].href, lons, lats), jobs))
-        got = defaultdict(dict)
-        for (it, band), v in zip(jobs, vals):
-            got[it.id][band] = v
-        for it in s2:
-            g = got[it.id]
-            if not all(k in g for k in S2_BANDS):
+    s2 = search(cat, "sentinel-2-l2a", bbox, start, end, {"eo:cloud_cover": {"lt": 70}})
+    jobs = [(it, band) for it in s2 for band in S2_BANDS if band in it.assets]
+    vals = list(pool.map(lambda j: read_points(j[0].assets[j[1]].href, lons, lats), jobs))
+    got = defaultdict(dict)
+    for (it, band), v in zip(jobs, vals):
+        got[it.id][band] = v
+    for it in s2:
+        g = got[it.id]
+        if not all(k in g for k in S2_BANDS):
+            continue
+        d = it.datetime.date().isoformat()
+        for k, p in enumerate(pts):
+            scl = g["SCL"][k]
+            if not np.isfinite(scl) or int(scl) not in S2_VALID_SCL:
                 continue
-            d = it.datetime.date().isoformat()
-            for k, p in enumerate(pts):
-                scl = g["SCL"][k]
-                if not np.isfinite(scl) or int(scl) not in S2_VALID_SCL:
-                    continue
-                off = s2_offset(it)
-                g3, r4, n8, s11 = (g[x][k] - off for x in ("B03", "B04", "B08", "B11"))
-                if not all(np.isfinite([g3, r4, n8, s11])) or min(g3, r4, n8, s11) <= 0:
-                    continue
-                res[p[4]]["s2"].append([d, round((g3 - s11) / (g3 + s11), 4), round((n8 - r4) / (n8 + r4), 4),
-                                        round((s11 - n8) / (s11 + n8), 4)])
-        s1 = search(cat, "sentinel-1-rtc", bbox, start, end)
-        jobs = [(it, band) for it in s1 for band in ("vv", "vh") if band in it.assets]
-        vals = list(pool.map(lambda j: read_points(j[0].assets[j[1]].href, lons, lats), jobs))
-        got = defaultdict(dict)
-        for (it, band), v in zip(jobs, vals):
-            got[it.id][band] = v
-        for it in s1:
-            g = got[it.id]
-            if "vv" not in g or "vh" not in g:
+            off = s2_offset(it)
+            g3, r4, n8, s11 = (g[x][k] - off for x in ("B03", "B04", "B08", "B11"))
+            if not all(np.isfinite([g3, r4, n8, s11])) or min(g3, r4, n8, s11) <= 0:
                 continue
-            d = it.datetime.date().isoformat()
-            for k, p in enumerate(pts):
-                vv, vh = g["vv"][k], g["vh"][k]
-                if np.isfinite(vv) and np.isfinite(vh) and vv > 0 and vh > 0:
-                    res[p[4]]["s1"].append([d, round(10 * np.log10(vv), 2), round(10 * np.log10(vh), 2)])
+            res[p[4]]["s2"].append([d, round((g3 - s11) / (g3 + s11), 4), round((n8 - r4) / (n8 + r4), 4),
+                                    round((s11 - n8) / (s11 + n8), 4)])
+    s1 = search(cat, "sentinel-1-rtc", bbox, start, end)
+    jobs = [(it, band) for it in s1 for band in ("vv", "vh") if band in it.assets]
+    vals = list(pool.map(lambda j: read_points(j[0].assets[j[1]].href, lons, lats), jobs))
+    got = defaultdict(dict)
+    for (it, band), v in zip(jobs, vals):
+        got[it.id][band] = v
+    for it in s1:
+        g = got[it.id]
+        if "vv" not in g or "vh" not in g:
+            continue
+        d = it.datetime.date().isoformat()
+        for k, p in enumerate(pts):
+            vv, vh = g["vv"][k], g["vh"][k]
+            if np.isfinite(vv) and np.isfinite(vh) and vv > 0 and vh > 0:
+                res[p[4]]["s1"].append([d, round(10 * np.log10(vv), 2), round(10 * np.log10(vh), 2)])
     return res
 
 

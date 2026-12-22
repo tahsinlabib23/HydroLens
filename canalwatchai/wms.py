@@ -68,14 +68,15 @@ def _style_for(layer: str, props: dict[str, Any]) -> _Style:
         colour = _BANK_COLOURS.get(str(props.get("level")), "#6b7280")
         return _Style(None, _rgba(colour, 235), 2 if props.get("kind") == "char" else 3)
     colour = _POND_COLOURS.get(str(props.get("cause_tag")), "#9333ea")
-    return _Style(_rgba(colour, 140), _rgba(colour, 240), 2)
+    strong = props.get("tier") == "strong"
+    return _Style(_rgba(colour, 190 if strong else 120), _rgba(colour, 240), 4 if strong else 2)
 
 
 LEGENDS: dict[str, list[tuple[str, str]]] = {
     "monitoring-regions": [("#1d4ed8", "Monitoring area")],
     "bank-risk": [(c, f"Erosion risk: {k.replace('_', ' ')}") for k, c in _BANK_COLOURS.items()],
     "pond-loss": [("#9333ea", "Water-loss candidate (unclear/untagged)"), ("#b45309", "Likely earth fill"),
-                  ("#16a34a", "Likely plants (e.g. water hyacinth)")],
+                  ("#16a34a", "Likely plants (e.g. water hyacinth)"), ("#4b5563", "Thick outline: strong sign, check first")],
 }
 
 

@@ -9,6 +9,8 @@ Steps
              logic); skipped per reach once that season is in its manifest
   erosion    when any reach has a newer mask than the erosion-probability map used: retrain the production U-Net on
              all masks and rebuild the map (scripts/build_erosion_probability.py; falls back to --reuse if training fails)
+  ponds      from 1 Dec: look again at every flagged pond spot in September-November images
+             (scripts/recheck_pond_spots.py; skipped once every spot has this season's check)
   scoring    always: issue today's forecasts and score past ones (scripts/score_forecast_log.py --issue)
 
   python scripts/yearly_refresh.py              run what's due
@@ -44,7 +46,7 @@ RIVER_SITES = (
     "padma_rajbari", "padma_munshiganj", "padma_shariatpur", "meghna_char_bhairabi", "meghna_bhola_east",
     "ganges_hardinge", "ganges_pabna",
 )
-TIMEOUTS = {"radar": 3600, "masks": 4 * 3600, "erosion": 2 * 3600, "scoring": 3600}
+TIMEOUTS = {"radar": 3600, "masks": 4 * 3600, "erosion": 2 * 3600, "ponds": 3600, "scoring": 3600}
 
 
 def log(msg: str) -> None:
@@ -184,6 +186,19 @@ def step_erosion(today: date, force: bool, dry: bool) -> dict:
     return {"status": "ok" if ok else "failed", "newer_masks": newer, "detail": tail}
 
 
+def step_ponds(today: date, force: bool, dry: bool) -> dict:
+    from canalwatchai import pond_spots
+    season = pond_spots.due_season(today)
+    due = [f.stem for f in sorted((settings.DATA_DIR / "research" / "pond_loss").glob("*.geojson"))
+           if pond_spots.needs_recheck(json.loads(f.read_text(encoding="utf-8")), season)]
+    if not due:
+        return {"status": "up_to_date", "season": season}
+    if dry:
+        return {"status": "would_run", "season": season, "sites": due}
+    ok, tail = run([PY, "-u", "scripts/recheck_pond_spots.py", "--season", str(season)], TIMEOUTS["ponds"])
+    return {"status": "ok" if ok else "failed", "season": season, "sites": due, "detail": tail}
+
+
 def step_scoring(today: date, force: bool, dry: bool) -> dict:
     if dry:
         return {"status": "would_run"}
@@ -191,7 +206,7 @@ def step_scoring(today: date, force: bool, dry: bool) -> dict:
     return {"status": "ok" if ok else "failed", "detail": tail}
 
 
-STEPS = {"radar": step_radar, "masks": step_masks, "erosion": step_erosion, "scoring": step_scoring}
+STEPS = {"radar": step_radar, "masks": step_masks, "erosion": step_erosion, "ponds": step_ponds, "scoring": step_scoring}
 
 
 def main() -> None:

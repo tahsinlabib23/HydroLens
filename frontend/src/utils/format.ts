@@ -88,3 +88,8 @@ export function downloadBlob(filename: string, content: string, mime: string) {
   a.remove();
   setTimeout(() => URL.revokeObjectURL(url), 1500);
 }
+
+/** Latin digits to Bangla digits. */
+export function toBnDigits(value: string | number): string {
+  return String(value).replace(/\d/g, (d) => '০১২৩৪৫৬৭৮৯'[Number(d)]);
+}

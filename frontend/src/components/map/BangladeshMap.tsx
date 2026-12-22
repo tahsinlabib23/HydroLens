@@ -486,15 +486,16 @@ export const BangladeshMap = forwardRef<BangladeshMapHandle, BangladeshMapProps>
       map.setLayer('pond-loss', pondLoss, {
         zIndex: 32,
         style: (f: any) => {
-          const s = Number(f.properties?.score_pct || 0);
-          const c = s >= 70 ? '#7c3aed' : s >= 50 ? '#a855f7' : '#c084fc';
-          return { color: c, weight: 1.5, opacity: 0.95, fillColor: c, fillOpacity: 0.5 };
+          const strong = f.properties?.tier === 'strong';
+          const c = strong ? '#6d28d9' : '#a855f7';
+          return { color: c, weight: strong ? 3 : 1.5, opacity: 0.95, fillColor: c, fillOpacity: strong ? 0.7 : 0.4 };
         },
         tooltip: (f: any) => {
           const bn = lang === 'bn';
+          const strong = f.properties?.tier === 'strong';
           return bn
-            ? `পানি হারানো পুকুর/জলাভূমি (যাচাই করুন) · স্কোর ${bnDigits(String(f.properties?.score_pct ?? '—'))}/১০০`
-            : `Pond/wetland that lost water (to check) · score ${f.properties?.score_pct ?? '—'}/100`;
+            ? `পানি হারানো পুকুর/জলাভূমি · ${strong ? 'জোরালো চিহ্ন, আগে যাচাই করুন' : 'সম্ভাব্য (যাচাই করুন)'}`
+            : `Pond/wetland that lost water · ${strong ? 'strong sign, check first' : 'possible (to check)'}`;
         },
         popup: (f: any) => {
           const bn = lang === 'bn';
@@ -515,6 +516,33 @@ export const BangladeshMap = forwardRef<BangladeshMapHandle, BangladeshMapProps>
               bn: 'রাডার দিয়ে বোঝা যাচ্ছে না এটি গাছপালা নাকি মাটি ভরাট।',
             },
           };
+          // Share of hand-checked points of this tier that were real, as "N in 10" (measured with their site held out).
+          const ev = p.tier ? pondLoss.meta?.tiers?.[p.tier] : null;
+          const tenths = ev?.checked ? Math.round((10 * ev.right) / ev.checked) : null;
+          const tierName = p.tier === 'strong'
+            ? { en: 'Strong sign: check first', bn: 'জোরালো চিহ্ন: আগে যাচাই করুন' }
+            : p.tier === 'possible' ? { en: 'Possible', bn: 'সম্ভাব্য' } : null;
+          // Water coming back speaks against filling only; plant-choked ponds hold water too.
+          const season = String(p.recheck_season ?? '');
+          const rechecks: Record<string, { en: string; bn: string }> = {
+            water_back: {
+              en: `Water was seen again in Sep–Nov ${season}, so <strong>filling is less likely</strong>. It could be plants or seasonal drying.`,
+              bn: `${bnDigits(season)} সালের সেপ্টেম্বর–নভেম্বরে আবার পানি দেখা গেছে, তাই <strong>ভরাটের সম্ভাবনা কম</strong>। গাছপালা বা মৌসুমি শুকানো হতে পারে।`,
+            },
+            still_dry: {
+              en: `Still little open water in Sep–Nov ${season}. This fits filling, thick plants or a field.`,
+              bn: `${bnDigits(season)} সালের সেপ্টেম্বর–নভেম্বরেও খোলা পানি কম ছিল। ভরাট, ঘন গাছপালা বা জমি হতে পারে।`,
+            },
+            mixed: {
+              en: `Sep–Nov ${season} images disagree on whether water came back.`,
+              bn: `${bnDigits(season)} সালের সেপ্টেম্বর–নভেম্বরে পানি ফিরেছে কি না, ছবি থেকে স্পষ্ট নয়।`,
+            },
+            not_enough_images: {
+              en: `Not enough clear images in Sep–Nov ${season} to check again.`,
+              bn: `${bnDigits(season)} সালের সেপ্টেম্বর–নভেম্বরে আবার যাচাইয়ের মতো যথেষ্ট পরিষ্কার ছবি নেই।`,
+            },
+          };
+          const recheck = p.recheck_status ? rechecks[p.recheck_status] : null;
           const hint = p.cause_tag ? hints[p.cause_tag] || hints.unclear : null;
           const area = Math.round(Number(p.area_m2 || 0)).toLocaleString();
           const before = escapeHTML(String(p.before || ''));
@@ -522,18 +550,22 @@ export const BangladeshMap = forwardRef<BangladeshMapHandle, BangladeshMapProps>
           if (bn) {
             return (
               `<strong>পানি হারানো পুকুর বা জলাভূমি (যাচাই করুন)</strong><br>` +
+              (tierName ? `<strong>${tierName.bn}</strong><br>` : '') +
               `স্কোর: <strong>${bnDigits(String(p.score_pct ?? '—'))}/১০০</strong> · ${bnDigits(area)} বর্গমিটার<br>` +
               `${bnDigits(before)} এর আগে বছরের বেশির ভাগ সময় পানি ছিল; ${bnDigits(after)} এর পরের বছরে খুব কম পানি ছিল।<br>` +
               (hint ? `${hint.bn}<br>` : '') +
-              `<em>এটি প্রমাণ নয়: চিহ্নিত ১০টি জায়গার মধ্যে প্রায় ৪–৫টি সত্যিই ভরাট বা কচুরিপানায় আটকানো পাওয়া গেছে।</em>`
+              (recheck ? `<strong>পুনঃযাচাই:</strong> ${recheck.bn}<br>` : '') +
+              `<em>এটি প্রমাণ নয়: হাতে যাচাই করা এ ধরনের ১০টি জায়গার মধ্যে প্রায় ${tenths === null ? '৪–৫' : bnDigits(String(tenths))}টি সত্যিই ভরাট বা গাছপালায় আটকানো ছিল।</em>`
             );
           }
           return (
             `<strong>Pond or wetland that lost water (to check)</strong><br>` +
+            (tierName ? `<strong>${tierName.en}</strong><br>` : '') +
             `Score: <strong>${p.score_pct ?? '—'}/100</strong> · ${area} m²<br>` +
             `Water most of the year before ${before}; rarely water in the year after ${after}.<br>` +
             (hint ? `${hint.en}<br>` : '') +
-            `<em>Not proof: about 4 to 5 in 10 flagged spots turned out to be real filling or plant choking (under 2 in 10 at random).</em>`
+            (recheck ? `<strong>Re-check:</strong> ${recheck.en}<br>` : '') +
+            `<em>Not proof: about ${tenths === null ? '4 to 5' : tenths} in 10 hand-checked places like this were real filling or plant choking (under 2 in 10 at random).</em>`
           );
         },
       });

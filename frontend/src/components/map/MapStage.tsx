@@ -22,7 +22,7 @@ import type {
   RegionItem,
   SearchRegionResult,
 } from '../../types/canalwatch';
-import { dhakaIsoDate, formatHectares } from '../../utils/format';
+import { dhakaIsoDate, formatHectares, toBnDigits } from '../../utils/format';
 import { UI_TEXT, type UiLang } from '../../utils/i18n';
 import { BangladeshMap, type BangladeshMapHandle, type MapDrawMode } from './BangladeshMap';
 
@@ -576,23 +576,29 @@ viewedPlace={viewedPlace}
             {visibleLayers['pond-loss'] && (
               <div className="mt-2.5 p-2 rounded-lg bg-slate-50 border border-slate-200 text-xs text-slate-600 space-y-1">
                 <div className="font-bold text-slate-700">{tt('Ponds and wetlands that lost water last year', 'গত বছর পানি হারানো পুকুর ও জলাভূমি')}</div>
-                {[['#7c3aed', tt('Score 70 or more', 'স্কোর ৭০ বা বেশি')], ['#a855f7', tt('50–69', '৫০–৬৯')], ['#c084fc', tt('Lower, still flagged', 'কম, তবুও চিহ্নিত')]].map(([c, t]) => (
+                {([['#6d28d9', 'strong', tt('Strong sign: check first', 'জোরালো চিহ্ন: আগে যাচাই করুন')], ['#a855f7', 'possible', tt('Possible', 'সম্ভাব্য')]] as const).map(([c, tier, name]) => {
+                  const n = pondLoss?.meta?.tiers?.spots?.[tier];
+                  const ev = pondLoss?.meta?.tiers?.[tier];
+                  const right = ev?.checked ? Math.round((10 * ev.right) / ev.checked) : null;
+                  const t = `${name}${n === undefined ? '' : ` · ${tt(`${n} here`, `এখানে ${toBnDigits(n)}টি`)}`}${right === null ? '' : ` · ${tt(`about ${right} in 10 right`, `১০টির মধ্যে প্রায় ${toBnDigits(right)}টি সঠিক`)}`}`;
+                  return (
                   <div key={t} className="flex items-center gap-2">
                     <span className="inline-block w-4 h-3 rounded-sm" style={{ background: c, opacity: 0.8 }} />
                     <span>{t}</span>
                   </div>
-                ))}
+                  );
+                })}
                 <div className="text-slate-600">
                   {tt(
-                    'Ponds and wetlands (0.3–100 ha) that held water most of the year before the first date below, but rarely after the second date. Big rivers are left out. These are places to check, not proof: about 4 to 5 in 10 turned out to be real filling or plant choking.',
-                    'যেসব পুকুর ও জলাভূমিতে (০.৩–১০০ হেক্টর) নিচের প্রথম তারিখের আগে প্রায় সারা বছর পানি ছিল, কিন্তু দ্বিতীয় তারিখের পরে খুব কম ছিল। বড় নদী বাদ দেওয়া হয়েছে। এগুলো যাচাইয়ের জায়গা, প্রমাণ নয়: প্রায় ১০টির মধ্যে ৪–৫টি সত্যিই ভরাট বা কচুরিপানায় আটকানো পাওয়া গেছে।'
+                    'Ponds and wetlands (0.3–100 ha) that held water most of the year before the first date below, but rarely after the second date. Big rivers are left out. These are places to check, not proof. "Right" means filled or choked by plants. Each spot is looked at again after the monsoon; click it to see if water came back.',
+                    'যেসব পুকুর ও জলাভূমিতে (০.৩–১০০ হেক্টর) নিচের প্রথম তারিখের আগে প্রায় সারা বছর পানি ছিল, কিন্তু দ্বিতীয় তারিখের পরে খুব কম ছিল। বড় নদী বাদ দেওয়া হয়েছে। এগুলো যাচাইয়ের জায়গা, প্রমাণ নয়। "সঠিক" মানে ভরাট বা গাছপালায় আটকানো। বর্ষার পর প্রতিটি জায়গা আবার দেখা হয়; পানি ফিরেছে কি না জানতে ক্লিক করুন।'
                   )}
                 </div>
                 <div>
                   {pondLoss?.features?.length
                     ? `${pondLoss.meta?.spots_found > pondLoss.features.length
-                        ? tt(`Showing the ${pondLoss.features.length} strongest of ${pondLoss.meta.spots_found} flagged spots`, `${pondLoss.meta.spots_found}টির মধ্যে সবচেয়ে জোরালো ${pondLoss.features.length}টি দেখানো হচ্ছে`)
-                        : tt(`${pondLoss.features.length} flagged spot(s)`, `${pondLoss.features.length}টি চিহ্নিত জায়গা`)} (${pondLoss.meta?.before_scene ?? ''} → ${pondLoss.meta?.after_scene ?? ''}).`
+                        ? tt(`Showing the ${pondLoss.features.length} strongest of ${pondLoss.meta.spots_found} flagged spots`, `${toBnDigits(pondLoss.meta.spots_found)}টির মধ্যে সবচেয়ে জোরালো ${toBnDigits(pondLoss.features.length)}টি দেখানো হচ্ছে`)
+                        : tt(`${pondLoss.features.length} flagged spot(s)`, `${toBnDigits(pondLoss.features.length)}টি চিহ্নিত জায়গা`)} (${tt(`${pondLoss.meta?.before_scene ?? ''} → ${pondLoss.meta?.after_scene ?? ''}`, toBnDigits(`${pondLoss.meta?.before_scene ?? ''} → ${pondLoss.meta?.after_scene ?? ''}`))}).`
                     : pondLoss?.meta?.status === 'not_built'
                       ? tt('Not yet made for this place.', 'এই এলাকার জন্য এখনো তৈরি হয়নি।')
                       : tt('No flagged ponds or wetlands here.', 'এখানে কোনো চিহ্নিত পুকুর বা জলাভূমি নেই।')}

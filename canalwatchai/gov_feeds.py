@@ -29,7 +29,8 @@ OGC_COLLECTION_DEFS: dict[str, dict[str, Any]] = {
         "title": "Pond & Wetland Water-Loss Candidates",
         "description": (
             "Satellite-flagged ponds and wetlands (0.3–100 ha) that lost persistent water, annotated with "
-            "radar cause hints (likely plants / likely fill / unclear). Screening flags, not proof."
+            "radar cause hints (likely plants / likely fill / unclear), a confidence tier (strong / possible) and a "
+            "yearly post-monsoon re-check (recheck_status; water_back makes filling less likely). Screening flags, not proof."
         ),
     },
 }

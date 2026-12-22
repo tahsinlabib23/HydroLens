@@ -309,6 +309,7 @@
 
       this.canvas.addEventListener('pointerdown', event => {
         if (event.button !== 0) return;
+        this._stopAnimation();  // the user's own move wins over a running animation
         this.isDragging = true;
         this.dragMoved = false;
         this.dragStart = {
@@ -382,6 +383,7 @@
         const px = event.clientX - rect.left;
         const py = event.clientY - rect.top;
         const delta = event.deltaY < 0 ? 0.45 : -0.45;
+        this._stopAnimation();
         this._isInteracting = true;
         this.zoomAt(px, py, this.zoom + delta);
         this._scheduleCrispRedraw(95);
@@ -710,6 +712,7 @@
     }
 
     panBy(dx, dy) {
+      this._stopAnimation();
       const scale = Math.pow(2, this.zoom);
       const centerWorld = lngLatToWorld(this.center[1], this.center[0]);
       const [lng, lat] = worldToLngLat(centerWorld[0] + dx / scale, centerWorld[1] + dy / scale);
@@ -748,6 +751,10 @@
       if (this._viewAnim) {
         cancelAnimationFrame(this._viewAnim);
         this._viewAnim = null;
+        // The cancelled animation can no longer end the "moving" state itself. Left on, the background is never
+        // redrawn and place names stay hidden.
+        this._isInteracting = false;
+        this.scheduleRender();
       }
     }
 
@@ -1240,13 +1247,17 @@
       const invS = 1 / pathScale;
 
       // 1. All 544 Bangladesh ADM3 upazilas in 2 GPU draw calls
-      const regionStrokeW = (zoom < 8 ? 0.65 : 0.9) * invS;
-      bctx.strokeStyle = '#c0cbb8';
+      // Borders are simplified by up to a few hundred metres. Close in, that shows as sea-coloured gaps and wrong
+      // straight lines, so close the gaps with land colour and leave the borders out.
+      const closeIn = zoom >= 11.5;
+      const metresPerPx = 156543.034 * Math.cos((this.center[0] * Math.PI) / 180) / worldScale;
+      const regionStrokeW = (closeIn ? 400 / metresPerPx : zoom < 8 ? 0.65 : 0.9) * invS;
       bctx.lineWidth = regionStrokeW;
       bctx.fillStyle = '#eef0e1';
+      bctx.strokeStyle = closeIn ? '#eef0e1' : '#c0cbb8';
       bctx.fill(paths.regionsEvenPath, 'evenodd');
       bctx.stroke(paths.regionsEvenPath);
-      bctx.fillStyle = '#e8ecdb';
+      if (!closeIn) bctx.fillStyle = '#e8ecdb';
       bctx.fill(paths.regionsOddPath, 'evenodd');
       bctx.stroke(paths.regionsOddPath);
 

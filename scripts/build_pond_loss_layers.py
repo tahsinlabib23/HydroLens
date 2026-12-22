@@ -40,7 +40,7 @@ for p in (ROOT, ROOT / "scripts"):
     if str(p) not in sys.path:
         sys.path.insert(0, str(p))
 
-from canalwatchai import settings  # noqa: E402
+from canalwatchai import pond_spots, settings  # noqa: E402
 from canalwatchai.canal_change_detect import FEATURES, point_features  # noqa: E402
 from canalwatchai.database import analyses, engine, row_dict  # noqa: E402
 from evaluate_canal_fill import WATER_THRESHOLD, canal_regions  # noqa: E402
@@ -50,6 +50,7 @@ import canal_timeseries_test as tst  # noqa: E402
 import canal_visual_point_test as vpt  # noqa: E402
 
 MODEL = settings.DATA_DIR / "models" / "pond_loss_logistic.joblib"
+TIERS = MODEL.with_name("pond_loss_tiers.json")
 OUT = settings.DATA_DIR / "research" / "pond_loss"
 MIN_HA, MAX_HA = 0.3, 100.0
 MAX_PIXELS = 6000
@@ -62,7 +63,19 @@ def _model():
     return make_pipeline(StandardScaler(), LogisticRegression(C=0.3, max_iter=3000, class_weight="balanced"))
 
 
-def train() -> dict:
+def tier_evidence(y, held_out, scored, final_scores, trained: str) -> dict:
+    """Precision of the top 5 % of scores ("strong") and of the rest of the flags ("possible"), on hand-checked points
+    with their site held out. Counts include the checked map spots; the cut-offs come from ordinary points only."""
+    hi, lo = np.quantile(held_out[scored], 0.95), np.quantile(held_out[scored], 0.8)
+    strong, possible = held_out >= hi, (held_out >= lo) & (held_out < hi)
+    count = lambda m: {"right": int(y[m].sum()), "checked": int(m.sum())}  # noqa: E731
+    return {"model_trained": trained, "strong_min_score_pct": int(np.ceil(100 * np.quantile(final_scores[scored], 0.95))),
+            "strong": count(strong), "possible": count(possible),
+            "ordinary_points_only": {"strong": count(strong & scored), "possible": count(possible & scored)}}
+
+
+def train(tiers_only: bool = False) -> dict:
+    """tiers_only: measure the tiers for the installed model without changing it."""
     # labels from the ground-truth table, so the user's verdict wins exactly as in pond_retrain_compare.py
     from canalwatchai import ground_truth
     lab = {r["vid"]: r["label"] for r in ground_truth.build(write=False)["rows"]}
@@ -82,7 +95,8 @@ def train() -> dict:
                 if ft:
                     rows.append((d["meta"]["site"], lab[vid] in tst.REAL, [ft[k] for k in FEATURES], vid))
     # record which labelled points this model saw, so later candidates can be compared on points it never saw
-    (tst.LAB / "pond_loss_used_vids.json").write_text(json.dumps(sorted(r[3] for r in rows)), encoding="utf-8")
+    if not tiers_only:
+        (tst.LAB / "pond_loss_used_vids.json").write_text(json.dumps(sorted(r[3] for r in rows)), encoding="utf-8")
     X = np.array([r[2] for r in rows], float)
     med = np.nanmedian(X, axis=0)
     X = np.where(np.isfinite(X), X, med)
@@ -96,6 +110,12 @@ def train() -> dict:
             p[te] = y[~te].mean()
             continue
         p[te] = _model().fit(X[~te], y[~te]).predict_proba(X[te])[:, 1]
+    if tiers_only:
+        bundle = joblib.load(MODEL)
+        if list(bundle.get("features") or []) != list(FEATURES) or bundle["metrics"]["points"] != int(sc.sum()):
+            raise SystemExit("The installed model was trained on other points or inputs; retrain before measuring tiers.")
+        pond_spots.write_json(TIERS, tier_evidence(y, p, sc, bundle["model"].predict_proba(X)[:, 1], bundle["trained"]))
+        return bundle
     ys, ps = y[sc], p[sc]
     thr = float(np.quantile(ps, 0.8))
     flag = ps >= thr
@@ -114,6 +134,7 @@ def train() -> dict:
               "water_body_ha": [MIN_HA, MAX_HA]}
     MODEL.parent.mkdir(parents=True, exist_ok=True)
     joblib.dump(bundle, MODEL)
+    pond_spots.write_json(TIERS, tier_evidence(y, p, sc, final.predict_proba(X)[:, 1], bundle["trained"]))
     print("model", metrics, flush=True)
     return bundle
 
@@ -237,7 +258,21 @@ def main() -> None:
                          "with scripts/pond_retrain_compare.py)")
     ap.add_argument("--regroup", action="store_true", help="re-group existing per-pixel layers without new reads")
     ap.add_argument("--tag-causes", action="store_true", help="run Sentinel-1 radar cause tagging on built spots")
+    ap.add_argument("--tiers", action="store_true",
+                    help="measure strong/possible tiers for the installed model and mark the existing spots; no new reads")
     args = ap.parse_args()
+    if args.tiers:
+        bundle = train(tiers_only=True)
+        tiers = pond_spots.load_tiers(TIERS, bundle["trained"])
+        print(json.dumps(tiers, indent=1))
+        for f in sorted(OUT.glob("*.geojson")):
+            raw = OUT / "raw" / f.name
+            if raw.is_file():
+                fc = pond_spots.assign_tiers(json.loads(f.read_text(encoding="utf-8")),
+                                             json.loads(raw.read_text(encoding="utf-8")), tiers)
+                pond_spots.write_json(f, fc)
+                print(f.stem[:36], fc["meta"]["tiers"]["spots"], flush=True)
+        return
     if args.regroup:
         for f in sorted(OUT.glob("*.geojson")):
             fc = json.loads(f.read_text(encoding="utf-8"))
@@ -249,8 +284,9 @@ def main() -> None:
             else:
                 raw.parent.mkdir(parents=True, exist_ok=True)
                 raw.write_text(json.dumps(fc), encoding="utf-8")
-            g = group_spots(fc)
-            f.write_text(json.dumps(g), encoding="utf-8")
+            trained = joblib.load(MODEL).get("trained") if MODEL.is_file() else None
+            g = pond_spots.assign_tiers(group_spots(fc), fc, pond_spots.load_tiers(TIERS, trained))
+            pond_spots.write_json(f, g)
             print(f.stem[:30], len(fc["features"]), "->", len(g["features"]), "spots", flush=True)
         return
     if args.train_only or args.retrain or not MODEL.is_file():
@@ -278,8 +314,8 @@ def main() -> None:
                 continue
             (OUT / "raw").mkdir(parents=True, exist_ok=True)
             (OUT / "raw" / f"{rid}.geojson").write_text(json.dumps(fc), encoding="utf-8")
-            fc = group_spots(fc)
-            (OUT / f"{rid}.geojson").write_text(json.dumps(fc), encoding="utf-8")
+            fc = pond_spots.assign_tiers(group_spots(fc), fc, pond_spots.load_tiers(TIERS, bundle.get("trained")))
+            pond_spots.write_json(OUT / f"{rid}.geojson", fc)
             print(rid[:30], "candidates", fc["meta"].get("candidates"), "flagged areas", len(fc["features"]), flush=True)
     if args.tag_causes:
         import tag_pond_loss_causes as tplc

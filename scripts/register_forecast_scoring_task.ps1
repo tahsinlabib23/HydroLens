@@ -7,13 +7,14 @@ param([string]$At = "09:00")
 
 $ErrorActionPreference = "Stop"
 $root = Split-Path -Parent $PSScriptRoot
-$python = Join-Path $root ".venv\Scripts\python.exe"
+$python = Join-Path $root ".venv\Scripts\pythonw.exe"
 if (-not (Test-Path -LiteralPath $python)) { throw "Python environment not found at $python" }
 $log = Join-Path $root ".data\research\forecast_log\daily.log"
 New-Item -ItemType Directory -Force (Split-Path -Parent $log) | Out-Null
 
-$action = New-ScheduledTaskAction -Execute "cmd.exe" `
-    -Argument "/c `"`"$python`" -u scripts\score_forecast_log.py --issue >> `"$log`" 2>&1`"" `
+# No console window: closing a visible one stops the job (likely why the 13, 20 and 22 Dec 2026 runs never finished).
+$action = New-ScheduledTaskAction -Execute $python `
+    -Argument "scripts\run_job_hidden.pyw .data\research\forecast_log\daily.log scripts\score_forecast_log.py --issue" `
     -WorkingDirectory $root
 $trigger = New-ScheduledTaskTrigger -Daily -At $At
 $settings = New-ScheduledTaskSettingsSet -StartWhenAvailable -DontStopIfGoingOnBatteries -AllowStartIfOnBatteries `

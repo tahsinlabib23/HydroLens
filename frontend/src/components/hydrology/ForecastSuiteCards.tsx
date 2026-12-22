@@ -226,9 +226,10 @@ export function ForecastSuiteCards({ region, activeModule, lang = 'en' }: Foreca
                   </li>
                   <li>
                     <b>Pond / wetland water-loss candidates</b> (purple map patches): ponds and wetlands (0.3–100 ha) along waterways
-                    that were water most of last year and have barely been water since, on every optical and radar image. About 4 to 5 in 10
-                    of these were real filling or plant choking when checked in high-resolution images, so treat them as a short list
-                    for a site visit or an image check, not as proof.
+                    that were water most of last year and have barely been water since, on every optical and radar image. In
+                    high-resolution image checks, about 7 in 10 &quot;strong&quot; and 4 in 10 &quot;possible&quot; signs were real filling or plant
+                    choking, so start with the strong ones and treat all of them as places to check, not as proof. After each monsoon
+                    every spot is looked at again: water coming back makes filling less likely.
                   </li>
                   <li>
                     <b>How this helps:</b> city corporations, RAJUK, the Department of Environment and BWDB can start from a ranked
