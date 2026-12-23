@@ -190,6 +190,8 @@ export function MapStage({
   const seen = selectedAnalysis?.data_quality?.area_coverage_percent;
   const seenPercent = typeof seen === 'number' ? Math.round(seen) : null;
 
+  const pondsWithWaterBack = (pondLoss?.features || []).filter((f: any) => f.properties?.recheck_status === 'water_back').length;
+
   return (
     <div className="bg-white border border-emerald-950/10 rounded-2xl shadow-sm overflow-hidden flex flex-col">
       {/* Map Header */}
@@ -600,6 +602,12 @@ viewedPlace={viewedPlace}
                   </div>
                   );
                 })}
+                {pondsWithWaterBack > 0 && (
+                  <div className="flex items-center gap-2">
+                    <span className="inline-block w-4 h-3 rounded-sm border border-dashed border-purple-500 opacity-60" />
+                    <span>{tt(`Faded: water seen again after the monsoon · ${pondsWithWaterBack} of these`, `হালকা রঙ: বর্ষার পর আবার পানি দেখা গেছে · এর মধ্যে ${toBnDigits(pondsWithWaterBack)}টি`)}</span>
+                  </div>
+                )}
                 <div className="text-slate-600">
                   {tt(
                     'Ponds and wetlands (0.3–100 ha) that held water most of the year before the first date below, but rarely after the second date. Big rivers are left out. These are places to check, not proof. "Right" means filled or choked by plants. Each spot is looked at again after the monsoon; click it to see if water came back.',

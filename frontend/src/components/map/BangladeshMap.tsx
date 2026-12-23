@@ -495,11 +495,19 @@ export const BangladeshMap = forwardRef<BangladeshMapHandle, BangladeshMapProps>
         style: (f: any) => {
           const strong = f.properties?.tier === 'strong';
           const c = strong ? '#6d28d9' : '#a855f7';
+          // water seen again at the yearly re-check: still clickable, but it should not compete with open cases
+          if (f.properties?.recheck_status === 'water_back') return { color: c, weight: 1, opacity: 0.45, fillColor: c, fillOpacity: 0.08, dashArray: '3 3' };
           return { color: c, weight: strong ? 3 : 1.5, opacity: 0.95, fillColor: c, fillOpacity: strong ? 0.7 : 0.4 };
         },
         tooltip: (f: any) => {
           const bn = lang === 'bn';
           const strong = f.properties?.tier === 'strong';
+          if (f.properties?.recheck_status === 'water_back') {
+            const year = String(f.properties?.recheck_season ?? '');
+            return bn
+              ? `পানি হারানো পুকুর/জলাভূমি · ${bnDigits(year)} সালে আবার পানি দেখা গেছে`
+              : `Pond/wetland that lost water · water seen again in ${year}`;
+          }
           return bn
             ? `পানি হারানো পুকুর/জলাভূমি · ${strong ? 'জোরালো চিহ্ন, আগে যাচাই করুন' : 'সম্ভাব্য (যাচাই করুন)'}`
             : `Pond/wetland that lost water · ${strong ? 'strong sign, check first' : 'possible (to check)'}`;
@@ -526,7 +534,9 @@ export const BangladeshMap = forwardRef<BangladeshMapHandle, BangladeshMapProps>
           // Share of hand-checked points of this tier that were real, as "N in 10" (measured with their site held out).
           const ev = p.tier ? pondLoss.meta?.tiers?.[p.tier] : null;
           const tenths = ev?.checked ? Math.round((10 * ev.right) / ev.checked) : null;
-          const tierName = p.tier === 'strong'
+          const tierName = p.recheck_status === 'water_back'
+            ? { en: 'Water is back: check others first', bn: 'আবার পানি দেখা গেছে: আগে অন্যগুলো যাচাই করুন' }
+            : p.tier === 'strong'
             ? { en: 'Strong sign: check first', bn: 'জোরালো চিহ্ন: আগে যাচাই করুন' }
             : p.tier === 'possible' ? { en: 'Possible', bn: 'সম্ভাব্য' } : null;
           // Water coming back speaks against filling only; plant-choked ponds hold water too.
