@@ -3,10 +3,10 @@ from __future__ import annotations
 
 from typing import Any
 
-from fastapi import APIRouter, Query, Request
-from fastapi.responses import Response
+from fastapi import APIRouter, HTTPException, Query, Request
+from fastapi.responses import FileResponse, Response
 
-from .. import basemap
+from .. import basemap, settings
 
 router = APIRouter(tags=["basemap"])
 
@@ -44,6 +44,25 @@ def bangladesh_waterways_bbox(
 
 
 _PLACE_LABELS_ETAG: str | None = None
+
+
+def _map_file(name: str) -> FileResponse:
+    path = settings.DATA_DIR / "reference" / "basemap" / name
+    if not path.is_file():
+        raise HTTPException(404, "Map file not built")
+    return FileResponse(path, media_type="application/octet-stream", headers={"Cache-Control": "no-cache"})
+
+
+@router.get("/api/v1/reference/basemap/bangladesh.pmtiles")
+def bangladesh_street_map() -> FileResponse:
+    """Street map background, one file (scripts/build_bd_basemap.py). The browser reads small parts of it by Range."""
+    return _map_file("bangladesh.pmtiles")
+
+
+@router.get("/api/v1/reference/basemap/rivers.pmtiles")
+def bangladesh_rivers() -> FileResponse:
+    """Rivers as satellites saw them last dry season (scripts/build_river_map.py), read the same way."""
+    return _map_file("rivers.pmtiles")
 
 
 @router.get("/api/v1/basemap/place-labels")

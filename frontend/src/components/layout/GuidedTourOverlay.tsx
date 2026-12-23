@@ -20,9 +20,9 @@ export const TOUR_STEPS: TourStep[] = [
   },
   {
     title: 'A river place: Sariakandi on the Jamuna',
-    body: 'Red patches: water became land, such as a new sandbar. Blue patches: land became water, such as a bank washed away. The two image dates are shown above the map.',
+    body: 'Red patches: water became land, such as a new sandbar. Blue patches: land became water, such as a riverbank or sandbar washed away. The two image dates are shown above the map.',
     titleBn: 'নদীর এলাকা: যমুনার সারিয়াকান্দি',
-    bodyBn: 'লাল: পানি থেকে মাটি, যেমন নতুন চর। নীল: মাটি থেকে পানি, যেমন তীর ভাঙন। দুই ছবির তারিখ মানচিত্রের উপরে দেখানো আছে।',
+    bodyBn: 'লাল: পানি থেকে মাটি, যেমন নতুন চর। নীল: মাটি থেকে পানি, যেমন তীর বা চর ভাঙন। দুই ছবির তারিখ মানচিত্রের উপরে দেখানো আছে।',
   },
   {
     title: 'A city canal: Chaktai Khal, Chattogram',

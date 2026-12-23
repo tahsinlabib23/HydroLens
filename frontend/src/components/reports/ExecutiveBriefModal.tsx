@@ -58,9 +58,9 @@ export function ExecutiveBriefModal({ open, region, activeModule, analysis, onCl
     {
       key: 'new_water_extent',
       en: 'Land that became water',
-      enHint: canalMode ? 'new water or waterlogging' : 'riverbank washed away',
+      enHint: canalMode ? 'new water or waterlogging' : 'riverbank or sandbar washed away, or flooding',
       bn: 'মাটি থেকে পানি হয়েছে',
-      bnHint: canalMode ? 'নতুন পানি বা জলাবদ্ধতা' : 'নদীভাঙন',
+      bnHint: canalMode ? 'নতুন পানি বা জলাবদ্ধতা' : 'তীর বা চর ভাঙন, বা জলাবদ্ধতা',
       tone: 'border-cyan-300 bg-cyan-50',
     },
   ];

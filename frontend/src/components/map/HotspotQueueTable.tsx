@@ -146,7 +146,7 @@ export function HotspotQueueTable({
                           : tt('New sandbar', 'নতুন চর')
                         : canalMode
                         ? tt('New water', 'নতুন পানি')
-                        : tt('Bank washed away', 'তীর ভেঙেছে')}
+                        : tt('Land became water', 'মাটি থেকে পানি')}
                     </span>
                   </td>
                   <td className="py-2.5 px-3 font-bold text-slate-900 tabular-nums">

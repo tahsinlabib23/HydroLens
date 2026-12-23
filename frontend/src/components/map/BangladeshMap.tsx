@@ -11,6 +11,8 @@ import type {
 } from '../../types/canalwatch';
 import { escapeHTML, featureBboxCenter, liveFeatureRole } from '../../utils/format';
 import { bankRiskReasonsHTML } from './bankRiskReasons.ts';
+import { createLeafletMap } from './leafletMap';
+import { chosenMapEngine } from './mapEngine.ts';
 
 
 const bnDigits = (t: string) => t.replace(/[0-9]/g, (d) => '০১২৩৪৫৬৭৮৯'[Number(d)]);
@@ -146,7 +148,10 @@ export const BangladeshMap = forwardRef<BangladeshMapHandle, BangladeshMapProps>
     if (!el || !window.CanalWatchMap) return;
     let map = mapRef.current;
     if (!map) {
-      map = new window.CanalWatchMap(el, {
+      const MapClass = chosenMapEngine(window.location.search) === 'leaflet'
+        ? createLeafletMap(window.CanalWatchMap)
+        : window.CanalWatchMap;
+      map = new MapClass(el, {
         center: [23.75, 90.35],
         zoom: 6.9,
         onPilotSelect: (pilot) => onPilotSelectRef.current(pilot),
@@ -265,6 +270,8 @@ export const BangladeshMap = forwardRef<BangladeshMapHandle, BangladeshMapProps>
     if (osmWaterways?.features?.length) {
       map.setLayer('osm-waterways', osmWaterways, {
         zIndex: 35,
+        // at river places the map shows the river the satellite saw; the old mapped centre line would cross dry land
+        filter: (f: any) => !(map.setObservedWater && activeModule === 'charlife' && f.properties?.waterway === 'river'),
         style: (feature: any) => {
           const kind = String(feature.properties?.waterway || '').toLowerCase();
           if (kind === 'river') return { color: '#1b7a94', weight: 3.4, opacity: 0.95, casingColor: '#c3e5ec', casingWeight: 3.0 };
@@ -643,7 +650,12 @@ export const BangladeshMap = forwardRef<BangladeshMapHandle, BangladeshMapProps>
     } else {
       map.removeLayer('microzones');
     }
-  }, [osmWaterways, osmWetlands, hydroRivers, hydroBasins, realErosion, cegisHotspots, cegis2026, erosionProb, bankRisk, canalFillRisk, pondLoss, adminBoundaries, microzones, lang]);
+  }, [osmWaterways, osmWetlands, hydroRivers, hydroBasins, realErosion, cegisHotspots, cegis2026, erosionProb, bankRisk, canalFillRisk, pondLoss, adminBoundaries, microzones, activeModule, lang]);
+
+  // River as seen in the open check, in place of the street map's older river
+  useEffect(() => {
+    mapRef.current?.setObservedWater?.(analysisId ? `/api/v1/analyses/${encodeURIComponent(analysisId)}/observed-water.png` : null);
+  }, [analysisId]);
 
   // Sync analysis GeoJSON + Top-3 Hotspot Callouts
   useEffect(() => {
@@ -697,7 +709,7 @@ export const BangladeshMap = forwardRef<BangladeshMapHandle, BangladeshMapProps>
       tooltip: () =>
         activeModule === 'canalwatch'
           ? pick(lang, 'New water extent · Land→Water', 'নতুন পানি · স্থল→পানি')
-          : pick(lang, 'New water / Bank cut · Land→Water', 'নতুন পানি / পাড় ভাঙন · স্থল→পানি'),
+          : pick(lang, 'Land became water (bank or sandbar)', 'মাটি থেকে পানি (তীর বা চর)'),
       popup: candidatePopup,
     });
 

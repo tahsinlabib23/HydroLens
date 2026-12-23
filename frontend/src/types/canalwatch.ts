@@ -237,6 +237,8 @@ export interface CanalWatchMapInstance {
   off(event: string, handler: (evt: { latlng: { lat: number; lng: number } }) => void): void;
   setDoubleClickZoom(enabled: boolean): void;
   pickCenter?(): { lat: number; lng: number };
+  /** Leaflet map only */
+  setObservedWater?(url: string | null): void;
   getContainer(): HTMLElement;
 }
 

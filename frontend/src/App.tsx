@@ -789,7 +789,7 @@ export function App() {
                     <span className="inline-block w-3 h-3 rounded-sm bg-red-600 align-middle mr-1" aria-hidden="true" />
                     <strong className="text-red-800">{tt('Red', 'লাল')}</strong>: {tt('water became land (filled, or a new sandbar).', 'পানি থেকে মাটি হয়েছে (ভরাট বা নতুন চর)।')}{' '}
                     <span className="inline-block w-3 h-3 rounded-sm bg-cyan-600 align-middle mr-1" aria-hidden="true" />
-                    <strong className="text-cyan-800">{tt('Blue', 'নীল')}</strong>: {tt('land became water (bank cut or flooding).', 'মাটি থেকে পানি হয়েছে (তীর ভাঙন বা জলাবদ্ধতা)।')}
+                    <strong className="text-cyan-800">{tt('Blue', 'নীল')}</strong>: {tt('land became water (riverbank or sandbar washed away, or flooding).', 'মাটি থেকে পানি হয়েছে (তীর বা চর ভাঙন, বা জলাবদ্ধতা)।')}
                   </p>
                 </li>
                 <li className="p-3.5 rounded-xl bg-surface-sunk">

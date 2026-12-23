@@ -249,7 +249,7 @@ export function InspectorPanel({
                     <strong className="text-red-700">{formatHectares(metrics.water_to_land_change?.area_hectares)}</strong>{' '}
                     {canalMode ? 'এলাকায় আগে পানি ছিল, পরের ছবিতে আর দেখা যায়নি (কারণ নিশ্চিত নয়: মৌসুমি পরিবর্তন, জলজ উদ্ভিদ বা ভরাট)' : 'নতুন চর জেগেছে'} এবং{' '}
                     <strong className="text-cyan-700">{formatHectares(metrics.new_water_extent?.area_hectares)}</strong>{' '}
-                    {canalMode ? 'নতুন পানি দেখা গেছে' : 'তীর ভেঙেছে বা নতুন পানি এসেছে'}
+                    {canalMode ? 'নতুন পানি দেখা গেছে' : 'মাটি থেকে পানি হয়েছে (তীর বা চর)'}
                     {activeExp
                       ? `। আশেপাশে ${Number(activeExp.buildings || 0).toLocaleString()}টি ভবন ও ${activeExp.schools || 0}টি স্কুল আছে (কাছে, ক্ষতিগ্রস্ত নিশ্চিত নয়)।`
                       : '।'}
@@ -267,7 +267,7 @@ export function InspectorPanel({
                     <strong className="text-red-700">{formatHectares(metrics.water_to_land_change?.area_hectares)}</strong> of{' '}
                     {canalMode ? 'where water was seen before but not in the later image (cause unconfirmed: seasonal change, plants or filling)' : 'new sandbar or char land'} and{' '}
                     <strong className="text-cyan-700">{formatHectares(metrics.new_water_extent?.area_hectares)}</strong> of{' '}
-                    {canalMode ? 'new water' : 'riverbank washed away or new water'}
+                    {canalMode ? 'new water' : 'land that became water (riverbank or sandbar)'}
                     {activeExp
                       ? `. ${Number(activeExp.buildings || 0).toLocaleString()} buildings and ${activeExp.schools || 0} school(s) are nearby (near, not confirmed affected).`
                       : '.'}
@@ -287,7 +287,7 @@ export function InspectorPanel({
                 </div>
                 <div className="rounded-lg bg-white border border-cyan-200/70 p-2.5">
                   <div className="text-2xs font-bold text-cyan-700">
-                    {canalMode ? tt('New water', 'নতুন পানি') : tt('Bank washed away', 'তীর ভেঙেছে')}
+                    {canalMode ? tt('New water', 'নতুন পানি') : tt('Land became water', 'মাটি থেকে পানি')}
                   </div>
                   <div className="text-base font-extrabold text-slate-900 mt-0.5">
                     {formatHectares(metrics.new_water_extent?.area_hectares)}

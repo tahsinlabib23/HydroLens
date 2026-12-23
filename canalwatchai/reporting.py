@@ -129,7 +129,7 @@ def _summary_page(region: dict[str, Any], result: dict[str, Any]) -> list:
         ("water_to_land_change", "Water that became land", "পানি থেকে মাটি হয়েছে",
          "filling, a new sandbar or a shrinking canal", "ভরাট, নতুন চর বা খাল সরু হওয়া"),
         ("new_water_extent", "Land that became water", "মাটি থেকে পানি হয়েছে",
-         "riverbank washed away or flooding", "নদীভাঙন বা জলাবদ্ধতা"),
+         "riverbank or sandbar washed away, or flooding", "তীর বা চর ভাঙন, বা জলাবদ্ধতা"),
         ("possible_vegetation_blockage", "Water covered by plants", "পানি গাছপালায় ঢাকা",
          "for example water hyacinth", "যেমন কচুরিপানা"),
         ("possible_bare_or_built_fill", "Bare earth or new building", "খালি মাটি বা নতুন স্থাপনা",

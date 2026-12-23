@@ -3,7 +3,7 @@
 Written by `scripts/score_forecast_log.py`. This scores forecasts the app actually issued, after the fact.
 Unlike the backtests, nothing here could have been tuned on the outcome.
 
-Updated 2026-12-22 20:01 UTC.
+Updated 2026-12-23 04:32 UTC.
 
 | Model | Pending | Partly scored | Scored | Unscorable |
 |---|---|---|---|---|

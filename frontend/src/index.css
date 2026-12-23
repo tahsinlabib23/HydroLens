@@ -239,6 +239,32 @@
   pointer-events: none;
 }
 
+/* Leaflet map (leafletMap.ts): Leaflet below takes the mouse and touch, our data canvas above only shows */
+.cw-leaflet-host {
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+  isolation: isolate;
+  clip-path: inset(1px); /* no sliver of uncovered map at the rounded edges */
+  background: #cfe1e4;
+}
+.cw-map-root.cw-map-leaflet {
+  background: #f1f3f0;
+}
+.cw-map-leaflet .cw-map-canvas {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  pointer-events: none;
+}
+.cw-map-canvas.cw-map-zooming {
+  transform-origin: 0 0;
+  transition: transform 0.25s cubic-bezier(0, 0, 0.25, 1);
+}
+.cw-map-root.cw-drawing-mode .cw-leaflet-host {
+  cursor: crosshair !important;
+}
+
 /* Print only the summary sheet when it is open (everything else in the app is hidden) */
 @media print {
   body.printing-brief #root {

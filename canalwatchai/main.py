@@ -25,7 +25,7 @@ from sqlalchemy import select, update
 from shapely.geometry import Point, shape
 
 from . import settings
-from . import admin_context, bank_forecast, bank_shift, bamis_rainfall, barc_crop_suitability, basemap, chirps_rainfall, crop_calendars, event_spectral_history, hydrobasins_context, hydrorivers_context, imerg_rainfall, ivr_prompts, ml_classifier, nisar, nisar_context, osm_context, osm_topology, osm_wetland_context, soilgrids, surface_water, terrain, water_history, water_persistence
+from . import admin_context, bank_forecast, bank_shift, bamis_rainfall, barc_crop_suitability, basemap, chirps_rainfall, crop_calendars, event_spectral_history, hydrobasins_context, hydrorivers_context, imerg_rainfall, ivr_prompts, ml_classifier, nisar, nisar_context, observed_water, osm_context, osm_topology, osm_wetland_context, soilgrids, surface_water, terrain, water_history, water_persistence
 from .controllers import register_controllers
 from .analysis import run_analysis_and_persist
 from .spectral_history import build_spectral_history
@@ -1407,13 +1407,29 @@ def analysis_geojson(analysis_id: str) -> dict[str, Any]:
     return _with_geojson_area_units(get_analysis(analysis_id).get("geojson"))
 
 
-@app.get("/api/v1/analyses/{analysis_id}/raster")
-def analysis_raster(analysis_id: str) -> FileResponse:
-    row = get_analysis(analysis_id)
+def _analysis_raster_path(row: dict[str, Any]) -> Path:
     filename = row.get("after_raster")
     path = (settings.RESULTS_DIR / filename).resolve() if filename else None
     if not path or path.parent != settings.RESULTS_DIR.resolve() or not path.is_file():
         raise HTTPException(404, "Analysis raster output is unavailable.")
+    return path
+
+
+@app.get("/api/v1/analyses/{analysis_id}/observed-water.png")
+def analysis_observed_water(analysis_id: str) -> Response:
+    """What the satellite saw, as a map picture; its corners are in the X-Bounds header (west,south,east,north)."""
+    row = get_analysis(analysis_id)
+    try:
+        png, bounds = observed_water.picture(_analysis_raster_path(row), paint_river=row.get("module") == "charlife")
+    except ValueError as exc:
+        raise HTTPException(404, str(exc)) from exc
+    return Response(png, media_type="image/png",
+                    headers={"X-Bounds": ",".join(f"{v:.6f}" for v in bounds), "Cache-Control": "private, max-age=3600"})
+
+
+@app.get("/api/v1/analyses/{analysis_id}/raster")
+def analysis_raster(analysis_id: str) -> FileResponse:
+    path = _analysis_raster_path(get_analysis(analysis_id))
     return FileResponse(path, media_type="image/tiff", filename=f"canalwatchai-{analysis_id}.tif")
 
 

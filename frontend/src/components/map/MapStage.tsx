@@ -23,6 +23,7 @@ import type {
   SearchRegionResult,
 } from '../../types/canalwatch';
 import { dhakaIsoDate, formatHectares, toBnDigits } from '../../utils/format';
+import { chosenMapEngine } from './mapEngine.ts';
 import { UI_TEXT, type UiLang } from '../../utils/i18n';
 import { BangladeshMap, type BangladeshMapHandle, type MapDrawMode } from './BangladeshMap';
 
@@ -83,7 +84,7 @@ const QUICK_CHIPS: Array<{ key: LayerKey; label: string; bn: string }> = [
 
 const ALL_LAYER_LABELS: Array<{ key: LayerKey; label: string; bn: string }> = [
   { key: 'water-loss', label: 'Red: water that became land (fill or sandbar)', bn: 'লাল: পানি থেকে মাটি (ভরাট বা চর)' },
-  { key: 'new-water', label: 'Blue: land that became water (bank cut)', bn: 'নীল: মাটি থেকে পানি (তীর ভাঙন)' },
+  { key: 'new-water', label: 'Blue: land that became water (bank or sandbar)', bn: 'নীল: মাটি থেকে পানি (তীর বা চর)' },
   { key: 'ml-prob', label: 'AI land-cover map', bn: 'এআই ভূমি-আচ্ছাদন মানচিত্র' },
   { key: 'detail', label: 'Filled vs. choked by plants', bn: 'ভরাট নাকি গাছপালায় আটকানো' },
   { key: 'high-vv', label: 'Radar sign of new building or fill', bn: 'রাডারে নতুন স্থাপনা বা ভরাটের চিহ্ন' },
@@ -185,6 +186,9 @@ export function MapStage({
   const canalMode = activeModule === 'canalwatch';
   const lossHa = selectedAnalysis?.metrics?.water_to_land_change?.area_hectares;
   const gainHa = selectedAnalysis?.metrics?.new_water_extent?.area_hectares;
+
+  const seen = selectedAnalysis?.data_quality?.area_coverage_percent;
+  const seenPercent = typeof seen === 'number' ? Math.round(seen) : null;
 
   return (
     <div className="bg-white border border-emerald-950/10 rounded-2xl shadow-sm overflow-hidden flex flex-col">
@@ -415,8 +419,16 @@ viewedPlace={viewedPlace}
             </span>
             <span className="text-slate-300">·</span>
             <span className="text-[#0e7490]">
-              {canalMode ? tt('New water', 'নতুন পানি') : tt('Bank washed away', 'তীর ভেঙেছে')}: {formatHectares(gainHa)}
+              {canalMode ? tt('New water', 'নতুন পানি') : tt('Land became water', 'মাটি থেকে পানি')}: {formatHectares(gainHa)}
             </span>
+            {seenPercent !== null && seenPercent < 90 && (
+              <>
+                <span className="text-slate-300">·</span>
+                <span className="text-amber-800">
+                  {tt(`Only ${seenPercent}% of the box could be compared`, `বক্সের মাত্র ${toBnDigits(seenPercent)}% তুলনা করা গেছে`)}
+                </span>
+              </>
+            )}
           </div>
         )}
 
@@ -679,6 +691,15 @@ viewedPlace={viewedPlace}
             <i className="inline-block w-3 h-2.5 rounded-sm bg-[#22b8cf]/50 border border-[#0e7490]" />
             {canalMode ? t.newWaterExtent : t.newWaterCut}
           </span>
+          {selectedAnalysis && chosenMapEngine(window.location.search) === 'leaflet' && (
+            <span className="inline-flex items-center gap-1.5">
+              <i
+                className="inline-block w-3 h-2.5 rounded-sm border border-slate-400"
+                style={{ background: 'repeating-linear-gradient(135deg, #a3aaa6 0 2px, #dcdfdc 2px 5px)' }}
+              />
+              {tt('Not compared (no image or cloud)', 'তুলনা হয়নি (ছবি নেই বা মেঘ)')}
+            </span>
+          )}
         </div>
       </div>
 
