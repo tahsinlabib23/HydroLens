@@ -2,18 +2,13 @@
 from __future__ import annotations
 
 import gzip
-import io
 import json
 import sqlite3
-import zipfile
 from functools import lru_cache
 from pathlib import Path
 from typing import Any
 
-import shapefile
-from shapely.geometry import LineString, mapping, shape
-from shapely.ops import unary_union
-from shapely.prepared import prep
+from shapely.geometry import mapping, shape
 
 from . import settings
 
@@ -24,7 +19,6 @@ PLACE_LABELS_GZ_PATH = settings.DATA_DIR / "reference" / "place_labels.json.gz"
 OSM_NATIONAL_GZ_PATH = settings.DATA_DIR / "reference" / "bangladesh_osm_national.json.gz"
 OSM_WATERWAYS_SQLITE = settings.DATA_DIR / "reference" / "bangladesh_osm_waterways.sqlite"
 ADM3_PATH = settings.DATA_DIR / "reference" / "admin_boundaries" / "bangladesh_adm3_simplified.geojson"
-HYDRORIVERS_ZIP = settings.DATA_DIR / "reference" / "hydrorivers" / "HydroRIVERS_v10_as_shp.zip"
 OSM_WATERWAYS_DIR = settings.DATA_DIR / "reference" / "osm_waterways"
 
 BANGLADESH_BBOX = (88.0, 20.55, 92.72, 26.66)
@@ -116,84 +110,6 @@ def _build_adm3_features() -> list[dict[str, Any]]:
     return features
 
 
-def _bangladesh_clip_polygon():
-    if not ADM3_PATH.is_file():
-        return None
-    raw = json.loads(ADM3_PATH.read_text(encoding="utf-8"))
-    geoms = []
-    for item in raw.get("features", []):
-        g = item.get("geometry")
-        if g:
-            try:
-                geoms.append(shape(g))
-            except Exception:
-                continue
-    if not geoms:
-        return None
-    return unary_union(geoms).buffer(0.015)
-
-
-def _build_national_rivers() -> list[dict[str, Any]]:
-    if not HYDRORIVERS_ZIP.is_file():
-        return []
-    west, south, east, north = BANGLADESH_BBOX
-    clip_poly = _bangladesh_clip_polygon()
-    clip_prep = prep(clip_poly) if clip_poly is not None else None
-    features: list[dict[str, Any]] = []
-    with zipfile.ZipFile(HYDRORIVERS_ZIP, "r") as zf:
-        names = zf.namelist()
-        shp_name = next((n for n in names if n.lower().endswith(".shp")), None)
-        dbf_name = next((n for n in names if n.lower().endswith(".dbf")), None)
-        shx_name = next((n for n in names if n.lower().endswith(".shx")), None)
-        if not (shp_name and dbf_name and shx_name):
-            return []
-        sf = shapefile.Reader(
-            shp=io.BytesIO(zf.read(shp_name)),
-            dbf=io.BytesIO(zf.read(dbf_name)),
-            shx=io.BytesIO(zf.read(shx_name)),
-        )
-        fields = [f[0] for f in sf.fields[1:]]
-        idx_ord = fields.index("ORD_STRA")
-        idx_dis = fields.index("DIS_AV_CMS")
-        idx_main = fields.index("MAIN_RIV") if "MAIN_RIV" in fields else None
-        for sr in sf.iterShapeRecords(bbox=(west, south, east, north)):
-            rec = sr.record
-            order = int(rec[idx_ord] or 0)
-            discharge = float(rec[idx_dis] or 0.0)
-            if order < 2 and discharge < 2.0:
-                continue
-            pts = sr.shape.points
-            if len(pts) < 2:
-                continue
-            line = LineString(pts)
-            if clip_prep is not None:
-                if not clip_prep.intersects(line):
-                    continue
-                if not clip_prep.contains(line):
-                    line = line.intersection(clip_poly)
-                    if line.is_empty:
-                        continue
-            line = line.simplify(0.0018, preserve_topology=False)
-            if line.is_empty:
-                continue
-            segments = list(line.geoms) if hasattr(line, "geoms") else [line]
-            for seg in segments:
-                if seg.geom_type != "LineString":
-                    continue
-                coords = _round_coords(list(seg.coords), 4)
-                if len(coords) < 2:
-                    continue
-                props: dict[str, Any] = {"o": order, "f": round(discharge, 1)}
-                if idx_main is not None:
-                    props["m"] = int(rec[idx_main] or 0)
-                features.append({
-                    "type": "Feature",
-                    "properties": props,
-                    "geometry": {"type": "LineString", "coordinates": coords},
-                })
-    return features
-
-
 def _load_national_osm_bundle() -> dict[str, Any]:
     if not OSM_NATIONAL_GZ_PATH.is_file():
         return {"water_polygons": [], "osm_rivers": [], "osm_canals": [], "counts": {}}
@@ -236,7 +152,6 @@ def _build_pilot_canals() -> list[dict[str, Any]]:
 
 def build_basemap(output_path: Path = BASEMAP_PATH) -> dict[str, Any]:
     adm3 = _build_adm3_features()
-    rivers = _build_national_rivers()
     osm_bundle = _load_national_osm_bundle()
     water_polygons = osm_bundle.get("water_polygons") or []
     osm_rivers = osm_bundle.get("osm_rivers") or []
@@ -247,21 +162,20 @@ def build_basemap(output_path: Path = BASEMAP_PATH) -> dict[str, Any]:
         "labels": MAJOR_LABELS,
         "regions": {"type": "FeatureCollection", "features": adm3},
         "water_polygons": {"type": "FeatureCollection", "features": water_polygons},
-        "rivers": {"type": "FeatureCollection", "features": rivers},
+        "rivers": {"type": "FeatureCollection", "features": []},
         "osm_rivers": {"type": "FeatureCollection", "features": osm_rivers},
         "canals": {"type": "FeatureCollection", "features": osm_canals},
         "viewport_waterways_available": OSM_WATERWAYS_SQLITE.is_file(),
         "counts": {
             "adm3_upazilas": len(adm3),
             "water_polygons": len(water_polygons),
-            "hydrorivers": len(rivers),
             "osm_rivers": len(osm_rivers),
             "osm_canals": len(osm_canals),
             "full_osm_indexed": osm_bundle.get("counts") or {},
         },
         "attribution": (
-            "1:1 Bangladesh vector atlas · Rivers & Canals: © OpenStreetMap contributors (ODbL) + "
-            "HydroSHEDS HydroRIVERS v1 · ADM3: geoBoundaries (CC BY 3.0 IGO)"
+            "1:1 Bangladesh vector atlas · Rivers & Canals: © OpenStreetMap contributors (ODbL) · "
+            "ADM3: geoBoundaries (CC BY 3.0 IGO)"
         ),
         "scope": "Self-hosted 1:1 Bangladesh river & canal vector map for orientation; not cadastral or legal boundary data.",
     }
@@ -322,6 +236,29 @@ def load_place_labels_gzip_bytes() -> bytes:
     payload = load_place_labels()
     raw = json.dumps(payload, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
     return gzip.compress(raw, compresslevel=9)
+
+
+def waterway_lines(bbox: list[float]) -> dict[str, Any] | None:
+    """Mapped rivers and canals inside a place, cut from the national file: for places added by a scan, which have
+    no file of their own. Same property names as those files (osm_context)."""
+    if not OSM_WATERWAYS_SQLITE.is_file():
+        return None
+    from shapely.geometry import box, mapping, shape
+
+    area = box(*bbox)
+    features = []
+    for f in query_waterways_bbox(*bbox, zoom=19)["features"]:
+        p = f["properties"]
+        if p["k"] != "line":
+            continue
+        line = shape(f["geometry"]).intersection(area)
+        if line.length == 0:  # outside, or only touching the edge
+            continue
+        props = {"waterway": p["w"], **({"name_en": p["n"]} if p["n"] else {}), **({"name": p["bn"] or p["n"]} if p["bn"] or p["n"] else {})}
+        features.append({"type": "Feature", "id": f["id"], "geometry": mapping(line), "properties": props})
+    return {"type": "FeatureCollection", "features": features,
+            "metadata": {"status": "available" if features else "no_mapped_waterways", "feature_count": len(features),
+                         "source_name": "OpenStreetMap contributors", "source_license": "Open Database License (ODbL) 1.0"}}
 
 
 def query_waterways_bbox(

@@ -2,6 +2,8 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { Area, AreaChart, CartesianGrid, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
 import { ChevronDown, CloudRain, Download, RefreshCw } from 'lucide-react';
 import { api } from '../../api/client';
+import { useCan } from '../../utils/session';
+import { localise } from '../../i18n/localise';
 import type { RegionItem } from '../../types/canalwatch';
 import { InfoTip } from '../common/InfoTip';
 import { ChartTable } from '../common/ChartTable';
@@ -49,7 +51,7 @@ export function ChirpsRainfallCard({ region, lang = 'en' }: { region: RegionItem
   const initialRange = useMemo(defaultImportRange, []);
   const [startDate, setStartDate] = useState(initialRange.start);
   const [endDate, setEndDate] = useState(initialRange.end);
-  const [adminToken, setAdminToken] = useState('');
+  const canReview = useCan('upazila_reviewer');
   const [summary, setSummary] = useState<ChirpsSummary | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -104,13 +106,13 @@ export function ChirpsRainfallCard({ region, lang = 'en' }: { region: RegionItem
   useEffect(() => () => { regionIdRef.current = undefined; }, []);
 
   const importPeriod = async () => {
-    if (!region || !adminToken.trim() || !isValidRange(startDate, endDate)) return;
+    if (!region || !isValidRange(startDate, endDate)) return;
     setLoading(true);
     setError(null);
     setJobMessage('Starting rainfall import…');
     try {
       const rid = region.id;
-      const job = await api.startChirpsRainfallImport(rid, startDate, endDate, adminToken.trim());
+      const job = await api.startChirpsRainfallImport(rid, startDate, endDate);
       for (let attempt = 0; attempt < 900; attempt += 1) {
         if (regionIdRef.current !== rid) return;  // place changed or card closed: stop polling
         const status = await api.getJobStatus(job.job_id);
@@ -228,11 +230,11 @@ export function ChirpsRainfallCard({ region, lang = 'en' }: { region: RegionItem
                     </linearGradient>
                   </defs>
                   <CartesianGrid strokeDasharray="3 3" stroke="#e2e8f0" />
-                  <XAxis dataKey="label" interval={Math.max(0, Math.floor(chartData.length / 7) - 1)} tick={{ fontSize: 12 }} />
-                  <YAxis unit=" mm" width={48} tick={{ fontSize: 12 }} />
+                  <XAxis dataKey="label" interval={Math.max(0, Math.floor(chartData.length / 7) - 1)} tickFormatter={localise} tick={{ fontSize: 12 }} />
+                  <YAxis tickFormatter={(v) => String(localise(`${v} mm`))} width={56} tick={{ fontSize: 12 }} />
                   <Tooltip
-                    labelFormatter={(_, items) => items?.[0]?.payload?.date_utc || ''}
-                    formatter={(value: any) => [value == null ? 'No data' : `${Number(value).toFixed(2)} mm/day`, 'Daily rainfall']}
+                    labelFormatter={(_, items) => localise(items?.[0]?.payload?.date_utc || '')}
+                    formatter={(value: any) => [localise(value == null ? 'No data' : `${Number(value).toFixed(2)} mm/day`), localise('Daily rainfall')]}
                   />
                   <Area type="monotone" dataKey="neighborhood_mean_mm_day" name="Daily rainfall" stroke="#0284c7" strokeWidth={2} fill="url(#chirpsRainFill)" connectNulls={false} />
                 </AreaChart>
@@ -270,31 +272,23 @@ export function ChirpsRainfallCard({ region, lang = 'en' }: { region: RegionItem
       {/* Collapsible Admin Import & Data Source Notes */}
       <details className="group border-t border-slate-100 pt-3">
         <summary className="cursor-pointer list-none flex items-center justify-between text-xs font-semibold text-slate-500 hover:text-slate-800 select-none">
-          <span>{tt('Admin: import more dates & data source notes', 'প্রশাসক: আরও তারিখ আনুন ও তথ্যসূত্র')}</span>
+          <span>{canReview ? tt('Import more dates & data source notes', 'আরও তারিখ আনুন ও তথ্যসূত্র') : tt('Data source notes', 'তথ্যসূত্র')}</span>
           <ChevronDown className="w-4 h-4 transition-transform group-open:rotate-180" />
         </summary>
         <div className="mt-3 space-y-3">
-          <div className="rounded-xl border border-sky-100 bg-sky-50/60 p-3.5 space-y-2">
+          {canReview && <div className="rounded-xl border border-sky-100 bg-sky-50/60 p-3.5 space-y-2">
             <div className="text-xs font-bold text-slate-800">Load more rain history (up to one year)</div>
             <div className="flex flex-wrap gap-2">
-              <input
-                type="password"
-                value={adminToken}
-                onChange={(event) => setAdminToken(event.target.value)}
-                autoComplete="off"
-                placeholder="Admin token"
-                className="h-8 min-w-[190px] flex-1 px-2.5 rounded-lg border border-slate-200 bg-white text-xs"
-              />
               <button
                 type="button"
                 onClick={importPeriod}
-                disabled={!region || !adminToken.trim() || !validRange || loading}
+                disabled={!region || !validRange || loading}
                 className="h-8 px-3 rounded-lg bg-sky-700 text-white text-xs font-bold hover:bg-sky-800 disabled:opacity-45 inline-flex items-center gap-1.5"
               >
                 <Download className="w-3.5 h-3.5" /> {loading ? 'Importing…' : 'Import dates'}
               </button>
             </div>
-          </div>
+          </div>}
 
           {summary && (
             <div className="text-xs leading-relaxed text-slate-500 space-y-1">

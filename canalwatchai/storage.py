@@ -2,7 +2,6 @@
 from __future__ import annotations
 
 import os
-from pathlib import Path
 from typing import Any
 
 from . import settings
@@ -22,12 +21,3 @@ def storage_status() -> dict[str, Any]:
         "redis_configured": bool(os.getenv("REDIS_URL", "").strip()),
         "postgis_migrations_ready": True,
     }
-
-
-def save_bytes(relative_key: str, data: bytes) -> Path:
-    target = (settings.DATA_DIR / relative_key).resolve()
-    if settings.DATA_DIR.resolve() not in target.parents:
-        raise ValueError("Storage key escapes DATA_DIR.")
-    target.parent.mkdir(parents=True, exist_ok=True)
-    target.write_bytes(data)
-    return target

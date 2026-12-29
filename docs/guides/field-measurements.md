@@ -57,7 +57,7 @@ The importer accepts up to 20,000 Point features per collection and the dashboar
 
 ## Import and review
 
-1. Set a local `API_ADMIN_TOKEN` in `.env`, start the current backend, open Reviewer tools, and enter the token. The page keeps it in memory only and sends it to the local API for authorized import and review actions.
+1. Log in as a reviewer on the main page (Official Follow-up), then open Reviewer tools on the old version of the site.
 2. Select the matching pilot, download its blank template, populate it only with real, authorized records, and import the completed GeoJSON.
 3. Every imported record starts as `pending_review`. Inspect the original record and provenance before changing the status. Use `field_verified` only to mean the reviewer checked the source record and imported metadata; it is not scientific validation. Use `not_verified`, `duplicate`, or leave it pending when appropriate.
 4. The verified GeoJSON download contains only `field_verified` records and omits free-text notes. It is a reviewed data export, not an analysis input.

@@ -3,12 +3,12 @@
 Written by `scripts/score_forecast_log.py`. This scores forecasts the app actually issued, after the fact.
 Unlike the backtests, nothing here could have been tuned on the outcome.
 
-Updated 2026-12-23 04:32 UTC.
+Updated 2026-12-28 03:00 UTC.
 
 | Model | Pending | Partly scored | Scored | Unscorable |
 |---|---|---|---|---|
-| canal_fill | 41 | 0 | 0 | 0 |
-| erosion | 53 | 1 | 3 | 0 |
+| canal_fill | 90 | 0 | 0 | 0 |
+| erosion | 56 | 1 | 4 | 0 |
 
 ## Canal fill
 

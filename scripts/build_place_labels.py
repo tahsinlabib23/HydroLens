@@ -11,16 +11,20 @@ Outputs:
 """
 from __future__ import annotations
 
+import csv
 import gzip
 import json
 import math
 import re
 import sys
+import unicodedata
 from collections import Counter
+from difflib import SequenceMatcher
 from pathlib import Path
 from typing import Any
 
 import osmium
+from shapely import from_wkb
 from shapely.geometry import Point, shape
 from shapely.strtree import STRtree
 
@@ -37,6 +41,7 @@ ADM4_PILOTS_PATH = settings.DATA_DIR / "reference" / "admin_boundaries" / "bangl
 # and nationwide union labels. GADM data is free for non-commercial use; only derived label points are served.
 UNION_FILE_PATH = settings.DATA_DIR / "reference" / "bamis_admin" / "bangladesh_union_bounds.json"
 # GADM uses older spellings; show the current official ones
+UNION_NAMES_PATH = settings.DATA_DIR / "reference" / "union_names" / "unions.csv"  # github.com/nuhil/bangladesh-geocode
 GADM_DISTRICT_FIX = {
     "Barisal": "Barishal", "Bogra": "Bogura", "Brahamanbaria": "Brahmanbaria", "Chittagong": "Chattogram",
     "Comilla": "Cumilla", "Cox'S Bazar": "Cox's Bazar", "Jessore": "Jashore", "Maulvibazar": "Moulvibazar",
@@ -160,6 +165,7 @@ MAJOR_BN_MAP: dict[str, str] = {
     "jhalokati": "ঝালকাঠি",
     "sariakandi": "সারিয়াকান্দি",
     "kazipur": "কাজিপুর",
+    "zianagar": "জিয়ানগর",  # OpenStreetMap has its other name, Indurkani
 }
 
 DISTRICT_COORDS: list[tuple[str, float, float]] = [
@@ -186,6 +192,195 @@ DISTRICT_COORDS: list[tuple[str, float, float]] = [
     ("Mymensingh", 90.4203, 24.7471), ("Jamalpur", 89.9378, 24.9375), ("Netrokona", 90.7279, 24.8710),
     ("Sherpur", 90.0153, 25.0205),
 ]
+
+
+# Upazilas and city thanas whose boundary is missing or older in OpenStreetMap, so no shape or name match exists.
+UPAZILA_BN = {
+    "beani bazar": "বিয়ানীবাজার", "bogra sadar": "বগুড়া সদর", "durgapur": "দুর্গাপুর", "gabtali": "গাবতলী",
+    "manoharganj": "মনোহরগঞ্জ", "maulvi bazar sadar": "মৌলভীবাজার সদর", "nawabganj sadar": "চাঁপাইনবাবগঞ্জ সদর",
+    "shajahanpur": "শাজাহানপুর", "sonatola": "সোনাতলা",
+    "adabor": "আদাবর", "bakalia": "বাকলিয়া", "bangshal": "বংশাল", "bijoynagar": "বিজয়নগর", "biman bandar": "বিমানবন্দর",
+    "boalia": "বোয়ালিয়া", "cantonment": "ক্যান্টনমেন্ট", "chak bazar": "চকবাজার", "chandgaon": "চান্দগাঁও",
+    "chittagong port": "চট্টগ্রাম বন্দর", "comilla sadar dakshin": "কুমিল্লা সদর দক্ষিণ", "dakshin sunamganj": "দক্ষিণ সুনামগঞ্জ",
+    "dakshin surma": "দক্ষিণ সুরমা", "dakshinkhan": "দক্ষিণখান", "daulatpur": "দৌলতপুর", "double mooring": "ডবলমুরিং",
+    "gaffargaon": "গফরগাঁও", "halishahar": "হালিশহর", "juri": "জুড়ী", "kalabagan": "কলাবাগান", "kalukhali": "কালুখালী",
+    "kamrangir char": "কামরাঙ্গীরচর", "khan jahan ali": "খানজাহান আলী", "kotwali": "কোতোয়ালী", "kushtia sadar": "কুষ্টিয়া সদর",
+    "lalbagh": "লালবাগ", "matihar": "মতিহার", "meghna": "মেঘনা", "mujib nagar": "মুজিবনগর", "netrokona sadar": "নেত্রকোণা সদর",
+    "new market": "নিউ মার্কেট", "pahartali": "পাহাড়তলী", "patenga": "পতেঙ্গা", "rajpara": "রাজপাড়া", "rangpur sadar": "রংপুর সদর",
+    "sabujbagh": "সবুজবাগ", "saltha": "সালথা", "shah ali": "শাহ আলী", "shah makhdum": "শাহ মখদুম", "shahbagh": "শাহবাগ",
+    "tejgaon ind. area": "তেজগাঁও শিল্পাঞ্চল", "titas": "তিতাস", "turag": "তুরাগ",
+}
+BN_DIGITS = str.maketrans("0123456789", "০১২৩৪৫৬৭৮৯")
+EN_SUFFIX_RE = re.compile(r"\b(upazila|subdistrict|union|parishad|council|thana|bazar|bazaar)\b")
+BN_SUFFIX_RE = re.compile(r"\s*(উপজেলা|থানা|ইউনি\S*( পরিষদ)?)(\s*\(.*\))?$")
+
+
+def name_key(name: str) -> str:
+    """English spelling reduced so that common variants of one Bangla name come out alike."""
+    s = re.sub(r"\(.*?\)", "", name.lower())
+    s = re.sub(r"[^a-z]", "", EN_SUFFIX_RE.sub("", s))
+    for a, b in (("aa", "a"), ("ee", "i"), ("oo", "u"), ("h", ""), ("v", "b"), ("w", "o"), ("z", "j"), ("y", "i")):
+        s = s.replace(a, b)
+    return s
+
+
+def similar(a: str, b: str, least: float) -> bool:
+    ka, kb = name_key(a), name_key(b)
+    return bool(ka and kb) and SequenceMatcher(None, ka, kb).ratio() >= least
+
+
+def strip_bn_suffix(bn: str) -> str:
+    """English labels carry no "Upazila"/"Union" suffix; match that in Bangla."""
+    return BN_SUFFIX_RE.sub("", unicodedata.normalize("NFC", bn)).strip() or bn
+
+
+class NameShapes:
+    """Bangla names found by where a place is, so namesakes elsewhere cannot be mixed up."""
+
+    def __init__(self, areas: list[tuple[str, str, Any]], places: list[tuple[float, float, str, str]]):
+        self.areas, self.places = areas, places
+        self.area_tree = STRtree([a[2] for a in areas])
+        self.place_tree = STRtree([Point(p[:2]) for p in places])
+
+    def by_area(self, geom: Any, name_en: str, least_overlap: float = 0.2) -> str | None:
+        """The OpenStreetMap area covering the same ground, if its English name also agrees."""
+        best, name = least_overlap, None
+        for i in self.area_tree.query(geom, predicate="intersects"):
+            en, bn, other = self.areas[i]
+            shared = geom.intersection(other).area
+            overlap = shared / (geom.area + other.area - shared)
+            if overlap >= best and similar(name_en, en, 0.8):
+                best, name = overlap, strip_bn_suffix(bn)
+        return name
+
+    def by_place_inside(self, geom: Any, name_en: str) -> str | None:
+        """A town or village of the same name inside the area (unions are named after one)."""
+        found = {unicodedata.normalize("NFC", self.places[i][3]) for i in self.place_tree.query(geom, predicate="contains")
+                 if similar(name_en, self.places[i][2], 1.0)}  # a near miss may be another village
+        return found.pop() if len(found) == 1 else None
+
+
+SIDES = {"uttar": ("north", "উত্তর"), "north": ("north", "উত্তর"), "dakshin": ("south", "দক্ষিণ"), "dakhin": ("south", "দক্ষিণ"),
+         "dhakhin": ("south", "দক্ষিণ"), "dakkhin": ("south", "দক্ষিণ"), "south": ("south", "দক্ষিণ"), "purba": ("east", "পূর্ব"),
+         "purbo": ("east", "পূর্ব"), "east": ("east", "পূর্ব"), "paschim": ("west", "পশ্চিম"), "poschim": ("west", "পশ্চিম"),
+         "pashchim": ("west", "পশ্চিম"), "west": ("west", "পশ্চিম"), "madhya": ("middle", "মধ্য"), "moddho": ("middle", "মধ্য"),
+         "middle": ("middle", "মধ্য")}
+SIDES_BN = {bn for _, bn in SIDES.values()}
+# Misspellings in the union list, wrong wherever they occur
+BN_TYPOS = (("গজ্ঞ", "গঞ্জ"), ("দক্ষিন", "দক্ষিণ"), ("নারায়ন", "নারায়ণ"), ("ব্রক্ষ্ম", "ব্রহ্ম"), ("পুর্ব", "পূর্ব"), ("ব্রাহ্মন", "ব্রাহ্মণ"),
+            ("লক্ষীপুর", "লক্ষ্মীপুর"), ("দূর্গা", "দুর্গা"), ("চাঁন্দ", "চান্দ"), ("কতুবপুর", "কুতুবপুর"),
+            ("কৃঞ্চ", "কৃষ্ণ"), ("রম্ন", "রু"), ("কাঁশোকাপুর", "কাঁশোপাড়া"),
+            ("ইজারাসিন্দুর", "এগারসিন্দুর"))
+# Bangla consonants grouped by how English spellings write them
+BN_SOUNDS = {c: s for s, cs in {"k": "কখ", "g": "গঘ", "j": "জঝয", "t": "টঠতথৎ", "d": "ডঢদধ", "n": "নণঙঞং", "p": "পফ", "b": "বভ",
+                                "m": "ম", "r": "র", "l": "ল", "s": "শষসচছ"}.items() for c in cs}
+
+
+def _bn_sounds(bn: str, nasal: str) -> str:
+    text = unicodedata.normalize("NFD", bn).replace("ঁ", nasal)
+    for a, b in (("ক্ষ", "ক"), ("জ্ঞ", "গ"), ("ড\u09bc", "র"), ("ঢ\u09bc", "র"), ("য\u09bc", ""), ("্য", ""), ("্ব", ""), ("ঙ্গ", "ঙ")):
+        text = text.replace(a, b)
+    return re.sub(r"(.)\1+", r"\1", "".join(BN_SOUNDS.get(c, "") for c in text))
+
+
+def _en_sounds(en: str, ng: str) -> str:
+    s = re.sub(r"[^a-z]", "", re.sub(r"ga?ou?n\b", "ga", en.lower()))
+    for a, b in (("ksh", "k"), ("ng", ng), ("ch", "s"), ("x", "k"), ("q", "k"), ("c", "k"), ("f", "p"), ("v", "b"), ("z", "j")):
+        s = s.replace(a, b)
+    return re.sub(r"(.)\1+", r"\1", re.sub(r"[aeiouhwy]", "", s))
+
+
+def sounds_alike(bn: str, en: str) -> float:
+    """How well the consonants of a Bangla name fit an English spelling, 0 to 1. Catches a name put on the wrong row."""
+    bn = " ".join(w for w in bn.split() if w not in SIDES_BN and w != "সদর")
+    en = " ".join(w for w in re.findall(r"[a-z]+", re.sub(r"\(part\)", "", en.lower())) if w not in SIDES and w != "sadar")
+    # "ঁ" is written as n or left out; "ng" is one sound in Rangpur and two in Khanganj
+    pairs = [(_bn_sounds(bn, nasal), _en_sounds(en, ng)) for nasal in ("", "ন") for ng in ("n", "ng")]
+    return max(SequenceMatcher(None, a, b, autojunk=False).ratio() if a or b else 1.0 for a, b in pairs)
+
+
+def split_side(name_en: str) -> tuple[frozenset[str], str, bool]:
+    """'Paikpara (South)' and 'Dakshin Paik Para' are the same: ({'south'}, 'paikpara', False). The last says 'Sadar'."""
+    words = re.findall(r"[a-z]+", re.sub(r"\(part\)", "", name_en.lower()))
+    side = frozenset(SIDES[w][0] for w in words if w in SIDES)
+    rest = [w for w in words if w not in SIDES and w != "sadar"]
+    # list spellings write the inherent vowel as "o" (Boro), the map as "a" (Bara)
+    return side, name_key(" ".join(rest)).replace("o", "a"), "sadar" in words
+
+
+class UnionList:
+    """The bangladesh-geocode union list: names with a position, used only where both position and spelling agree."""
+
+    def __init__(self, rows: list[list[str]]):
+        self.rows = []
+        for row in rows:
+            if len(row) < 8 or not row[6] or not row[7] or not BENGALI_RE.search(row[3]):
+                continue
+            side, key, sadar = split_side(row[2])
+            if key:
+                self.rows.append((float(row[7]), float(row[6]), row[2].strip(), self.clean(row[3]), side, key, sadar))
+        self.tree = STRtree([Point(r[:2]) for r in self.rows])
+        self.doubtful: list[tuple[str, str, str]] = []
+
+    @staticmethod
+    def clean(bn: str) -> str:
+        bn = SPACE_RE.sub(" ", unicodedata.normalize("NFC", bn)).strip()
+        for wrong, right in BN_TYPOS:
+            bn = bn.replace(unicodedata.normalize("NFC", wrong), unicodedata.normalize("NFC", right))
+        words, sides = strip_bn_suffix(bn).split(), []
+        while len(words) > 1 and words[-1].strip("()") in SIDES_BN:  # the map writes the side first
+            sides.insert(0, words.pop().strip("()"))
+        return " ".join(sides + words)
+
+    def find(self, geom: Any, name_en: str, least: float = 0.84) -> tuple[str, float] | None:
+        """Bangla name and spelling agreement of the listed union inside this boundary."""
+        if name_en.lower().split()[-1].startswith("paurasha"):
+            return None  # a town, not the union around it
+        side, key, sadar = split_side(name_en)
+        found = []
+        for i in self.tree.query(geom, predicate="contains"):
+            row = self.rows[i]
+            ratio = SequenceMatcher(None, key, row[5], autojunk=False).ratio() if key and row[4] == side else 0
+            longer, shorter = sorted((key, row[5]), key=len, reverse=True)
+            if len(longer) - len(shorter) >= 2 and (longer.startswith(shorter) or longer.endswith(shorter)):
+                continue  # Hatfulbari is not Fulbari but the union next to it
+            if ratio >= least:
+                found.append((ratio, row))
+        if not found:
+            return None
+        found.sort(key=lambda f: -f[0])
+        ratio, row = found[0]
+        if len(found) > 1 and found[1][0] == ratio and found[1][1][3] != row[3]:
+            self.doubtful.append((name_en, row[3], f"also {found[1][1][3]}"))
+            return None
+        fit = min(sounds_alike(row[3], row[2]), sounds_alike(row[3], name_en))
+        if fit <= 0.75 or re.search(r"[A-Za-z0-9?]", row[3]):
+            self.doubtful.append((name_en, row[3], f"not used, listed as {row[2]}"))
+            return None
+        if fit < 0.85:
+            self.doubtful.append((name_en, row[3], f"used, listed as {row[2]}"))
+        bn = row[3] if sadar or not row[6] else re.sub(r"\s*সদর$", "", row[3])
+        return bn, ratio
+
+
+def load_union_list() -> UnionList | None:
+    if not UNION_NAMES_PATH.is_file():
+        return None
+    with UNION_NAMES_PATH.open(encoding="utf-8-sig", newline="") as f:
+        return UnionList(list(csv.reader(f)))
+
+
+def numbered_bn(name_en: str) -> str | None:
+    """'Ward No-05 (Part)', 'Paurashava' and 'Camp 8E' are descriptions, not names."""
+    if name_en == "Paurashava":
+        return "পৌরসভা"
+    m = re.fullmatch(r"Ward No-(\d+)( \([Pp]art\))?", name_en)
+    if m:
+        return f"ওয়ার্ড নং {m[1].translate(BN_DIGITS)}{' (অংশ)' if m[2] else ''}"
+    m = re.fullmatch(r"Camp (\d+)([EW]?)", name_en)
+    if m:
+        return f"ক্যাম্প {m[1].translate(BN_DIGITS)}{ {'E': 'ই', 'W': 'ডব্লিউ', '': ''}[m[2]]}"
+    return None
 
 
 def _clean_text(val: str | None) -> str | None:
@@ -410,6 +605,30 @@ def _scan_osm_pbf(pbf_path: Path, bbox: tuple[float, float, float, float]) -> tu
     return items, name_to_bn
 
 
+def _scan_name_shapes(pbf_path: Path) -> dict[str, NameShapes]:
+    """Upazila and union areas with a Bangla name, and every place that has both names."""
+    areas: dict[str, list] = {"upazila": [], "union": []}
+    places = []
+    to_wkb = osmium.geom.WKBFactory()
+    fp = (osmium.FileProcessor(str(pbf_path)).with_areas(osmium.filter.KeyFilter("admin_level"))
+          .with_filter(osmium.filter.KeyFilter("admin_level", "place")))
+    for o in fp:
+        en, bn = extract_bilingual_names(o.tags.get("name"), o.tags.get("name:en"), o.tags.get("name:bn"))
+        if not en or not bn or BENGALI_RE.search(en) or not BENGALI_RE.search(bn):
+            continue
+        if o.is_node():
+            if o.tags.get("place") and o.location.valid():
+                places.append((o.location.lon, o.location.lat, en, bn))
+        elif o.is_area() and not o.from_way():
+            kind = {"6": "upazila", "7": "upazila", "8": "union"}.get(o.tags.get("admin_level") or "")
+            if kind:
+                try:
+                    areas[kind].append((en, bn, from_wkb(bytes.fromhex(to_wkb.create_multipolygon(o))).buffer(0)))
+                except RuntimeError:  # broken outline
+                    continue
+    return {kind: NameShapes(found, places) for kind, found in areas.items()}
+
+
 def _scan_admin_relation_names(pbf_path: Path) -> dict[str, dict[str, set[str]]]:
     """{level_kind: {english name lower: {bangla names}}} from every OSM admin relation (no geometry needed)."""
     out: dict[str, dict[str, set[str]]] = {"district": {}, "upazila": {}, "union": {}}
@@ -438,7 +657,9 @@ def _unique_bn(names: dict[str, set[str]], key: str) -> str | None:
 
 
 def _load_union_file_labels(name_to_bn: dict[str, tuple[float, float, str]],
-                            rel_names: dict[str, dict[str, set[str]]]) -> list[dict[str, Any]]:
+                            rel_names: dict[str, dict[str, set[str]]],
+                            shapes: NameShapes | None = None,
+                            union_list: UnionList | None = None) -> list[dict[str, Any]]:
     """All 64 districts (dissolved from unions) and every union, from the nationwide union file."""
     if not UNION_FILE_PATH.is_file():
         return []
@@ -467,7 +688,15 @@ def _load_union_file_labels(name_to_bn: dict[str, tuple[float, float, str]],
         hit = name_to_bn.get(name_en.lower())
         if hit and haversine_km(lon, lat, hit[0], hit[1]) <= 6.0:
             bn = hit[2]
+        if shapes and not bn:
+            solid = g.buffer(0)
+            bn = shapes.by_area(solid, name_en) or shapes.by_place_inside(solid, name_en)
         bn = bn or _unique_bn(rel_names.get("union", {}), name_en)
+        listed = union_list.find(g.buffer(0), name_en) if union_list else None
+        if listed and bn and listed[1] == 1.0 and sounds_alike(bn, name_en) < 0.4:
+            union_list.doubtful.append((name_en, listed[0], f"replaced {bn}"))
+            bn = None  # OpenStreetMap has another place's name here
+        bn = bn or (listed[0] if listed else None)
         labels.append({"name_en": name_en, "name_bn": bn, "kind": "union", "lon": lon, "lat": lat,
                        "rank": compute_rank("union", None, bool(bn)) + 5.0})
     for dist, geoms in by_district.items():
@@ -496,8 +725,11 @@ def _country_clip_tree() -> STRtree | None:
 
 
 def _load_adm_labels(name_to_bn: dict[str, tuple[float, float, str]],
-                     rel_names: dict[str, dict[str, set[str]]] | None = None) -> list[dict[str, Any]]:
+                     rel_names: dict[str, dict[str, set[str]]] | None = None,
+                     shapes: dict[str, NameShapes] | None = None,
+                     union_list: UnionList | None = None) -> list[dict[str, Any]]:
     rel_names = rel_names or {}
+    shapes = shapes or {}
     labels: list[dict[str, Any]] = []
 
     if ADM3_PATH.is_file():
@@ -513,8 +745,10 @@ def _load_adm_labels(name_to_bn: dict[str, tuple[float, float, str]],
                 lon, lat = round(float(rep.x), 4), round(float(rep.y), 4)
             except Exception:
                 continue
-            bn = (_clean_text(props.get("name_bn") or props.get("shapeName_bn")) or MAJOR_BN_MAP.get(name_en.lower())
-                  or _unique_bn(rel_names.get("upazila", {}), name_en))
+            bn = _clean_text(props.get("name_bn") or props.get("shapeName_bn")) or MAJOR_BN_MAP.get(name_en.lower())
+            if not bn and "upazila" in shapes:
+                bn = shapes["upazila"].by_area(shape(geom).buffer(0), name_en)
+            bn = bn or UPAZILA_BN.get(name_en.lower()) or _unique_bn(rel_names.get("upazila", {}), name_en)
             if not bn:
                 hit = name_to_bn.get(name_en.lower()) or name_to_bn.get(f"{name_en.lower()} upazila")
                 if hit and haversine_km(lon, lat, hit[0], hit[1]) <= 20.0:
@@ -543,6 +777,12 @@ def _load_adm_labels(name_to_bn: dict[str, tuple[float, float, str]],
                 continue
             hit = name_to_bn.get(name_en.lower()) or name_to_bn.get(f"{name_en.lower()} union")
             bn = hit[2] if (hit and haversine_km(lon, lat, hit[0], hit[1]) <= 15.0) else None
+            if not bn and "union" in shapes:
+                solid = shape(geom).buffer(0)
+                bn = shapes["union"].by_area(solid, name_en) or shapes["union"].by_place_inside(solid, name_en)
+            if not bn and union_list:
+                listed = union_list.find(shape(geom).buffer(0), name_en)
+                bn = listed[0] if listed else None
             labels.append({
                 "name_en": name_en,
                 "name_bn": bn,
@@ -572,8 +812,12 @@ def build_place_labels(
         print(f"WARNING: {pbf_path} not found; building from ADM boundaries only.", flush=True)
 
     rel_names = _scan_admin_relation_names(pbf_path) if pbf_path.is_file() else {}
-    combined.extend(_load_adm_labels(name_to_bn, rel_names))
-    union_file_labels = _load_union_file_labels(name_to_bn, rel_names)
+    shapes = _scan_name_shapes(pbf_path) if pbf_path.is_file() else {}
+    union_list = load_union_list()
+    if union_list is None:
+        print(f"WARNING: {UNION_NAMES_PATH} not found; most unions will have no Bangla name.", flush=True)
+    combined.extend(_load_adm_labels(name_to_bn, rel_names, shapes, union_list))
+    union_file_labels = _load_union_file_labels(name_to_bn, rel_names, shapes.get("union"), union_list)
     combined.extend(union_file_labels)
     have_districts = {it["name_en"].lower() for it in union_file_labels if it["kind"] == "district"}
 
@@ -625,8 +869,22 @@ def build_place_labels(
         if it.get("name_bn") and not BENGALI_RE.search(it["name_bn"]):
             it["name_bn"] = None
         elif it.get("name_bn") and it["kind"] in ("upazila", "union"):
-            # English labels carry no "Upazila"/"Union" suffix; match that in Bangla
-            it["name_bn"] = re.sub(r"\s*(উপজেলা|ইউনিয়ন|ইউনিয়ন পরিষদ)$", "", it["name_bn"]).strip() or it["name_bn"]
+            it["name_bn"] = strip_bn_suffix(it["name_bn"])
+        if not it.get("name_bn"):
+            it["name_bn"] = numbered_bn(it["name_en"]) or (UPAZILA_BN.get(it["name_en"].lower()) if it["kind"] == "upazila" else None)
+        elif it["kind"] == "suburb" and numbered_bn(it["name_en"]):
+            it["name_bn"] = numbered_bn(it["name_en"])
+
+    # "Natore Paurashava" is the town of that upazila
+    towns: dict[str, set[str]] = {}
+    for it in combined:
+        if it["kind"] in ("upazila", "district", "town") and it.get("name_bn"):
+            towns.setdefault(it["name_en"].lower(), set()).add(unicodedata.normalize("NFC", it["name_bn"]))
+    for it in combined:
+        m = re.fullmatch(r"(.+) Paurashav?a?", it["name_en"])
+        if m and not it.get("name_bn"):
+            town = _unique_bn(towns, m[1])
+            it["name_bn"] = f"{town} পৌরসভা" if town else None
 
     deduped = deduplicate_labels(combined, radius_km=1.0)
     deduped.sort(key=lambda item: float(item.get("rank", 0.0)), reverse=True)
@@ -646,6 +904,11 @@ def build_place_labels(
     }
 
     out_json.parent.mkdir(parents=True, exist_ok=True)
+    if union_list:
+        payload["sources"].append("Bangla union names: bangladesh-geocode (MIT, (c) 2014 Nuhil Mehdy); positions from BBS via "
+                                  "UN OCHA COD-AB (CC BY 3.0 IGO)")
+        with out_json.with_name("place_labels_doubtful.csv").open("w", encoding="utf-8-sig", newline="") as f:
+            csv.writer(f).writerows([("union", "bangla in list", "why"), *sorted(set(union_list.doubtful))])
     raw_bytes = json.dumps(payload, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
     tmp_json = out_json.with_suffix(".json.tmp")
     tmp_json.write_bytes(raw_bytes)

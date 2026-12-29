@@ -19,8 +19,6 @@ def geojson_path(region_id: str) -> Path:
 
 
 def load_geojson(region_id: str) -> dict[str, Any] | None:
-    if region_id not in REGIONS:
-        return None
     path = geojson_path(region_id)
     if not path.is_file():
         return None
@@ -40,10 +38,10 @@ def load_geojson(region_id: str) -> dict[str, Any] | None:
 
 
 def summarize_region(region_id: str) -> dict[str, Any]:
-    if region_id not in REGIONS:
+    if region_id not in REGIONS and not geojson_path(region_id).is_file():
         return {"region_id": region_id, "status": "unknown_region"}
     collection = load_geojson(region_id)
-    expected = bool(REGIONS[region_id].get("wetland_context_expected"))
+    expected = bool(REGIONS.get(region_id, {}).get("wetland_context_expected"))
     if collection is None:
         return {
             "region_id": region_id,

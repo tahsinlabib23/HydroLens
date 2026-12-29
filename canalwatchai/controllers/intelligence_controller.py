@@ -8,12 +8,12 @@ from datetime import date, datetime, timezone
 from typing import Any, Literal
 from uuid import uuid4
 
-from fastapi import APIRouter, BackgroundTasks, HTTPException, Query
+from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Query
 from fastapi.responses import Response
 from pydantic import BaseModel, Field
 from sqlalchemy import select
 
-from .. import anywhere_scan, exposure, ml_classifier, sar_fusion, settings
+from .. import anywhere_scan, exposure, ml_classifier, sar_fusion, security, settings
 from ..analysis import run_analysis_and_persist
 from ..database import analyses, engine, jobs, regions, row_dict, update_job
 
@@ -221,7 +221,7 @@ class AutoFusionRequest(BaseModel):
     run_unet: bool = True
 
 
-@router.post("/api/v1/analyses/auto-fusion", status_code=202)
+@router.post("/api/v1/analyses/auto-fusion", status_code=202, dependencies=[Depends(security.scan_limit)])
 def create_auto_fusion_analysis(
     payload: AutoFusionRequest,
     background_tasks: BackgroundTasks,
@@ -310,7 +310,7 @@ class AnywhereScanRequest(BaseModel):
     run_unet: bool = True
 
 
-@router.post("/api/v1/anywhere/scan", status_code=202)
+@router.post("/api/v1/anywhere/scan", status_code=202, dependencies=[Depends(security.scan_limit)])
 def launch_anywhere_scan(
     payload: AnywhereScanRequest,
     background_tasks: BackgroundTasks,

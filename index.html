@@ -241,12 +241,10 @@
                   <label><input type="checkbox" data-live-layer="aoi" checked /> Approximate review area</label>
                   <label><input type="checkbox" data-live-layer="osm-waterways" checked /> Mapped OSM rivers &amp; canal channels</label>
                   <label><input type="checkbox" data-live-layer="osm-wetlands" checked /> Mapped wetland polygon · OSM</label>
-                  <label><input type="checkbox" data-live-layer="hydrorivers" checked /> HydroRIVERS major-river channels</label>
-                  <label><input type="checkbox" data-live-layer="hydrobasins" /> HydroBASINS level-12 subbasins</label>
                   <label><input type="checkbox" data-live-layer="admin-boundaries" /> ADM3 Upazila + ADM4 union/city context · geoBoundaries</label>
                   <label><input type="checkbox" data-live-layer="baseline" /> Uploaded reference polygons</label>
                   <label><input type="checkbox" data-live-layer="microzones" /> Operator zones · unverified</label>
-                  <small>OSM waterways and wetland outlines are contributor-mapped context, not official boundaries. The Arial Beel outline is the mapped polygon; its satellite-analysis sample window covers only a small part of the wetland. HydroRIVERS and HydroBASINS use 15-arc-second source data, about 500 m at the equator; basin routing does not model urban canals, local drainage, flood depth, or waterlogging. geoBoundaries ADM3 and ADM4 outlines are simplified, vintage 2020, and licensed CC BY 3.0 IGO; union/city names and boundaries need local confirmation. None of these layers is cadastral or a legal canal boundary. Pilot outlines are approximate; high-VV signals are proxies.</small>
+                  <small>OSM waterways and wetland outlines are contributor-mapped context, not official boundaries. The Arial Beel outline is the mapped polygon; its satellite-analysis sample window covers only a small part of the wetland. geoBoundaries ADM3 and ADM4 outlines are simplified, vintage 2020, and licensed CC BY 3.0 IGO; union/city names and boundaries need local confirmation. None of these layers is cadastral or a legal canal boundary. Pilot outlines are approximate; high-VV signals are proxies.</small>
                 </div>
               </div>
               <div class="map-scale-label" id="map-scale-label">Illustrative geography · not for navigation</div>
@@ -272,7 +270,6 @@
                 <button type="button" class="layer-chip active" data-quick-layer="ml-prob">ML prob</button>
                 <button type="button" class="layer-chip active" data-quick-layer="new-water">New water</button>
                 <button type="button" class="layer-chip active" data-quick-layer="osm-waterways">Canals / OSM</button>
-                <button type="button" class="layer-chip active" data-quick-layer="hydrorivers">Rivers</button>
                 <button type="button" class="layer-chip" data-quick-layer="detail">Subclasses</button>
                 <button type="button" class="layer-chip" data-quick-layer="high-vv">High-VV</button>
                 <button type="button" class="layer-chip" data-quick-layer="microzones">Microzones</button>
@@ -548,17 +545,14 @@
             <details class="review-tools" id="observation-review-tools" hidden>
               <summary>Reviewer tools</summary>
               <div class="review-tools-body">
-                <p>Set <code>API_ADMIN_TOKEN</code> in the local <code>.env</code> first. The token entered here stays in this page's memory and is sent only with review/import actions to this local API.</p>
-                <label for="observation-admin-token">Local admin token</label>
-                <input id="observation-admin-token" type="password" autocomplete="off" spellcheck="false" />
-                <div class="review-tools-actions"><button class="outline-button" id="enable-observation-review" type="button">Enable review actions</button><button class="text-button" id="clear-observation-review" type="button">Clear token</button></div>
+                <p>These tools work for reviewers who have logged in on the <a href="/">main page</a> under Official Follow-up.</p>
                 <label for="field-label-file">Import field-label GeoJSON · up to 10 MB</label>
                 <input id="field-label-file" type="file" accept=".geojson,.json,application/geo+json,application/json" />
                 <label for="field-validation-role">Imported label role<select id="field-validation-role"><option value="holdout" selected>Holdout · evaluation only</option><option value="calibration">Calibration · threshold tuning only</option></select></label>
                 <small>Feature properties: <code>class</code>, timezone-aware <code>observed_at</code>, and <code>source</code>. Classes: open_water, seasonal_waterway, vegetation_covered_waterway, bare_fill, built_surface, unchanged_reference. Imports enter pending review. Keep calibration and holdout locations at least 1 km apart; holdout labels within that distance are excluded.</small>
                 <small><a id="download-field-label-template" href="/api/v1/observations/field-label-template/sariakandi?validation_role=holdout" download>Download blank GeoJSON template</a> · <a href="/guide/field-validation" download="canalwatchai-field-validation.md">Download field collection guide</a>. The template has no observations; add only actual field records before import.</small>
                 <button class="outline-button" id="import-field-labels" type="button">Import labels for selected area</button>
-                <small id="observation-review-status" aria-live="polite">No reviewer token is active in this page.</small>
+                <small id="observation-review-status" aria-live="polite">Not logged in as a reviewer.</small>
                 <div class="microzone-import-section" id="field-measurements-tools">
                   <h4>Soil and hydrology measurements</h4>
                   <p>Import existing, time-stamped field or lab measurements with method, units, location, and source. These records are stored separately and never enter screening, forecasts, validation scores, or crop advice.</p>
@@ -703,7 +697,7 @@
       <button class="primary-button dossier-download" id="download-dossier" type="button"><svg viewBox="0 0 20 20"><path d="M10 2.5v10m0 0 3.5-3.5M10 12.5 6.5 9M3 13.5v3h14v-3"/></svg><span id="download-dossier-label">Download illustrative PDF</span></button>
     </dialog>
 
-    <script src="/bangladesh-map.js?v=20261223-settle"></script>
-    <script src="/app.js?v=20261124-01"></script>
+    <script src="/bangladesh-map.js?v=20261226-osm"></script>
+    <script src="/app.js?v=20261224-login"></script>
   </body>
 </html>

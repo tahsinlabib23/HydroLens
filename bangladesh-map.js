@@ -299,7 +299,7 @@
 
       this.attrEl = document.createElement('div');
       this.attrEl.className = 'cw-map-attribution';
-      this.attrEl.textContent = 'Self-rendered Bangladesh vector map · geoBoundaries · HydroRIVERS · OSM';
+      this.attrEl.textContent = 'Self-rendered Bangladesh vector map · geoBoundaries · © OpenStreetMap contributors';
       this.container.appendChild(this.attrEl);
     }
 
@@ -533,6 +533,36 @@
       return this.fitBounds(BANGLADESH_BOUNDS, { padding: 20, maxZoom: 7.5, animate });
     }
 
+    _waterText(p, size) {
+      // name, other name, kind and size of a mapped river, canal or water body, in the page language
+      const bn = this.language === 'bn';
+      const kinds = { river: 'নদী', canal: 'খাল', stream: 'ছড়া', drain: 'নালা', ditch: 'নালা', water: 'জলাশয়', waterbody: 'জলাশয়', wetland: 'জলাভূমি',
+        pond: 'পুকুর', lake: 'হ্রদ', oxbow: 'বাঁওড়', reservoir: 'জলাধার', riverbank: 'নদী', tidal_channel: 'জোয়ার-ভাটার খাল', dock: 'ডক', basin: 'জলাধার' };
+      const raw = String(p.w || 'waterway');
+      const kind = bn ? (kinds[raw] || 'জলপথ') : raw.replaceAll('_', ' ');
+      const title = (bn ? (p.bn || p.n) : (p.n || p.bn)) || kind;
+      const sub = !bn && p.bn && p.n && p.bn !== p.n ? ` (${p.bn})` : '';
+      let length = size ? ` · ${Number(size[0]).toFixed(2)} ${size[1]}` : '';
+      if (bn) length = length.replace(/\d/g, (d) => '০১২৩৪৫৬৭৮৯'[d]).replace('km²', 'বর্গকিমি').replace('km', 'কিমি');
+      return {
+        tooltip: `${title}${sub} · ${kind}`,
+        popup: `<strong>${escapeMapHTML(title)}${escapeMapHTML(sub)}</strong><br>OSM ${escapeMapHTML(kind)}${length}<br><small>© OpenStreetMap contributors (ODbL)</small>`,
+      };
+    }
+
+    _upazilaName(index) {
+      // boundaries carry English names only: use the Bangla label of the same name nearest to the boundary's centre
+      const { n, c } = this.basemap?.regions?.[index]?.properties || {};
+      if (!n || this.language !== 'bn' || !Array.isArray(c)) return n || '';
+      let best = null; let least = 0.3;
+      for (const p of this.placeLabels || []) {
+        if (p.kind !== 'upazila' || p.name_en !== n || !p.name_bn) continue;
+        const d = Math.hypot(p.lon - c[0], p.lat - c[1]);
+        if (d < least) { least = d; best = p.name_bn; }
+      }
+      return best || n;
+    }
+
     searchRegions(query, limit = 8) {
       // English and Bangla search over checked places, rivers, place labels and upazila boundaries.
       const norm = (v) => String(v || '').normalize('NFC').toLowerCase().replace(/[\u200c\u200d]/g, '').replace(/\s+/g, ' ').trim();
@@ -572,9 +602,9 @@
       }
       for (const pilot of this.pilots) {
         const label = String(pilot.label || pilot.id);
-        const names = [label, pilot.district, pilot.upazila, pilot.label_bn, pilot.name_bn];
+        const names = [label, pilot.district, pilot.upazila, pilot.label_bn, pilot.label_en];
         let s = score(names);
-        if (s > 2) for (const a of enAlias) if (norm(label).includes(a) || norm(pilot.district).includes(a)) { s = 2; break; }
+        if (s > 2) for (const a of enAlias) if (norm(pilot.label_en || label).includes(a) || norm(pilot.district).includes(a)) { s = 2; break; }
         if (s <= 2) {
           add({ kind: 'pilot', id: pilot.id, name: label, subtitle: `${pilot.district || ''} · ${kindName.pilot}`, center: Array.isArray(pilot.center) ? [pilot.center[1], pilot.center[0]] : undefined, pilot }, s);
         }
@@ -595,7 +625,7 @@
         const name = String(regions[i].properties?.n || '');
         const s = score([name]);
         if (s > 2) continue;
-        add({ kind: 'adm3', index: i, name, subtitle: kindName.adm3, bbox: regions[i]._bbox, center: regions[i].properties?.c }, s);
+        add({ kind: 'adm3', index: i, name: this._upazilaName(i), subtitle: kindName.adm3, bbox: regions[i]._bbox, center: regions[i].properties?.c }, s);
       }
       results.sort((a, b) => ((a.kind === 'pilot' ? 0 : 1) - (b.kind === 'pilot' ? 0 : 1)) || (a._s - b._s) || ((rank[a.kind] ?? 9) - (rank[b.kind] ?? 9)) || String(a.name).localeCompare(String(b.name)));
       // nearest place with saved checks, so the page can offer it for a place without one
@@ -786,12 +816,15 @@
     }
 
     setLanguage(lang) {
+      this.popupEl?.querySelector('.cw-map-popup-close')?.setAttribute('aria-label', lang === 'bn' ? 'বন্ধ করুন' : 'Close popup');
       this.canvas?.setAttribute('aria-label', (lang === 'bn')
         ? 'মানচিত্র। সরাতে তীর চিহ্নের বোতাম, বড়-ছোট করতে প্লাস ও মাইনাস, পুরো বাংলাদেশ দেখতে ০ চাপুন।'
         : 'Map. Use arrow keys to move, plus and minus to zoom, 0 to show all of Bangladesh.');
       const next = lang === 'bn' ? 'bn' : 'en';
       if (this.language === next) return;
       this.language = next;
+      if (this.popupState) this.closePopup(); // its text is in the old language
+      if (this.width) this._updateScaleBar();
       this.scheduleRender();
     }
 
@@ -838,7 +871,7 @@
         else addGeometryToPath2D(waterOpenPath, f.geometry, true);
       }
 
-      // Group HydroRIVERS by Strahler order bucket (12,311 strokes -> 6 GPU draw calls!)
+      // Optional river buckets grouped by Strahler order (empty when OSM-only basemap is served)
       const riverBuckets = [
         { order: 3, width: 0.55, color: '#8ac3d2', path: new Path2D(), count: 0 },
         { order: 4, width: 0.85, color: '#69b0c3', path: new Path2D(), count: 0 },
@@ -1025,6 +1058,7 @@
         popup: options.popup || null,
         tooltip: options.tooltip || null,
         zIndex: options.zIndex ?? 10,
+        clickOrder: options.clickOrder ?? options.zIndex ?? 10, // highest answers first where layers overlap
         interactive: options.interactive !== false,
         visible: options.visible !== undefined ? Boolean(options.visible) : (existing ? existing.visible : true)
       });
@@ -1121,10 +1155,21 @@
     _positionPopup() {
       if (!this.popupState || this.popupEl.hidden) return;
       const [px, py] = this.lngLatToPixel(this.popupState.lng, this.popupState.lat);
-      const maxX = Math.max(12, this.width - 20);
-      const maxY = Math.max(12, this.height - 20);
-      this.popupEl.style.left = `${clamp(px, 16, maxX)}px`;
-      this.popupEl.style.top = `${clamp(py - 12, 16, maxY)}px`;
+      // Keep the whole box inside the part of the map that is on screen (the page may be scrolled); a taller box scrolls.
+      const edge = 8;
+      const rect = this.container?.getBoundingClientRect?.();
+      let seenTop = rect ? Math.max(0, -rect.top) : 0;
+      let seenBottom = rect ? Math.min(this.height, window.innerHeight - rect.top) : this.height;
+      if (seenBottom - seenTop < 160) [seenTop, seenBottom] = [0, this.height]; // almost nothing visible: use the whole map
+      this.popupBodyEl.style.maxHeight = `${Math.max(80, seenBottom - seenTop - 2 * edge - 26)}px`;
+      const half = this.popupEl.offsetWidth / 2;
+      const boxHeight = this.popupEl.offsetHeight;
+      const left = 2 * (half + edge) > this.width ? this.width / 2 : clamp(px, half + edge, this.width - half - edge);
+      const top = Math.max(seenTop + boxHeight + edge, Math.min(py - 12, seenBottom - edge));
+      this.popupEl.style.left = `${left}px`;
+      this.popupEl.style.top = `${top}px`;
+      // the little arrow would point at the wrong place once the box has moved
+      this.popupEl.classList.toggle('is-shifted', Math.abs(left - px) > 1 || Math.abs(top - (py - 12)) > 1);
     }
 
     _viewBbox() {
@@ -1326,7 +1371,7 @@
             bctx.stroke(vp.riverPath);
           }
         } else {
-          // Tier-1 National overview: 6 HydroRIVERS buckets + 1 OSM rivers Path2D + 1 OSM canals Path2D
+          // Tier-1 National overview: optional river buckets + 1 OSM rivers Path2D + 1 OSM canals Path2D
           for (let i = 0; i < paths.riverBuckets.length; i += 1) {
             const bucket = paths.riverBuckets[i];
             bctx.strokeStyle = bucket.color;
@@ -1907,7 +1952,11 @@
       const niceMeters = niceScaleLength(targetMeters);
       const barPx = clamp(Math.round(niceMeters / metersPerPx), 28, 125);
       this.scaleBarEl.style.width = `${barPx}px`;
-      this.scaleTextEl.textContent = niceMeters >= 1000 ? `${niceMeters / 1000} km` : `${niceMeters} m`;
+      const far = niceMeters >= 1000;
+      const length = String(far ? niceMeters / 1000 : niceMeters);
+      this.scaleTextEl.textContent = this.language === 'bn'
+        ? `${length.replace(/\d/g, (d) => '০১২৩৪৫৬৭৮৯'[d])} ${far ? 'কিমি' : 'মি'}`
+        : `${length} ${far ? 'km' : 'm'}`;
     }
 
     render() {
@@ -1985,7 +2034,7 @@
     _hitTestGeoLayers(px, py, lng, lat) {
       const sorted = [...this.layers.values()]
         .filter(layer => layer.visible && layer.interactive && layer.items.length && (layer.popup || layer.tooltip))
-        .sort((a, b) => b.zIndex - a.zIndex);
+        .sort((a, b) => b.clickOrder - a.clickOrder);
 
       for (const layer of sorted) {
         for (let i = layer.items.length - 1; i >= 0; i -= 1) {
@@ -2071,11 +2120,8 @@
             const [x2, y2] = this.lngLatToPixel(coords[k + 1][0], coords[k + 1][1]);
             if (distToSegmentSq(px, py, x1, y1, x2, y2) <= 36) {
               const p = f.properties || {};
-              const title = p.n || p.bn || `${p.w || 'Waterway'}`;
-              const sub = p.bn && p.n && p.bn !== p.n ? ` (${p.bn})` : '';
               return {
-                tooltip: `${title}${sub} · ${String(p.w || 'waterway').replaceAll('_', ' ')}`,
-                popup: `<strong>${escapeMapHTML(title)}${escapeMapHTML(sub)}</strong><br>OSM ${escapeMapHTML(String(p.w || 'waterway').replaceAll('_', ' '))}${p.l ? ` · ${Number(p.l).toFixed(2)} km` : ''}<br><small>© OpenStreetMap contributors (ODbL)</small>`,
+                ...this._waterText(p, p.l && [p.l, 'km']),
                 lat,
                 lng
               };
@@ -2092,11 +2138,8 @@
           : g?.type === 'MultiPolygon' && g.coordinates.some(poly => pointInPolygonCoords(lng, lat, poly));
         if (hit) {
           const p = f.properties || {};
-          const title = p.n || p.bn || `${String(p.w || 'waterbody').replaceAll('_', ' ')}`;
-          const sub = p.bn && p.n && p.bn !== p.n ? ` (${p.bn})` : '';
           return {
-            tooltip: `${title}${sub} · ${String(p.w || 'water').replaceAll('_', ' ')}`,
-            popup: `<strong>${escapeMapHTML(title)}${escapeMapHTML(sub)}</strong><br>OSM ${escapeMapHTML(String(p.w || 'water').replaceAll('_', ' '))}${p.a ? ` · ${Number(p.a).toFixed(2)} km²` : ''}<br><small>© OpenStreetMap contributors (ODbL)</small>`,
+            ...this._waterText({ ...p, w: p.w || 'water' }, p.a && [p.a, 'km²']),
             lat,
             lng
           };
@@ -2114,7 +2157,7 @@
       }
       if (pilot) {
         this.canvas.style.cursor = 'pointer';
-        this._showTooltip(px, py, `${pilot.label} · click to open`);
+        this._showTooltip(px, py, `${pilot.label} · ${this.language === 'bn' ? 'খুলতে ক্লিক করুন' : 'click to open'}`);
         return;
       }
 
@@ -2148,9 +2191,9 @@
         this.scheduleRender();
       }
       if (regionIdx >= 0) {
-        const name = this.basemap.regions[regionIdx].properties?.n;
+        const name = this._upazilaName(regionIdx);
         if (name) {
-          this._showTooltip(px, py, `${name} · Bangladesh`);
+          this._showTooltip(px, py, `${name} · ${this.language === 'bn' ? 'বাংলাদেশ' : 'Bangladesh'}`);
           return;
         }
       }

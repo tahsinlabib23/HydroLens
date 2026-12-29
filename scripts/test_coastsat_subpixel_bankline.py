@@ -23,14 +23,12 @@ docs/guides/coastsat-subpixel-pilot.md with an explicit Go / No-Go verdict.
 from __future__ import annotations
 
 import json
-import math
 import sys
 from datetime import date, timedelta
 from pathlib import Path
 from typing import Any
 
 import numpy as np
-import rasterio
 from rasterio.transform import Affine
 
 ROOT = Path(__file__).resolve().parents[1]

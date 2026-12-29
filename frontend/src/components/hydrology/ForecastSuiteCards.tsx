@@ -15,8 +15,9 @@ const TIER_BN: Record<string, string> = {
 };
 
 /** In Bangla mode, English-only server text folds away (the Bangla line above it gives the gist). */
-function EnDetail({ bn, className, children }: { bn: boolean; className: string; children: React.ReactNode }) {
-  if (!bn) return <div className={className}>{children}</div>;
+/** Bangla mode folds long technical English away. `translated`: the text has a Bangla version, so it is simply shown. */
+function EnDetail({ bn, translated, className, children }: { bn: boolean; translated?: boolean; className: string; children: React.ReactNode }) {
+  if (!bn || translated) return <div className={className}>{children}</div>;
   return (
     <details className="text-xs">
       <summary className="cursor-pointer font-semibold text-slate-600 w-fit" lang="bn">ইংরেজিতে পুরো ব্যাখ্যা</summary>
@@ -160,7 +161,7 @@ export function ForecastSuiteCards({ region, activeModule, lang = 'en' }: Foreca
                   {`${erosion2d.period ? `${erosion2d.period[0]} থেকে ${erosion2d.period[1]}: ` : ''}প্রায় ${erosion2d.total_eroded_ha} হেক্টর তীর ভেঙেছে এবং ${erosion2d.total_accreted_ha} হেক্টর নতুন চর জেগেছে।`}
                 </BnStatus>
               )}
-              <EnDetail bn={bn} className="p-3 rounded-xl bg-orange-50/60 border border-orange-200/80 text-xs text-slate-800">
+              <EnDetail bn={bn} translated className="p-3 rounded-xl bg-orange-50/60 border border-orange-200/80 text-xs text-slate-800">
                 {erosion2d.plain_summary}
               </EnDetail>
               {erosion2d.top_cutting_bends?.length > 0 && (

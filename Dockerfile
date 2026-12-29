@@ -16,7 +16,7 @@ COPY requirements.txt ./requirements.txt
 RUN pip install --no-cache-dir -r requirements.txt
 COPY canalwatchai ./canalwatchai
 COPY scripts ./scripts
-COPY index.html styles.css bangladesh-map.js app.js README.md ./
+COPY index.html styles.css bangladesh-map.js app.js README.md model_manifest.json ./
 COPY --from=frontend-builder /frontend/dist ./frontend/dist
 
 RUN mkdir -p /app/.data

@@ -4,14 +4,22 @@ import {
   ChevronDown,
   Database,
   GitCommit,
+  KeyRound,
+  LogOut,
   Plus,
   RefreshCw,
   ScrollText,
-  Shield,
   ShieldCheck,
   Sparkles,
 } from 'lucide-react';
-import { api } from '../../api/client';
+import { api, type Role } from '../../api/client';
+import { say } from '../../i18n/localise';
+import { errorText } from '../../utils/errors';
+import { setUser, useCan, useSession } from '../../utils/session';
+import { AccountsPanel, ROLE_NAMES } from '../account/AccountsPanel';
+import { LoginBox, PasswordBox } from '../account/LoginBox';
+import { bdDateTime } from '../../utils/format';
+import { CASE_STEPS, CaseCard } from './CaseCard';
 import type { AnalysisSummary, RegionItem } from '../../types/canalwatch';
 
 interface GovOpsPanelProps {
@@ -19,21 +27,23 @@ interface GovOpsPanelProps {
   analysis: AnalysisSummary | null;
 }
 
-const CASE_STATUSES = ['flagged', 'field_inspected', 'notice_issued', 'cleared', 'dismissed'] as const;
 const AGENCIES = ['BWDB', 'DNCC', 'DSCC', 'CCC', 'BIWTA', 'Upazila Parishad', 'Department of Environment'];
 
-const STATUS_STYLE: Record<string, { label: string; cls: string }> = {
-  flagged: { label: 'Flagged', cls: 'bg-red-50 text-red-700 border-red-200' },
-  field_inspected: { label: 'Field Inspected', cls: 'bg-amber-50 text-amber-800 border-amber-200' },
-  notice_issued: { label: 'Notice Issued', cls: 'bg-indigo-50 text-indigo-800 border-indigo-200' },
-  cleared: { label: 'Cleared', cls: 'bg-emerald-50 text-emerald-800 border-emerald-200' },
-  dismissed: { label: 'Dismissed', cls: 'bg-slate-100 text-slate-600 border-slate-200' },
+const LOG_TEXT: Record<string, [string, string]> = {
+  login: ['logged in', 'লগইন করেছেন'],
+  change_password: ['changed their password', 'নিজের পাসওয়ার্ড বদলেছেন'],
+  add_account: ['added an account', 'একটি অ্যাকাউন্ট দিয়েছেন'],
+  change_account: ['changed an account', 'একটি অ্যাকাউন্ট বদলেছেন'],
+  reset_password: ['reset a password', 'একটি পাসওয়ার্ড বদলে দিয়েছেন'],
+  review_report: ['checked a citizen report', 'একটি নাগরিক রিপোর্ট দেখেছেন'],
+  save_watch_zones: ['saved a watch zone', 'নজরদারি এলাকা রেখেছেন'],
 };
 
 function friendlyAction(action: string, targetType: string) {
   const a = String(action || '').toLowerCase();
   if (a.includes('create') && targetType.includes('case')) return 'opened a new watch case';
-  if (a.includes('update') && targetType.includes('case')) return 'updated case status';
+  if (a.includes('update') && targetType.includes('case')) return 'updated a case';
+  if (LOG_TEXT[a]) return say(...LOG_TEXT[a]);
   if (a.includes('ingest')) return 'ran 5-pilot satellite check';
   if (a.includes('retrain')) return 'checked AI retrain readiness';
   return `${a.replaceAll('_', ' ')} (${targetType.replaceAll('_', ' ')})`;
@@ -43,50 +53,42 @@ export function GovOpsPanel({ region, analysis }: GovOpsPanelProps) {
   const [overview, setOverview] = useState<any>(null);
   const [cases, setCases] = useState<Array<Record<string, any>>>([]);
   const [auditLogs, setAuditLogs] = useState<Array<Record<string, any>>>([]);
-  const [actorRole, setActorRole] = useState('upazila_reviewer');
-  const [actorName, setActorName] = useState('Upazila Engineer');
-  const [adminToken, setAdminToken] = useState('');
+  const { user, ready } = useSession();
+  const canReview = useCan('upazila_reviewer');
+  const isAdmin = useCan('agency_admin');
+  const [changingPassword, setChangingPassword] = useState(false);
   const [title, setTitle] = useState('');
   const [agency, setAgency] = useState('BWDB');
   const [notes, setNotes] = useState('');
+  const [spot, setSpot] = useState('');
   const [statusMsg, setStatusMsg] = useState<string | null>(null);
-
-  const authHeaders = useCallback((): Record<string, string> => {
-    const h: Record<string, string> = {
-      'X-Actor-Role': actorRole,
-      'X-Actor-Name': actorName || 'Officer',
-    };
-    if (adminToken.trim()) h['X-API-Admin-Token'] = adminToken.trim();
-    return h;
-  }, [actorRole, actorName, adminToken]);
 
   // the place currently shown: case lists for an earlier place are dropped
   const regionIdRef = useRef<string | undefined>(region?.id);
   regionIdRef.current = region?.id;
+  const allowed = !!user && !user.must_change_password;
   const loadAll = useCallback(() => {
+    if (!allowed) return;
     api.getOpsOverview().then(setOverview).catch(() => {});
     const rid = region?.id;
     api.getOpsCases(rid).then((d) => { if (regionIdRef.current === rid) setCases(d); }).catch(() => {});
     api.getAuditLogs().then(setAuditLogs).catch(() => {});
-  }, [region?.id]);
+  }, [region?.id, allowed]);
 
   useEffect(() => {
     loadAll();
   }, [loadAll]);
 
   const counts = useMemo(() => {
-    const out = { flagged: 0, field_inspected: 0, notice_issued: 0, cleared: 0 };
-    for (const c of cases) {
-      const s = String(c.status || 'flagged');
-      if (s in out) (out as any)[s] += 1;
-    }
+    const out: Record<string, number> = {};
+    for (const c of cases) out[c.status] = (out[c.status] || 0) + 1;
     return out;
   }, [cases]);
 
   const handleIngestionCheck = async () => {
     setStatusMsg('Checking latest satellite data across all 5 pilots…');
     try {
-      const res = await api.runIngestionCheck(authHeaders());
+      const res = await api.runIngestionCheck();
       setStatusMsg(`Sync check complete (${res.status}) · ${res.summary_json?.pilots_checked ?? 5} pilots verified.`);
       loadAll();
     } catch (err: any) {
@@ -97,7 +99,7 @@ export function GovOpsPanel({ region, analysis }: GovOpsPanelProps) {
   const handleRetrainCheck = async () => {
     setStatusMsg('Checking 2026 verified label count & AI model readiness…');
     try {
-      const res = await api.runRetrainCycle(authHeaders());
+      const res = await api.runRetrainCycle();
       setStatusMsg(res.summary_json?.status_note || `Readiness check: ${res.status}`);
       loadAll();
     } catch (err: any) {
@@ -108,6 +110,20 @@ export function GovOpsPanel({ region, analysis }: GovOpsPanelProps) {
   const handleCreateCase = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!region || !title.trim()) return;
+    const digits = spot.replace(/[০-৯]/g, (d) => String('০১২৩৪৫৬৭৮৯'.indexOf(d)));
+    const at = spot.trim() ? digits.match(/^\s*(-?\d+(?:\.\d+)?)\s*[,\s]\s*(-?\d+(?:\.\d+)?)\s*$/) : null;
+    if (spot.trim() && !at) {
+      setStatusMsg('Write the spot as two numbers, for example 22.3352, 91.8475.');
+      return;
+    }
+    if (at && !(Number(at[1]) >= 20 && Number(at[1]) <= 27 && Number(at[2]) >= 88 && Number(at[2]) <= 93)) {
+      setStatusMsg(errorText('spot_outside'));
+      return;
+    }
+    if (title.trim().length < 3) {
+      setStatusMsg(errorText('short_title'));
+      return;
+    }
     try {
       await api.createOpsCase(
         {
@@ -117,11 +133,13 @@ export function GovOpsPanel({ region, analysis }: GovOpsPanelProps) {
           area_ha: analysis?.metrics?.water_to_land_change?.area_hectares ?? null,
           assigned_agency: agency,
           notes: notes.trim() || null,
-        },
-        authHeaders()
+          latitude: at ? Number(at[1]) : null,
+          longitude: at ? Number(at[2]) : null,
+        }
       );
       setTitle('');
       setNotes('');
+      setSpot('');
       setStatusMsg('Case created and added to the agency tracking timeline.');
       loadAll();
     } catch (err: any) {
@@ -129,15 +147,23 @@ export function GovOpsPanel({ region, analysis }: GovOpsPanelProps) {
     }
   };
 
-  const handleTransitionCase = async (caseId: string, nextStatus: string) => {
+  const handleUpdateCase = async (caseId: string, payload: Record<string, string>) => {
     try {
-      await api.updateOpsCase(caseId, { status: nextStatus }, authHeaders());
-      setStatusMsg(`Case status updated to “${nextStatus.replaceAll('_', ' ')}”.`);
+      await api.updateOpsCase(caseId, payload);
+      setStatusMsg('Case updated.');
       loadAll();
+      return true;
     } catch (err: any) {
-      setStatusMsg(err.message || 'Your current role is not permitted to change to this status.');
+      const text = String(err.message || '');
+      setStatusMsg(text || 'Could not update the case.');
+      if (text.includes('Someone else')) loadAll();
+      return false;
     }
   };
+
+  if (!ready) return <div role="status">{say('Loading…', 'লোড হচ্ছে…')}</div>;
+  if (!user) return <LoginBox />;
+  if (user.must_change_password) return <PasswordBox user={user} />;
 
   const infra = overview?.infrastructure || {};
   const connectors = overview?.gov_connectors || {};
@@ -162,56 +188,38 @@ export function GovOpsPanel({ region, analysis }: GovOpsPanelProps) {
             </div>
           </div>
 
-          <div className="flex flex-wrap items-center gap-2">
-            <label className="text-xs font-semibold text-slate-600 flex items-center gap-1.5">
-              <Shield className="w-3.5 h-3.5 text-brand-600" />
-              Role:
-              <select
-                value={actorRole}
-                onChange={(e) => setActorRole(e.target.value)}
-                className="h-8 px-2.5 rounded-lg border border-slate-200 text-xs font-semibold bg-white text-slate-900"
-              >
-                <option value="public_viewer">Public Viewer (Read-only)</option>
-                <option value="field_inspector">Field Inspector</option>
-                <option value="upazila_reviewer">Upazila Reviewer / UNO</option>
-                <option value="agency_admin">BWDB / City Corp Admin</option>
-              </select>
-            </label>
-            <input
-              type="text"
-              value={actorName}
-              onChange={(e) => setActorName(e.target.value)}
-              placeholder="Officer name"
-              className="h-8 w-36 px-2.5 rounded-lg border border-slate-200 text-xs bg-white"
-            />
+          <div className="flex flex-wrap items-center gap-2 text-xs">
+            <span className="text-slate-700">
+              <strong className="text-slate-900">{user.name}</strong> · {say(...ROLE_NAMES[user.role])}
+            </span>
+            <button type="button" onClick={() => setChangingPassword(!changingPassword)} className="min-h-9 px-3 rounded-lg border border-slate-300 bg-white font-bold text-slate-800 inline-flex items-center gap-1.5 hover:bg-slate-100">
+              <KeyRound className="w-3.5 h-3.5" aria-hidden="true" />{say('Change password', 'পাসওয়ার্ড বদলান')}
+            </button>
+            <button type="button" onClick={() => api.logout().then(() => setUser(null)).catch((e) => setStatusMsg(e.message))} className="min-h-9 px-3 rounded-lg border border-slate-300 bg-white font-bold text-slate-800 inline-flex items-center gap-1.5 hover:bg-slate-100">
+              <LogOut className="w-3.5 h-3.5" aria-hidden="true" />{say('Log out', 'লগ আউট')}
+            </button>
           </div>
         </div>
 
         {/* Live Status Pipeline Pills */}
-        <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
-          <div className="rounded-xl bg-white border border-red-200/80 p-3 flex items-center justify-between">
-            <span className="text-xs font-bold text-red-700">Flagged</span>
-            <span className="text-lg font-extrabold text-slate-900 tabular-nums">{counts.flagged}</span>
-          </div>
-          <div className="rounded-xl bg-white border border-amber-200/80 p-3 flex items-center justify-between">
-            <span className="text-xs font-bold text-amber-800">Field Inspected</span>
-            <span className="text-lg font-extrabold text-slate-900 tabular-nums">{counts.field_inspected}</span>
-          </div>
-          <div className="rounded-xl bg-white border border-indigo-200/80 p-3 flex items-center justify-between">
-            <span className="text-xs font-bold text-indigo-800">Notice Issued</span>
-            <span className="text-lg font-extrabold text-slate-900 tabular-nums">{counts.notice_issued}</span>
-          </div>
-          <div className="rounded-xl bg-white border border-emerald-200/80 p-3 flex items-center justify-between">
-            <span className="text-xs font-bold text-emerald-800">Cleared</span>
-            <span className="text-lg font-extrabold text-slate-900 tabular-nums">{counts.cleared}</span>
-          </div>
+        <div className="grid grid-cols-2 sm:grid-cols-5 gap-2.5">
+          {Object.entries(CASE_STEPS).map(([key, step]) => (
+            <div key={key} className={`rounded-xl border p-3 flex items-center justify-between gap-2 ${step.cls}`}>
+              <span className="text-xs font-bold">{step.label}</span>
+              <span className="text-lg font-extrabold text-slate-900 tabular-nums">{counts[key] || 0}</span>
+            </div>
+          ))}
         </div>
       </div>
 
       {statusMsg && (
-        <div className="px-4 py-2.5 rounded-xl bg-emerald-50 border border-emerald-200 text-xs font-semibold text-emerald-900">
+        <div role="status" className="px-4 py-2.5 rounded-xl bg-emerald-50 border border-emerald-200 text-xs font-semibold text-emerald-900">
           {statusMsg}
         </div>
+      )}
+
+      {changingPassword && (
+        <PasswordBox user={user} onDone={() => setChangingPassword(false)} />
       )}
 
       {/* Main 2-Column Workspace: Open/Track Cases + Recent activity */}
@@ -222,7 +230,7 @@ export function GovOpsPanel({ region, analysis }: GovOpsPanelProps) {
               Open and track cases
             </h3>
             <p className="text-xs text-slate-500">
-              Flagged → Field Inspected → Notice Issued → Cleared.
+              Open → Assigned → Field checked → Resolved or False alarm.
             </p>
           </div>
 
@@ -265,6 +273,16 @@ export function GovOpsPanel({ region, analysis }: GovOpsPanelProps) {
                   className="mt-1 w-full h-8 px-2.5 rounded-lg border border-slate-200 text-xs bg-white text-slate-900"
                 />
               </label>
+              <label className="flex-1 min-w-[180px] text-xs font-semibold text-slate-600">
+                Exact spot (optional)
+                <input
+                  type="text"
+                  value={spot}
+                  onChange={(e) => setSpot(e.target.value)}
+                  placeholder="22.3352, 91.8475"
+                  className="mt-1 w-full h-8 px-2.5 rounded-lg border border-slate-200 text-xs bg-white text-slate-900"
+                />
+              </label>
               <button
                 type="submit"
                 className="h-8 px-3.5 rounded-lg bg-brand-600 text-white text-xs font-bold hover:bg-brand-700 inline-flex items-center gap-1 shadow-xs"
@@ -275,49 +293,13 @@ export function GovOpsPanel({ region, analysis }: GovOpsPanelProps) {
             </div>
           </form>
 
-          <div className="space-y-2 max-h-72 overflow-y-auto pr-1">
+          <div className="space-y-2 max-h-[34rem] overflow-y-auto pr-1">
             {cases.length === 0 ? (
               <div className="text-xs text-slate-500 text-center py-6 bg-slate-50 rounded-xl border border-dashed border-slate-200">
                 No cases opened for {region?.label || 'this site'} yet. Open a case above to track action.
               </div>
             ) : (
-              cases.map((c) => {
-                const stInfo = STATUS_STYLE[String(c.status)] || {
-                  label: String(c.status || 'flagged').replaceAll('_', ' '),
-                  cls: 'bg-slate-100 text-slate-700 border-slate-200',
-                };
-                return (
-                  <div key={c.id} className="p-3 rounded-xl bg-slate-50 border border-slate-200/80 text-xs space-y-2">
-                    <div className="flex items-start justify-between gap-2">
-                      <div className="space-y-0.5">
-                        <div className="flex flex-wrap items-center gap-1.5">
-                          <strong className="text-slate-900">{c.title}</strong>
-                          <span className={`px-2 py-0.5 rounded-full text-2xs font-bold border ${stInfo.cls}`}>
-                            {stInfo.label}
-                          </span>
-                        </div>
-                        <div className="text-xs text-slate-500">
-                          {c.assigned_agency} · Opened by {c.created_by}
-                          {c.area_ha != null ? ` · ${Number(c.area_ha).toFixed(2)} ha` : ''}
-                        </div>
-                      </div>
-                      <select
-                        value={c.status}
-                        onChange={(e) => handleTransitionCase(c.id, e.target.value)}
-                        aria-label="Update case status"
-                        className="h-7 px-2 rounded-md border border-slate-300 bg-white text-xs font-bold text-slate-800"
-                      >
-                        {CASE_STATUSES.map((st) => (
-                          <option key={st} value={st}>
-                            {st.replaceAll('_', ' ')}
-                          </option>
-                        ))}
-                      </select>
-                    </div>
-                    {c.notes && <p className="text-slate-600">{c.notes}</p>}
-                  </div>
-                );
-              })
+              cases.map((c) => <CaseCard key={c.id} item={c} agencies={AGENCIES} onChange={handleUpdateCase} />)
             )}
           </div>
         </div>
@@ -346,11 +328,11 @@ export function GovOpsPanel({ region, analysis }: GovOpsPanelProps) {
                 <div key={log.id} className="p-3 rounded-xl bg-slate-50 border border-slate-200/70 text-xs">
                   <div className="flex items-center justify-between gap-2">
                     <span className="font-bold text-slate-900">{log.actor_name}</span>
-                    <span className="text-2xs font-mono text-slate-500">{String(log.created_at).slice(0, 16).replace('T', ' ')}</span>
+                    <span className="text-2xs font-mono text-slate-500">{bdDateTime(log.created_at)}</span>
                   </div>
                   <div className="text-slate-600 mt-0.5">
                     {friendlyAction(log.action, log.target_type)}{' '}
-                    <span className="text-2xs text-slate-500">({String(log.actor_role).replaceAll('_', ' ')})</span>
+                    <span className="text-2xs text-slate-500">({ROLE_NAMES[log.actor_role as Role] ? say(...ROLE_NAMES[log.actor_role as Role]) : String(log.actor_role).replaceAll('_', ' ')})</span>
                   </div>
                 </div>
               ))
@@ -358,6 +340,8 @@ export function GovOpsPanel({ region, analysis }: GovOpsPanelProps) {
           </div>
         </div>
       </div>
+
+      {isAdmin && <AccountsPanel myId={user.id} onChanged={loadAll} />}
 
       {/* Collapsible Admin & Technical System Status */}
       <details className="group bg-white border border-emerald-950/10 rounded-2xl p-5 shadow-sm">
@@ -367,24 +351,13 @@ export function GovOpsPanel({ region, analysis }: GovOpsPanelProps) {
               Admin &amp; Technical System Status (Connectors, AI Learning &amp; Server)
             </div>
             <p className="text-xs text-slate-500">
-              Optional admin token, DLRS/FFWC integration readiness, 2026 active-learning controls, and PostGIS/MinIO deployment info.
+              DLRS/FFWC integration readiness, 2026 active-learning controls, and PostGIS/MinIO deployment info.
             </p>
           </div>
           <ChevronDown className="w-4 h-4 text-slate-500 transition-transform group-open:rotate-180 shrink-0" />
         </summary>
 
         <div className="mt-4 pt-4 border-t border-slate-100 space-y-4">
-          <div className="flex flex-wrap items-center gap-2">
-            <label className="text-xs font-semibold text-slate-700">Admin Token (for protected actions):</label>
-            <input
-              type="password"
-              value={adminToken}
-              onChange={(e) => setAdminToken(e.target.value)}
-              placeholder="Optional API_ADMIN_TOKEN"
-              className="h-8 w-60 px-2.5 rounded-lg border border-slate-200 text-xs bg-slate-50"
-            />
-          </div>
-
           <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
             <div className="rounded-xl bg-slate-50 border border-slate-200/80 p-4 space-y-1.5">
               <div className="flex items-center gap-2 text-xs font-bold text-slate-900">
@@ -425,14 +398,14 @@ export function GovOpsPanel({ region, analysis }: GovOpsPanelProps) {
                   <RefreshCw className="w-3 h-3" />
                   Run 5-Pilot Sync
                 </button>
-                <button
+                {canReview && <button
                   type="button"
                   onClick={handleRetrainCheck}
                   className="px-2.5 py-1 rounded-lg bg-violet-600 text-white text-xs font-bold hover:bg-violet-700 inline-flex items-center gap-1"
                 >
                   <GitCommit className="w-3 h-3" />
                   Check retraining readiness (no training)
-                </button>
+                </button>}
               </div>
             </div>
 

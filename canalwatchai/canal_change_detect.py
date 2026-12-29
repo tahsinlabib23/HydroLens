@@ -31,10 +31,6 @@ FEATURES = (
 )
 
 
-def _split(rows, start: date | None = None):
-    return [r for r in rows if start is None or date.fromisoformat(r[0]) >= start]
-
-
 def point_features(ts: dict[str, Any], meta: dict[str, Any]) -> dict[str, float] | None:
     """ts: {"s2": [[date, mndwi, ndvi, ndbi]], "s1": [[date, vv_db, vh_db]]}; meta has before/after ISO dates."""
     b, a = date.fromisoformat(meta["before"]), date.fromisoformat(meta["after"])

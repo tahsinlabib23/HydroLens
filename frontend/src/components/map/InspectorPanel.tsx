@@ -26,6 +26,8 @@ export interface ScanAnywhereTarget {
   waterways: Array<{ name: string; name_bn?: string; type: string; length_km?: number; area_km2?: number }>;
   inferred_module: 'charlife' | 'canalwatch';
   suggested_label: string;
+  suggested_label_bn?: string | null;
+  upazila_bn?: string | null;
   exposure: any;
 }
 
@@ -113,6 +115,11 @@ export function InspectorPanel({
   return (
     <aside aria-label="Details for the selected place" className="bg-white border border-surface-line rounded-2xl shadow-sm p-5 flex flex-col justify-between gap-4">
       <div className="space-y-4">
+        {region?.caution && !scanTarget && (
+          <p role="note" className="rounded-xl bg-amber-50 border border-amber-300 p-3 text-xs font-semibold text-amber-950">
+            {tt(region.caution, region.caution_bn || region.caution)}
+          </p>
+        )}
         {/* #1 Click-Anywhere Nationwide AI Scanner Card */}
         {scanTarget && (
           <div className="rounded-xl bg-emerald-50/80 border border-emerald-500/40 p-3.5 space-y-2.5 shadow-sm">
@@ -123,10 +130,10 @@ export function InspectorPanel({
                   {tt('Check this spot', 'এই জায়গাটি দেখুন')}
                 </div>
                 <div className="text-sm font-extrabold text-slate-900 mt-0.5 leading-snug">
-                  {scanTarget.suggested_label}
+                  {tt(scanTarget.suggested_label, scanTarget.suggested_label_bn || scanTarget.suggested_label)}
                 </div>
                 <div className="text-xs font-mono text-slate-500">
-                  {scanTarget.lat.toFixed(4)}°N, {scanTarget.lon.toFixed(4)}°E · {scanTarget.upazila}
+                  {scanTarget.lat.toFixed(4)}°N, {scanTarget.lon.toFixed(4)}°E · {tt(scanTarget.upazila, scanTarget.upazila_bn || scanTarget.upazila)}
                 </div>
               </div>
               <button

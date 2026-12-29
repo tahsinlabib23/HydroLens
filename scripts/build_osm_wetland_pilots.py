@@ -30,7 +30,8 @@ try:
 except ImportError as exc:
     raise SystemExit("Install the optional parser with: python -m pip install -r requirements-osm.txt --target .data/python") from exc
 
-from canalwatchai.settings import DATA_DIR, REGIONS  # noqa: E402
+from canalwatchai.database import watched_places  # noqa: E402
+from canalwatchai.settings import DATA_DIR  # noqa: E402
 
 
 SOURCE_NAME = "OpenStreetMap contributors via Geofabrik Bangladesh extract"
@@ -132,7 +133,7 @@ def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--pbf", type=Path, default=DATA_DIR / "reference" / "osm" / "bangladesh-latest.osm.pbf")
     parser.add_argument("--output-dir", type=Path, default=OUTPUT_DIR)
-    parser.add_argument("--regions", help="Comma-separated pilot ids; defaults to every configured pilot.")
+    parser.add_argument("--regions", help="Comma-separated pilot ids; defaults to every watched place.")
     parser.add_argument("--preserve-existing", action="store_true", help="Do not replace GeoJSON files already present.")
     args = parser.parse_args()
     pbf = args.pbf.expanduser().resolve()
@@ -140,11 +141,12 @@ def main() -> int:
     if not pbf.is_file():
         parser.error(f"OSM PBF not found: {pbf}")
 
-    requested = [part.strip() for part in args.regions.split(",") if part.strip()] if args.regions else list(REGIONS)
-    unknown = sorted(set(requested) - set(REGIONS))
+    places = watched_places()
+    requested = [part.strip() for part in args.regions.split(",") if part.strip()] if args.regions else list(places)
+    unknown = sorted(set(requested) - set(places))
     if unknown:
         parser.error(f"Unknown pilot region(s): {', '.join(unknown)}")
-    selected_regions = {region_id: REGIONS[region_id] for region_id in requested}
+    selected_regions = {region_id: places[region_id] for region_id in requested}
     handler = PilotWetlandHandler(selected_regions)
     print(f"Scanning closed OSM wetland ways in {pbf.name} for {len(selected_regions)} pilot AOIs…", flush=True)
     handler.apply_file(str(pbf), locations=True, idx="flex_mem")

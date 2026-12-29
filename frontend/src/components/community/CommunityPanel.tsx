@@ -25,6 +25,8 @@ import {
   Waves,
 } from 'lucide-react';
 import { api } from '../../api/client';
+import { useCan, useUser } from '../../utils/session';
+import { say } from '../../i18n/localise';
 import type { ObservationItem, RegionItem, SMSPreviewResponse } from '../../types/canalwatch';
 
 interface CommunityPanelProps {
@@ -144,8 +146,9 @@ export function CommunityPanel({
   const [voiceHint, setVoiceHint] = useState<string | null>(null);
   const recognitionRef = useRef<any>(null);
 
-  // Admin token for reviewer actions + watch zone saves (kept inside collapsible section)
-  const [adminToken, setAdminToken] = useState('');
+  // only officials with this role see the report check and watch zone tools; the server checks it again
+  const user = useUser();
+  const canReview = useCan('upazila_reviewer');
   const [zoneCode, setZoneCode] = useState('C-01');
   const [zoneLabel, setZoneLabel] = useState('');
   const [zoneStatus, setZoneStatus] = useState<string | null>(null);
@@ -169,7 +172,7 @@ export function CommunityPanel({
   useEffect(() => {
     loadObservations();
     setSmsPreview(null);
-  }, [region]);
+  }, [region?.id, user?.id]);
 
   const hasDraft = !!(category || note.trim() || lat || lng || reporter.trim());
   useEffect(() => {
@@ -328,10 +331,10 @@ export function CommunityPanel({
   };
 
   const handleReview = async (id: string, status: string) => {
-    if (!adminToken) return;
     try {
-      await api.reviewObservation(id, status, adminToken);
+      await api.reviewObservation(id, status);
       loadObservations();
+      onObservationsChanged?.();
     } catch (err: any) {
       setObsStatus({ ok: false, text: err.message || 'Verification failed.' });
     }
@@ -339,10 +342,6 @@ export function CommunityPanel({
 
   const handleSaveMicrozone = async () => {
     if (!region || microzoneVertices.length < 3) return;
-    if (!adminToken) {
-      setZoneStatus('Enter your admin token first to save a watch zone.');
-      return;
-    }
     try {
       const ring = [...microzoneVertices, microzoneVertices[0]];
       const collection = {
@@ -359,7 +358,7 @@ export function CommunityPanel({
           },
         ],
       };
-      await api.saveMicrozones(region.id, collection, adminToken);
+      await api.saveMicrozones(region.id, collection);
       setZoneStatus(`Saved watch zone ${zoneCode} for ${region.label}.`);
       onClearMicrozoneDraw();
       onMicrozonesSaved();
@@ -456,7 +455,7 @@ export function CommunityPanel({
                     </div>
                     <div>
                       <div className="text-xs font-extrabold text-slate-900 leading-snug">{item.bn}</div>
-                      <div className="text-xs font-medium text-slate-700">{item.en}</div>
+                      {say(item.en, '') && <div className="text-xs font-medium text-slate-700">{item.en}</div>}
                     </div>
                   </button>
                 );
@@ -620,7 +619,7 @@ export function CommunityPanel({
                   onClick={() => setNote((prev) => (prev.trim() ? `${prev.trim()} · ${phrase}` : phrase))}
                   className="px-2.5 py-1.5 rounded-full bg-slate-100 hover:bg-emerald-50 hover:border-emerald-300 border border-slate-200 text-xs font-semibold text-slate-700 transition text-left"
                 >
-                  + {phrase}
+                  + {say(phrase, phrase.replace(/ \([A-Z].*\)$/, ''))}
                 </button>
               ))}
             </div>
@@ -630,7 +629,7 @@ export function CommunityPanel({
                 rows={2}
                 value={note}
                 onChange={(e) => setNote(e.target.value)}
-                placeholder="কিছু লিখতে চাইলে লিখুন (না লিখলেও চলবে) · Optional note…"
+                placeholder={say('কিছু লিখতে চাইলে লিখুন (না লিখলেও চলবে) · Optional note…', 'কিছু লিখতে চাইলে লিখুন (না লিখলেও চলবে)')}
                 className="sm:col-span-2 p-2.5 rounded-xl border border-slate-200 text-xs text-slate-900"
               />
               <input
@@ -647,7 +646,7 @@ export function CommunityPanel({
           <div className="space-y-3">
             {draftForOtherPlace && (
               <div className="text-xs px-3.5 py-2.5 rounded-xl border border-amber-300 bg-amber-50 text-amber-950 space-y-2" role="alert">
-                <div>এই খসড়া অন্য এলাকার জন্য শুরু হয়েছিল। এখন এটি পাঠালে <strong>{region?.label}</strong> এলাকার জন্য যাবে। · This draft was started for another place. Sending it now files it under <strong>{region?.label}</strong>.</div>
+                <div>এই খসড়া অন্য এলাকার জন্য শুরু হয়েছিল। এখন এটি পাঠালে <strong>{region?.label}</strong> এলাকার জন্য যাবে।{say(` · This draft was started for another place. Sending it now files it under ${region?.label}.`, '')}</div>
                 <div className="flex flex-wrap gap-2">
                   <button type="button" className="h-9 px-3 rounded-lg border border-amber-700/40 bg-white font-semibold" onClick={() => setDraftRegionId(region?.id || null)}>
                     এই এলাকার জন্য রাখুন · Use for this place
@@ -661,11 +660,11 @@ export function CommunityPanel({
             {category && !pendingPhotoId && (
               <div className="text-xs px-3.5 py-2.5 rounded-xl border border-slate-200 bg-slate-50 text-slate-800 space-y-0.5">
                 <div className="font-bold">পাঠানোর আগে দেখুন · Before you send</div>
-                <div>{REPORT_TYPES.find((t) => t.id === category)?.bn} · {REPORT_TYPES.find((t) => t.id === category)?.en} — {region?.label}</div>
-                <div>অবস্থান · Location: {lat && lng ? `${Number(lat).toFixed(5)}, ${Number(lng).toFixed(5)}${accuracyM != null ? ` (±${accuracyM} m)` : ' (নির্ভুলতা অজানা · accuracy unknown)'}` : 'দেওয়া হয়নি · not given'}</div>
+                <div>{REPORT_TYPES.find((t) => t.id === category)?.bn}{say(` · ${REPORT_TYPES.find((t) => t.id === category)?.en}`, '')} — {region?.label}</div>
+                <div>অবস্থান · Location: {lat && lng ? `${Number(lat).toFixed(5)}, ${Number(lng).toFixed(5)}${accuracyM != null ? ` (±${accuracyM} m)` : say(' (নির্ভুলতা অজানা · accuracy unknown)', ' (নির্ভুলতা অজানা)')}` : 'দেওয়া হয়নি · not given'}</div>
                 <div>দেখার তারিখ · Date seen: {seenDate}</div>
                 <div>ছবি · Photo: {photoFile ? photoFile.name : 'নেই · none'}</div>
-                <div>সবাই দেখবে: ধরন, লেখা, অবস্থান{reporter.trim() ? ' ও আপনার নাম' : ''}। · Shown publicly: type, note, location{reporter.trim() ? ' and your name' : ''}.</div>
+                <div>সবাই দেখবে: ধরন, অবস্থান ও তারিখ। কর্মকর্তা দেখার পরে লেখা ও ছবি। আপনার নাম শুধু কর্মকর্তারা দেখবেন।{say(' · Shown to everyone: type, location and date. The note and photo after an official checks them. Only officials see your name.', '')}</div>
               </div>
             )}
             {pendingPhotoId && <button type="button" disabled={submitting} className="text-sm underline"
@@ -729,10 +728,10 @@ export function CommunityPanel({
                           </span>
                           <div className="min-w-0">
                             <div className="font-extrabold text-slate-900 truncate">
-                              {meta.bn} <span className="font-semibold text-slate-500">· {meta.en}</span>
+                              {meta.bn} <span className="font-semibold text-slate-500">{say(`· ${meta.en}`, '')}</span>
                             </div>
                             <div className="text-xs text-slate-500 truncate">
-                              স্থানীয় নাগরিক · Local Citizen
+                              {obs.reporter || 'স্থানীয় নাগরিক · Local Citizen'}
                             </div>
                           </div>
                         </div>
@@ -743,11 +742,13 @@ export function CommunityPanel({
                               : 'bg-amber-50 text-amber-800 border border-amber-200'
                           }`}
                         >
-                          {verified ? 'যাচাইকৃত · Verified' : 'অপেক্ষমাণ · Pending'}
+                          {verified ? 'যাচাইকৃত · Verified' : obs.status === 'pending_review' ? 'অপেক্ষমাণ · Pending' : 'লুকানো · Hidden'}
                         </span>
                       </div>
 
-                      <p className="text-slate-700 leading-relaxed">{obs.note}</p>
+                      <p className="text-slate-700 leading-relaxed">{obs.note === null
+                        ? <span className="text-slate-500">{say('The note and photo are shown after an official checks this report.', 'একজন কর্মকর্তা দেখার পরে লেখা ও ছবি দেখানো হবে।')}</span>
+                        : say(obs.note, obs.note.replace(/ · [A-Z][ -~]*$/, ''))}</p>
 
                       {obs.photo_path && (
                         <a
@@ -769,14 +770,23 @@ export function CommunityPanel({
                           <MapPin className="w-3 h-3 text-brand-600" />
                           {obs.geometry_json ? 'GPS attached' : 'Area report'}
                         </span>
-                        {adminToken && !verified && (
-                          <button
-                            type="button"
-                            onClick={() => handleReview(obs.id, 'field_verified')}
-                            className="text-brand-600 font-bold hover:underline"
-                          >
-                            Mark Verified
-                          </button>
+                        {canReview && (
+                          <span className="flex gap-1">
+                            {!verified && <button
+                              type="button"
+                              onClick={() => handleReview(obs.id, 'field_verified')}
+                              className="min-h-9 px-2 text-brand-700 font-bold hover:underline"
+                            >
+                              Mark Verified
+                            </button>}
+                            {obs.status !== 'not_verified' && <button
+                              type="button"
+                              onClick={() => handleReview(obs.id, 'not_verified')}
+                              className="min-h-9 px-2 text-red-700 font-bold hover:underline"
+                            >
+                              Hide from the public
+                            </button>}
+                          </span>
                         )}
                       </div>
                     </div>
@@ -876,7 +886,7 @@ export function CommunityPanel({
           </div>
 
           {/* Collapsed Admin / Operator Tools */}
-          <details
+          {canReview && <details
             open={microzoneVertices.length > 0}
             className="group bg-white border border-emerald-950/10 rounded-2xl p-5 shadow-sm"
           >
@@ -888,7 +898,7 @@ export function CommunityPanel({
                 <div>
                   <h3 className="text-base font-bold text-ink">Tools for officials</h3>
                   <p className="text-xs text-slate-500">
-                    Verify citizen reports or outline custom watch zones on the Live Map.
+                    Outline custom watch zones on the Live Map.
                   </p>
                 </div>
               </div>
@@ -896,20 +906,7 @@ export function CommunityPanel({
             </summary>
 
             <div className="mt-4 pt-3 border-t border-slate-100 space-y-4">
-              <div>
-                <label className="text-xs font-semibold text-slate-600 block mb-1">
-                  Officer Admin Token (unlocks report verification &amp; watch zones)
-                </label>
-                <input
-                  type="password"
-                  value={adminToken}
-                  onChange={(e) => setAdminToken(e.target.value)}
-                  placeholder="Optional API_ADMIN_TOKEN"
-                  className="w-full h-8 px-2.5 rounded-lg border border-slate-200 text-xs bg-slate-50"
-                />
-              </div>
-
-              <div className="pt-2 border-t border-slate-100 space-y-2.5">
+              <div className="space-y-2.5">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <span className="text-xs font-bold text-slate-800">Draw Local Watch Zone</span>
                   <button
@@ -962,7 +959,7 @@ export function CommunityPanel({
                 {zoneStatus && <div className="text-xs font-medium text-emerald-800">{zoneStatus}</div>}
               </div>
             </div>
-          </details>
+          </details>}
         </div>
       </div>
     </div>

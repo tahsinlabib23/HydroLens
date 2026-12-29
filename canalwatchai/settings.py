@@ -26,7 +26,12 @@ FFWC_API_TOKEN = os.getenv("FFWC_API_TOKEN", "")
 FFWC_STATIONS_PATH = os.getenv("FFWC_STATIONS_PATH", "")
 FFWC_LEVELS_PATH = os.getenv("FFWC_LEVELS_PATH", "")
 GOOGLE_EE_PROJECT = os.getenv("GOOGLE_EE_PROJECT", "")
-API_ADMIN_TOKEN = os.getenv("API_ADMIN_TOKEN", "")
+# Chat assistant (assistant.py). VERTEX_PROJECT is only needed when the key is not an "express mode" key.
+VERTEX_API_KEY = os.getenv("VERTEX_API_KEY", "").strip()
+VERTEX_PROJECT = os.getenv("VERTEX_PROJECT", "").strip()
+VERTEX_MODEL = os.getenv("VERTEX_MODEL", "").strip() or "gemini-3.5-flash-lite"
+PREPARE_FORECASTS = os.getenv("PREPARE_FORECASTS", "1").strip() != "0"  # make canal forecasts in the background, so pages open fast
+ASSISTANT_DAILY_LIMIT = int(os.getenv("ASSISTANT_DAILY_LIMIT", "").strip() or "100")  # questions a day for the whole site
 PUBLIC_BASE_URL = os.getenv("PUBLIC_BASE_URL", "")
 TWILIO_ACCOUNT_SID = os.getenv("TWILIO_ACCOUNT_SID", "")
 TWILIO_AUTH_TOKEN = os.getenv("TWILIO_AUTH_TOKEN", "")
@@ -130,8 +135,8 @@ REGIONS = {
         "bank_band_z": BANK_BAND_Z["padma"],
         "label": "Padma · below Goalundo",
         "module": "charlife",
-        "district": "Rajbari / Manikganj",
-        "upazila": "Goalundo / Daulatdia",
+        "district": "Dhaka / Faridpur",
+        "upazila": "Dohar / Char Bhadrasan",
         "center": [23.62, 90.04],
         "bbox": [89.97, 23.57, 90.11, 23.67],
         "aoi_source": "research_reach_erosion_backtest",
@@ -201,7 +206,7 @@ REGIONS = {
         "label": "Teesta · Dalia (active belt)",
         "module": "charlife",
         "district": "Lalmonirhat / Nilphamari",
-        "upazila": "Hatibandha / Dimla",
+        "upazila": "Hatibandha / Jaldhaka",
         "center": [26.05, 89.11],
         "bbox": [89.04, 26.00, 89.18, 26.10],
         "aoi_source": "research_reach_erosion_backtest",
@@ -264,4 +269,12 @@ def ensure_data_dirs() -> None:
 
 # Monitoring areas that were removed from the app. seed_regions() deletes their rows when nothing refers to them.
 # sunamganj_surma was the NE flash-flood pilot; flood forecasting was dropped in Dec 2026 (FFWC is the official source).
-RETIRED_REGIONS = ("sunamganj_surma",)
+RETIRED_REGIONS = ("sunamganj_surma", "bd_ghaghot_river_25p409_89p310")  # second: same box as ..._89p309
+
+# Shown with the place: (English, Bangla)
+REGION_CAUTIONS = {
+    "bd_jamuna_river_25p375_88p979": (
+        "The river here is too narrow for these satellite images. Treat changes shown here as unreliable.",
+        "এখানে নদী এত সরু যে এই স্যাটেলাইট ছবিতে ঠিকমতো বোঝা যায় না। এখানে দেখানো পরিবর্তনকে নির্ভরযোগ্য ধরবেন না।",
+    ),
+}

@@ -84,6 +84,9 @@ analyses = Table(
     Column("created_at", String(40), nullable=False),
 )
 
+# Everything about a check except its map shapes: those are about 1 MB each, so read them only for a check being drawn.
+ANALYSIS_FACTS = [c for c in analyses.c if c.name != "geojson"]
+
 jobs = Table(
     "jobs", metadata,
     Column("id", String(36), primary_key=True),
@@ -116,6 +119,7 @@ observations = Table(
     Column("source", String(40), nullable=False, default="web_form"),
     Column("validation_role", String(16), nullable=True),
     Column("photo_path", String(300), nullable=True),
+    Column("photo_key_hash", String(64), nullable=True),  # only the sender can add the photo
     Column("created_at", String(40), nullable=False),
 )
 
@@ -127,12 +131,55 @@ encroachment_cases = Table(
     Column("title", String(240), nullable=False),
     Column("category", String(64), nullable=False, default="suspected_fill"),
     Column("area_ha", Float, nullable=True),
-    Column("status", String(32), nullable=False, default="flagged"),
+    Column("status", String(32), nullable=False, default="open"),  # steps: canalwatchai/cases.py
     Column("assigned_agency", String(80), nullable=False, default="BWDB"),
+    Column("assigned_officer", String(120), nullable=True),
+    Column("latitude", Float, nullable=True),
+    Column("longitude", Float, nullable=True),
     Column("notes", Text, nullable=True),
     Column("created_by", String(120), nullable=False, default="System"),
     Column("created_at", String(40), nullable=False),
     Column("updated_at", String(40), nullable=False),
+)
+
+# One row per step or note; rows are only ever added, so this is the case's history
+case_events = Table(
+    "case_events", metadata,
+    Column("id", String(36), primary_key=True),
+    Column("case_id", String(36), ForeignKey("encroachment_cases.id"), nullable=False),
+    Column("actor_name", String(120), nullable=False),
+    Column("actor_role", String(40), nullable=False),
+    Column("from_status", String(32), nullable=True),
+    Column("to_status", String(32), nullable=False),
+    Column("agency", String(80), nullable=True),
+    Column("officer", String(120), nullable=True),
+    Column("note", Text, nullable=True),
+    Column("created_at", String(40), nullable=False),
+)
+
+# Officials' accounts and logins: canalwatchai/auth.py
+users = Table(
+    "users", metadata,
+    Column("id", String(36), primary_key=True),
+    Column("username", String(40), nullable=False, unique=True),
+    Column("name", String(120), nullable=False),
+    Column("agency", String(80), nullable=True),
+    Column("role", String(40), nullable=False),
+    Column("password_hash", String(200), nullable=False),
+    Column("active", Boolean, nullable=False, default=True),
+    Column("must_change_password", Boolean, nullable=False, default=False),
+    Column("created_at", String(40), nullable=False),
+    Column("updated_at", String(40), nullable=False),
+    Column("last_login_at", String(40), nullable=True),
+)
+
+sessions = Table(
+    "sessions", metadata,
+    Column("token_hash", String(64), primary_key=True),
+    Column("user_id", String(36), ForeignKey("users.id"), nullable=False),
+    Column("created_at", String(40), nullable=False),
+    Column("last_seen_at", String(40), nullable=False),
+    Column("expires_at", String(40), nullable=False),
 )
 
 audit_logs = Table(
@@ -140,6 +187,7 @@ audit_logs = Table(
     Column("id", String(36), primary_key=True),
     Column("actor_role", String(40), nullable=False),
     Column("actor_name", String(120), nullable=False),
+    Column("actor_username", String(40), nullable=True),
     Column("action", String(80), nullable=False),
     Column("target_type", String(64), nullable=False),
     Column("target_id", String(80), nullable=False),
@@ -197,6 +245,7 @@ Index("ix_observations_region_created", observations.c.region_id, observations.c
 Index("ix_field_measurements_region_observed", field_measurements.c.region_id, field_measurements.c.observed_at)
 Index("ix_field_measurements_status", field_measurements.c.status)
 Index("ix_analyses_region_created", analyses.c.region_id, analyses.c.created_at)
+Index("ix_case_events_case", case_events.c.case_id, case_events.c.created_at)
 Index("ix_jobs_state_updated", jobs.c.state, jobs.c.updated_at)
 Index("ix_microzones_region", microzones.c.region_id)
 Index("ix_forecast_log_key", forecast_log.c.model, forecast_log.c.region_id, forecast_log.c.subject, forecast_log.c.issued_on, unique=True)
@@ -272,6 +321,7 @@ def init_db() -> None:
                 ("microzone_label", "VARCHAR(200)"),
                 ("microzone_source", "VARCHAR(240)"),
                 ("photo_path", "VARCHAR(300)"),
+                ("photo_key_hash", "VARCHAR(64)"),
             ):
                 if column_name not in existing_columns:
                     connection.exec_driver_sql(f"ALTER TABLE observations ADD COLUMN {column_name} {column_type}")
@@ -283,6 +333,12 @@ def init_db() -> None:
             ):
                 if column_name not in existing_zone_columns:
                     connection.exec_driver_sql(f"ALTER TABLE microzones ADD COLUMN {column_name} {column_type}")
+            case_columns = {row[1] for row in connection.exec_driver_sql("PRAGMA table_info(encroachment_cases)")}
+            for column_name, column_type in (("assigned_officer", "VARCHAR(120)"), ("latitude", "FLOAT"), ("longitude", "FLOAT")):
+                if column_name not in case_columns:
+                    connection.exec_driver_sql(f"ALTER TABLE encroachment_cases ADD COLUMN {column_name} {column_type}")
+            if "actor_username" not in {row[1] for row in connection.exec_driver_sql("PRAGMA table_info(audit_logs)")}:
+                connection.exec_driver_sql("ALTER TABLE audit_logs ADD COLUMN actor_username VARCHAR(40)")
     elif engine.dialect.name == "postgresql":
         with engine.begin() as connection:
             scene_pk = connection.execute(text("""
@@ -314,12 +370,21 @@ def init_db() -> None:
             connection.exec_driver_sql("ALTER TABLE observations ADD COLUMN IF NOT EXISTS microzone_label VARCHAR(200)")
             connection.exec_driver_sql("ALTER TABLE observations ADD COLUMN IF NOT EXISTS microzone_source VARCHAR(240)")
             connection.exec_driver_sql("ALTER TABLE observations ADD COLUMN IF NOT EXISTS photo_path VARCHAR(300)")
+            connection.exec_driver_sql("ALTER TABLE observations ADD COLUMN IF NOT EXISTS photo_key_hash VARCHAR(64)")
+            connection.exec_driver_sql("ALTER TABLE audit_logs ADD COLUMN IF NOT EXISTS actor_username VARCHAR(40)")
+            connection.exec_driver_sql("ALTER TABLE encroachment_cases ADD COLUMN IF NOT EXISTS assigned_officer VARCHAR(120)")
+            connection.exec_driver_sql("ALTER TABLE encroachment_cases ADD COLUMN IF NOT EXISTS latitude DOUBLE PRECISION")
+            connection.exec_driver_sql("ALTER TABLE encroachment_cases ADD COLUMN IF NOT EXISTS longitude DOUBLE PRECISION")
             connection.exec_driver_sql("ALTER TABLE microzones ADD COLUMN IF NOT EXISTS source_url VARCHAR(500)")
             connection.exec_driver_sql("ALTER TABLE microzones ADD COLUMN IF NOT EXISTS source_license VARCHAR(160)")
             connection.exec_driver_sql("ALTER TABLE microzones ADD COLUMN IF NOT EXISTS source_date VARCHAR(32)")
             connection.exec_driver_sql("CREATE INDEX IF NOT EXISTS ix_regions_geom ON regions USING GIST (geom)")
             connection.exec_driver_sql("CREATE INDEX IF NOT EXISTS ix_baselines_geom ON legal_baselines USING GIST (geom)")
             connection.exec_driver_sql("CREATE INDEX IF NOT EXISTS ix_observations_geom ON observations USING GIST (geom)")
+    with engine.begin() as connection:  # step names used before December 2026
+        for old, new in (("flagged", "open"), ("field_inspected", "field_verified"), ("notice_issued", "field_verified"),
+                         ("cleared", "resolved"), ("dismissed", "false_alarm")):
+            connection.execute(encroachment_cases.update().where(encroachment_cases.c.status == old).values(status=new))
     seed_regions()
 
 
@@ -357,6 +422,17 @@ def seed_regions() -> None:
 
 def row_dict(row) -> dict[str, Any]:
     return dict(row._mapping) if row is not None else {}
+
+
+# Regions created only to train/test the canal model (scripts/generate_canal_year_pairs.py --training-sites).
+TRAINING_AOI_SOURCE = "canal_model_training_site"
+
+
+def watched_places() -> dict[str, dict[str, Any]]:
+    """Every place the site shows, by id: the built-in ones and those added by a scan."""
+    with engine.connect() as conn:
+        rows = [row_dict(r) for r in conn.execute(select(regions).order_by(regions.c.id))]
+    return {r["id"]: r for r in rows if r["aoi_source"] != TRAINING_AOI_SOURCE}
 
 
 def create_job(kind: str, region_id: str, request_json: dict[str, Any]) -> str:

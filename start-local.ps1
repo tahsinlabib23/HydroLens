@@ -46,4 +46,25 @@ if (($installedHash -ne $requirementsHash) -or (-not $dependenciesAvailable)) {
     Set-Content -LiteralPath $requirementsStamp -Value $requirementsHash -NoNewline
 }
 
+$frontendDir = Join-Path $PSScriptRoot "frontend"
+$frontendIndex = Join-Path $frontendDir "dist\index.html"
+if (-not (Test-Path -LiteralPath $frontendIndex)) {
+    if (Get-Command npm -ErrorAction SilentlyContinue) {
+        Write-Host "Building HydroLens React UI (frontend/dist missing)..."
+        Push-Location -LiteralPath $frontendDir
+        try {
+            if (-not (Test-Path -LiteralPath (Join-Path $frontendDir "node_modules"))) {
+                npm ci
+                if ($LASTEXITCODE -ne 0) { throw "Frontend dependency installation failed." }
+            }
+            npm run build
+            if ($LASTEXITCODE -ne 0) { throw "Frontend build failed." }
+        } finally {
+            Pop-Location
+        }
+    } else {
+        Write-Warning "frontend/dist/index.html is missing and npm is not installed. Install Node.js 20+ and run 'cd frontend; npm ci; npm run build' to serve the modern HydroLens UI; otherwise '/' will fall back to the legacy page."
+    }
+}
+
 & $venvPython -m uvicorn canalwatchai.main:app --host 127.0.0.1 --port $Port

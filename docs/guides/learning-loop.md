@@ -31,6 +31,10 @@ Open the review page (`pilot-viewer` preview, port 8095, `review.html`). The com
 
 At the start: 559 points, 509 usable (373 water, 51 field, 53 choked, 32 filled) across 26 sites. 403 were decided by you and 156 by Claude. 142 sampled points are waiting for review.
 
+Then run `scripts/pond_body_sizes.py`: it measures the water body around each new point, and points without a size are left out of the pond model.
+
+Points in the strata `queue_flagged` (picked by the model) and `visual_found` (found by eye while checking) are used for training only.
+
 ## 4. Retrain and compare (pond-loss model)
 
 ```
@@ -74,6 +78,45 @@ You checked the 104 new pond-sized points (blind mode off): 78 water, 16 choked,
 | Candidate (old scoring, whole site held out) | 0.775 | 43% | 36% |
 
 Kept the current model. On user-checked points it does better than its recorded 44% precision, and the extra labels do not yet improve on it. The candidate's overall site-held-out score is 0.822 / 44%.
+
+### Fourth run: 66 more points, checked by Claude (24 Dec 2026)
+
+Claude labelled 66 new points on Wayback photos (visual checks, not field proof, and not yet checked by the user): 5 filled, 5 choked, 13 water, 19 field, 1 not water, 23 unclear. Most "unclear" ones are in Sylhet, where the before and after photos are the same picture. Three filled points were found by eye next to flagged spots. All are for training only.
+
+Of the 14 strong warnings checked on 23 Dec, 9 already had labels nearby (mostly the user's), 3 were added here (c0689, c0753, c0754), and 2 in West Jashore have no sharp photo pair, so they were not saved.
+
+| Same 466 scored points, site held out | AUC | Precision | Recall |
+|---|---|---|---|
+| Current model | **0.844** | **50%** | **54%** |
+| Candidate with the 39 new usable points | 0.838 | 47% | 51% |
+
+Kept the current model. The new points do not make a fair new test, because none was picked at random.
+
+### Fifth run: 90 random ponds and the 40 waiting points (24 Dec 2026)
+
+`scripts/pond_random_sample.py` drew 90 ponds without looking at the model's score. Claude labelled them and the 40 points already waiting on Wayback photos (visual checks, not field proof, not yet checked by the user). 107 usable new points the current model never saw: 6 real losses, 101 not.
+
+| 107 new points | AUC | Real losses in the top 20% |
+|---|---|---|
+| Current model | 0.965 | 6 of 6 |
+| Candidate | 0.967 | 6 of 6 |
+
+Precision at the top 20% is 29% for both, the most possible with only 6 real losses among 21 picks. On all 573 scored points, site held out, the candidate has AUC 0.856, precision 50%, recall 61%; that is a different set of points from the current model's recorded 0.844, so the two are not a direct comparison.
+
+Kept the current model: 6 real losses, 8 needed.
+
+**At the map's own cut-off** (score 0.616) the current model flagged 18 of the 107 points: 6 right, 12 wrong, none missed. On the 81 usable random ponds alone: 12 flagged, 4 right, 8 wrong. So about 2 in 3 warnings were wrong here, against "about half" on the older points, where real losses are more common. The sample is small, so the true share is uncertain.
+
+### Sixth run: 46 more of the model's own warnings, checked by the user (24 Dec 2026)
+
+c0845-c0890: warned patches at least 80 m apart and from every checked point (stratum `queue_flagged`, training only). User's verdicts, which win: 16 field, 14 water, 13 choked, 3 filled, so 16 of 46 were real. The "Blind" box was off, so the user could see Claude's label; of Claude's 37 clear labels the user changed 8 (three points in one Mirpur pond from water to filled). 36 of the 46 are at Savar and Mirpur, because most other sites have no matching photo pair.
+
+| 573 scored points, site held out | AUC | Wrong warnings when half the real losses are found | ... when 70% are found |
+|---|---|---|---|
+| Trained without the 46 | 0.856 | 38 of 85 | 86 of 152 |
+| Trained with the 46 | 0.858 | 38 of 85 | 84 of 150 |
+
+No real gain (AUC difference -0.003 to +0.006). Kept the current model; the fair test still has 6 real losses, 8 needed. This is the third set of extra labels without a clear gain, so more labels of this kind are unlikely to cut false alarms; a different kind of evidence is needed.
 
 ## 5. Promote or roll back (your decision)
 

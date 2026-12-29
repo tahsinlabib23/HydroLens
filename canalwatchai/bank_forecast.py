@@ -28,7 +28,7 @@ from . import (
     settings,
     soilgrids,
 )
-from .database import analyses, engine, row_dict
+from .database import ANALYSIS_FACTS, analyses, engine, row_dict
 
 
 def _norm_cdf(z: float) -> float:
@@ -48,7 +48,7 @@ def _sample_recent_analyses_along_transect(
         rows = [
             row_dict(r)
             for r in conn.execute(
-                select(analyses)
+                select(*ANALYSIS_FACTS)
                 .where(analyses.c.region_id == region_id)
                 .order_by(analyses.c.created_at.asc())
             ).all()

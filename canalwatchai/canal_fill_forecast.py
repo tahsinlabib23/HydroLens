@@ -10,8 +10,13 @@ Fuses:
 from __future__ import annotations
 
 import json
+import logging
 import math
 import sqlite3
+import threading
+import time
+from collections import defaultdict
+from collections.abc import Callable
 from datetime import datetime, timezone
 from typing import Any
 from zoneinfo import ZoneInfo
@@ -26,9 +31,10 @@ from shapely.ops import transform as transform_geometry
 from sqlalchemy import select
 
 from . import canal_fill_features, exposure, ml_classifier, settings, surface_water
-from .database import analyses, engine, row_dict
+from .database import ANALYSIS_FACTS, analyses, engine, row_dict
 from .land_units import estimated_land_units
 
+logger = logging.getLogger("canalwatchai.canal_forecast")
 BANGLADESH_TIMEZONE = ZoneInfo("Asia/Dhaka")
 
 _CANAL_MLP_CACHE: dict[str, Any] = {}
@@ -549,6 +555,38 @@ def _rank_hotspots(geojson_obj: dict[str, Any] | None, *, max_items: int = 10) -
     return ranked[:max_items]
 
 
+_recent_forecasts: dict[str, tuple[Any, dict[str, Any]]] = {}
+_forecast_locks: defaultdict[str, threading.Lock] = defaultdict(threading.Lock)
+
+
+def cached_forecast(region: dict[str, Any]) -> dict[str, Any]:
+    """forecast_region takes 5-13 s, so repeat views get the last answer until something it reads changes: the place's
+    saved checks, the AI land maps, the yearly satellite series, or the day."""
+    region_id = str(region["id"])
+    with engine.connect() as conn:
+        checks = tuple(conn.execute(select(analyses.c.id).where(analyses.c.region_id == region_id).order_by(analyses.c.id)).scalars())
+    files = (ml_classifier.ML_CACHE_DIR, settings.DATA_DIR / "reference" / "sentinel2_multiyr" / f"{region_id}.json")
+    key = (checks, str(region["bbox"]), datetime.now(BANGLADESH_TIMEZONE).date(), tuple(f.stat().st_mtime_ns if f.exists() else 0 for f in files))
+    with _forecast_locks[region_id]:  # a visitor who comes while it is being made waits for that one
+        hit = _recent_forecasts.get(region_id)
+        if hit is None or hit[0] != key:
+            hit = _recent_forecasts[region_id] = (key, forecast_region(region))
+    return hit[1]
+
+
+def keep_ready(places: Callable[[], list[dict[str, Any]]], every_s: float = 900.0) -> None:
+    """Make the canal places' forecasts before anyone asks: at start, then again whenever something they read has changed
+    (a new day, a new check). Runs in the background for as long as the app does, one place at a time."""
+    while True:
+        try:
+            for region in places():
+                if region["module"] == "canalwatch":
+                    cached_forecast(region)
+        except Exception:
+            logger.exception("Canal forecasts could not be made ready; they are made when a place is opened instead")
+        time.sleep(every_s)
+
+
 def forecast_region(region: dict[str, Any]) -> dict[str, Any]:
     """Predict future canal filling & vegetation choking risk for any Bangladesh region."""
     region_id = str(region["id"])
@@ -558,7 +596,7 @@ def forecast_region(region: dict[str, Any]) -> dict[str, Any]:
         rows = [
             row_dict(r)
             for r in conn.execute(
-                select(analyses)
+                select(*ANALYSIS_FACTS)
                 .where(analyses.c.region_id == region_id)
                 .order_by(analyses.c.created_at.asc())
             ).all()
@@ -818,7 +856,10 @@ def forecast_region(region: dict[str, Any]) -> dict[str, Any]:
         else None
     )
 
-    hotspots_source = latest_ml.get("geojson") if (latest_ml and latest_ml.get("geojson")) else (latest_rec or {}).get("geojson")
+    hotspots_source = (latest_ml or {}).get("geojson")
+    if not hotspots_source and latest_rec:
+        with engine.connect() as conn:
+            hotspots_source = conn.execute(select(analyses.c.geojson).where(analyses.c.id == latest_rec["id"])).scalar()
     top_hotspots = _rank_hotspots(hotspots_source, max_items=10)
 
     multiyr_note = (

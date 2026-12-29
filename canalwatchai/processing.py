@@ -211,12 +211,3 @@ def finite_mean(values: np.ndarray, valid: np.ndarray) -> float | None:
     return round(float(np.mean(selected)), 4) if selected.size else None
 
 
-def spectral_signature_report(indices: dict[str, np.ndarray], water_loss: np.ndarray,
-                              valid: np.ndarray) -> dict[str, Any]:
-    vegetation = water_loss & valid & (indices["ndvi"] >= 0.25)
-    bare_or_built = water_loss & valid & ((indices["bsi"] >= 0.05) | (indices["ndbi"] >= 0.0)) & ~vegetation
-    return {"vegetation_blockage_pixels": int(np.count_nonzero(vegetation)),
-            "possible_bare_or_built_fill_pixels": int(np.count_nonzero(bare_or_built)),
-            "vegetation_blockage_area_hectares": None,
-            "possible_bare_or_built_fill_area_hectares": None,
-            "status": "heuristic_screening_requires_field_review"}

@@ -8,7 +8,6 @@ from itertools import combinations
 import json
 from pathlib import Path
 
-import numpy as np
 from pyproj import Transformer
 
 from backtest_jamuna_banklines import PILOTS, ROOT, measure, settings, write_csv

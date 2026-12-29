@@ -6,11 +6,9 @@ from __future__ import annotations
 import hashlib
 import io
 from datetime import date, datetime, timedelta, timezone
-from pathlib import Path
 from typing import Any
 
 import numpy as np
-import planetary_computer
 import rasterio
 from PIL import Image
 from rasterio.transform import from_bounds

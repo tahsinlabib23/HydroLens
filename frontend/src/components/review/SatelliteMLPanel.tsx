@@ -13,6 +13,7 @@ import {
 } from 'recharts';
 import { CloudOff, Cpu, Download, Play, Radio, Search, Sparkles } from 'lucide-react';
 import { api } from '../../api/client';
+import { localise } from '../../i18n/localise';
 import { InfoTip } from '../common/InfoTip';
 import { ChartTable } from '../common/ChartTable';
 import type {
@@ -113,7 +114,7 @@ export function SatelliteMLPanel({
     let cancelled = false;
     api.getSpectralHistory(region.id).then((d) => { if (!cancelled) setSpectral(d); }).catch(() => {});
     return () => { cancelled = true; };
-  }, [region]);
+  }, [region?.id]);
 
   const handleSearchScenes = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -313,10 +314,10 @@ export function SatelliteMLPanel({
                     margin={{ top: 8, right: 16, left: -12, bottom: 4 }}
                   >
                     <CartesianGrid strokeDasharray="3 3" stroke="#e2e8f0" />
-                    <XAxis dataKey="name" tick={{ fontSize: 12 }} />
-                    <YAxis domain={[0, 100]} unit="%" tick={{ fontSize: 12 }} />
-                    <Tooltip />
-                    <Legend wrapperStyle={{ fontSize: '12px' }} />
+                    <XAxis dataKey="name" tickFormatter={localise} tick={{ fontSize: 12 }} />
+                    <YAxis domain={[0, 100]} tickFormatter={(v) => String(localise(`${v}%`))} tick={{ fontSize: 12 }} />
+                    <Tooltip labelFormatter={localise} formatter={(v: any, n: any) => [localise(v), localise(n)]} />
+                    <Legend formatter={(v: any) => localise(v)} wrapperStyle={{ fontSize: '12px' }} />
                     <Bar dataKey="Practice score (%)" fill="#7c3aed" radius={[4, 4, 0, 0]} maxBarSize={48} />
                     <Bar dataKey="Test score (%)" fill="#0e7490" radius={[4, 4, 0, 0]} maxBarSize={48} />
                     <Bar dataKey="Test Pixel Acc (%)" fill="#0e5f4d" radius={[4, 4, 0, 0]} maxBarSize={48} />
@@ -566,10 +567,10 @@ export function SatelliteMLPanel({
             <ResponsiveContainer width="100%" height="100%">
               <LineChart data={chartData} margin={{ top: 8, right: 16, left: -12, bottom: 4 }}>
                 <CartesianGrid strokeDasharray="3 3" stroke="#e2e8f0" />
-                <XAxis dataKey="period" tick={{ fontSize: 12 }} />
-                <YAxis domain={[-1, 1]} tick={{ fontSize: 12 }} />
-                <Tooltip />
-                <Legend wrapperStyle={{ fontSize: '12px' }} />
+                <XAxis dataKey="period" tickFormatter={localise} tick={{ fontSize: 12 }} />
+                <YAxis domain={[-1, 1]} tickFormatter={localise} tick={{ fontSize: 12 }} />
+                <Tooltip labelFormatter={localise} formatter={(v: any, n: any) => [localise(v), localise(n)]} />
+                <Legend formatter={(v: any) => localise(v)} wrapperStyle={{ fontSize: '12px' }} />
                 <Line type="monotone" dataKey="MNDWI" stroke="#0e7490" strokeWidth={2.2} dot={{ r: 3 }} connectNulls />
                 <Line type="monotone" dataKey="NDVI" stroke="#15803d" strokeWidth={2} dot={{ r: 2.5 }} connectNulls />
                 <Line type="monotone" dataKey="NDBI" stroke="#c93e2e" strokeWidth={1.8} dot={{ r: 2.5 }} connectNulls />

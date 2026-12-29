@@ -1,14 +1,36 @@
+import { errorText } from '../utils/errors';
 import type {
   AnalysisSummary,
   BankShiftForecastResponse,
   MLPredictionResponse,
   ModelStatusResponse,
+  NavTab,
   ObservationItem,
   RegionItem,
   SMSPreviewResponse,
   SpectralHistoryResponse,
   WaterHistoryResponse,
 } from '../types/canalwatch';
+
+export type Role = 'field_inspector' | 'upazila_reviewer' | 'agency_admin';
+export interface SessionUser { id: string; username: string; name: string; agency: string | null; role: Role; must_change_password: boolean }
+export interface Account extends SessionUser { active: boolean; created_at: string; last_login_at: string | null }
+
+/** The server's short code is kept in `code`; the message is ready to show. */
+export class ApiError extends Error {
+  constructor(message: string, readonly code: string, readonly status: number) {
+    super(message);
+  }
+}
+
+export const sendJson = (method: string, body?: unknown): RequestInit => ({
+  method,
+  headers: { 'Content-Type': 'application/json' },
+  body: body === undefined ? undefined : JSON.stringify(body),
+});
+
+// a report's photo can be added only with the key its sender was given
+const photoKeys = new Map<string, string>();
 
 async function fetchJson<T>(url: string, init?: RequestInit): Promise<T> {
   const res = await fetch(url, init);
@@ -20,17 +42,40 @@ async function fetchJson<T>(url: string, init?: RequestInit): Promise<T> {
     data = { detail: text };
   }
   if (!res.ok) {
-    throw new Error(typeof data?.detail === 'string' ? data.detail : `Request failed (${res.status})`);
+    const code = typeof data?.detail === 'string' ? data.detail : res.status === 422 ? 'bad_form' : `Request failed (${res.status})`;
+    if (code === 'login_required') window.dispatchEvent(new Event('login-ended'));
+    throw new ApiError(errorText(code), code, res.status);
   }
   return data as T;
 }
 
+export type AssistantAction = { place_id?: string; section?: NavTab; lat?: number; lon?: number };
+
 export const api = {
+  me: () => fetchJson<{ user: SessionUser | null }>('/api/v1/auth/me'),
+  login: (username: string, password: string) =>
+    fetchJson<{ user: SessionUser }>('/api/v1/auth/login', sendJson('POST', { username, password })),
+  logout: () => fetchJson<{ user: null }>('/api/v1/auth/logout', sendJson('POST')),
+  changePassword: (current_password: string, new_password: string) =>
+    fetchJson<{ user: SessionUser }>('/api/v1/auth/password', sendJson('POST', { current_password, new_password })),
+  getAccounts: () => fetchJson<Account[]>('/api/v1/auth/accounts'),
+  addAccount: (body: { username: string; name: string; agency: string; role: Role }) =>
+    fetchJson<{ account: Account; temporary_password: string }>('/api/v1/auth/accounts', sendJson('POST', body)),
+  changeAccount: (id: string, body: { role?: Role; active?: boolean }) =>
+    fetchJson<Account>(`/api/v1/auth/accounts/${encodeURIComponent(id)}`, sendJson('PATCH', body)),
+  resetPassword: (id: string) =>
+    fetchJson<{ temporary_password: string }>(`/api/v1/auth/accounts/${encodeURIComponent(id)}/reset-password`, sendJson('POST')),
+  askAssistant: (body: { message: string; history: Array<{ role: 'user' | 'model'; text: string }>; lang: 'en' | 'bn'; place_id: string }) =>
+    fetchJson<{ answer: string; action: AssistantAction | null; sources: string[] }>('/api/v1/assistant/chat', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(body),
+    }),
   getRefreshStatus: () => fetchJson<{ jobs: Record<string, string>; age_seconds: Record<string, number | null> }>('/api/v1/refresh-status'),
   getHealth: () => fetchJson<{ status: string; version?: string; runtime_current?: boolean }>('/api/v1/health'),
   getRegions: () => fetchJson<RegionItem[]>('/api/v1/regions'),
   getBangladeshBasemap: () =>
-    fetchJson<any>('/api/v1/reference/bangladesh-basemap?v=20261125-1to1', { cache: 'no-store' }),
+    fetchJson<any>('/api/v1/reference/bangladesh-basemap?v=20261226-osm', { cache: 'no-store' }),
   getPlaceLabels: () =>
     fetchJson<any>('/api/v1/basemap/place-labels'),
 
@@ -50,26 +95,19 @@ export const api = {
     fetchJson<GeoJSON.FeatureCollection>(`/api/v1/reference/osm-waterways/${encodeURIComponent(regionId)}/geojson`),
   getOsmWetlandsGeoJson: (regionId: string) =>
     fetchJson<GeoJSON.FeatureCollection>(`/api/v1/reference/osm-wetlands/${encodeURIComponent(regionId)}/geojson`),
-  getHydroRiversGeoJson: (regionId: string) =>
-    fetchJson<GeoJSON.FeatureCollection>(`/api/v1/reference/hydrorivers/${encodeURIComponent(regionId)}/geojson`),
   getRealErosionGeoJson: () => fetchJson<GeoJSON.FeatureCollection>('/api/v1/reference/real-erosion/geojson'),
   getCegisHotspotsGeoJson: () => fetchJson<GeoJSON.FeatureCollection>('/api/v1/reference/cegis-hotspots/geojson'),
   getCegis2026GeoJson: () => fetchJson<any>('/api/v1/reference/cegis-2026/geojson'),
   getErosionProbabilityGeoJson: () => fetchJson<GeoJSON.FeatureCollection>('/api/v1/reference/erosion-probability/geojson'),
   getBankRiskGeoJson: () => fetchJson<GeoJSON.FeatureCollection>('/api/v1/reference/bank-risk/geojson'),
-  getHydroBasinsGeoJson: (regionId: string) =>
-    fetchJson<GeoJSON.FeatureCollection>(`/api/v1/reference/hydrobasins/${encodeURIComponent(regionId)}/geojson`),
   getAdminBoundariesGeoJson: (regionId: string) =>
     fetchJson<any>(`/api/v1/reference/admin-boundaries/${encodeURIComponent(regionId)}`),
   getMicrozonesGeoJson: (regionId: string) =>
     fetchJson<GeoJSON.FeatureCollection>(`/api/v1/regions/${encodeURIComponent(regionId)}/microzones`),
-  saveMicrozones: (regionId: string, collection: any, adminToken: string) =>
+  saveMicrozones: (regionId: string, collection: any) =>
     fetchJson<any>(`/api/v1/regions/${encodeURIComponent(regionId)}/microzones`, {
       method: 'POST',
-      headers: {
-        'Content-Type': 'application/geo+json',
-        'X-API-Admin-Token': adminToken,
-      },
+      headers: { 'Content-Type': 'application/geo+json' },
       body: JSON.stringify(collection),
     }),
 
@@ -120,8 +158,6 @@ export const api = {
   // Hydrology & Context
   getWaterHistory: (regionId: string) =>
     fetchJson<WaterHistoryResponse>(`/api/v1/reference/water-history/${encodeURIComponent(regionId)}`),
-  getSurfaceWater: (regionId: string) =>
-    fetchJson<any>(`/api/v1/reference/surface-water/${encodeURIComponent(regionId)}`),
   getWeather: (regionId: string) =>
     fetchJson<any>(`/api/v1/weather/${encodeURIComponent(regionId)}`),
   getChirpsRainfall: (regionId: string, start?: string, end?: string) => {
@@ -135,12 +171,12 @@ export const api = {
       `/api/v1/reference/chirps-rainfall/${encodeURIComponent(regionId)}${query ? `?${query}` : ''}`
     );
   },
-  startChirpsRainfallImport: (regionId: string, startDate: string, endDate: string, adminToken: string) =>
+  startChirpsRainfallImport: (regionId: string, startDate: string, endDate: string) =>
     fetchJson<{ job_id: string; state: string; status_url: string }>(
       `/api/v1/reference/chirps-rainfall/${encodeURIComponent(regionId)}/jobs`,
       {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json', 'X-API-Admin-Token': adminToken },
+        headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ start_date: startDate, end_date: endDate }),
       }
     ),
@@ -168,24 +204,24 @@ export const api = {
   // Community observations & Bangla SMS
   getObservations: (regionId: string, limit = 50) =>
     fetchJson<ObservationItem[]>(`/api/v1/observations?region_id=${encodeURIComponent(regionId)}&limit=${limit}`),
-  createObservation: (regionId: string, payload: Record<string, any>) =>
-    fetchJson<ObservationItem>(`/api/v1/observations?region_id=${encodeURIComponent(regionId)}`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(payload),
-    }),
+  createObservation: async (regionId: string, payload: Record<string, any>) => {
+    const saved = await fetchJson<ObservationItem & { photo_key: string }>(
+      `/api/v1/observations?region_id=${encodeURIComponent(regionId)}`, sendJson('POST', payload));
+    photoKeys.set(saved.id, saved.photo_key);
+    return saved;
+  },
   uploadObservationPhoto: (observationId: string, file: File) => {
     const fd = new FormData();
     fd.append('file', file);
     return fetchJson<{ observation_id: string; photo_url: string; size_bytes: number }>(
       `/api/v1/observations/${encodeURIComponent(observationId)}/photo`,
-      { method: 'POST', body: fd }
+      { method: 'POST', body: fd, headers: { 'X-Photo-Key': photoKeys.get(observationId) || '' } }
     );
   },
-  reviewObservation: (observationId: string, status: string, adminToken: string) =>
+  reviewObservation: (observationId: string, status: string) =>
     fetchJson<ObservationItem>(`/api/v1/observations/${encodeURIComponent(observationId)}`, {
       method: 'PATCH',
-      headers: { 'Content-Type': 'application/json', 'X-API-Admin-Token': adminToken },
+      headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ status }),
     }),
   previewSms: (payload: { region_id: string; language: 'bn' | 'en'; template_id: string; zone_code?: string }) =>
@@ -197,24 +233,25 @@ export const api = {
 
   // Government Operations, RBAC Case Lifecycle & Continuous MLOps
   getOpsOverview: () => fetchJson<any>('/api/v1/ops/overview'),
-  runIngestionCheck: (headers: Record<string, string>) =>
-    fetchJson<any>('/api/v1/ops/ingestion-check', { method: 'POST', headers }),
-  runRetrainCycle: (headers: Record<string, string>) =>
-    fetchJson<any>('/api/v1/ops/retrain-cycle', { method: 'POST', headers }),
+  runIngestionCheck: () =>
+    fetchJson<any>('/api/v1/ops/ingestion-check', { method: 'POST' }),
+  runRetrainCycle: () =>
+    fetchJson<any>('/api/v1/ops/retrain-cycle', { method: 'POST' }),
   getOpsCases: (regionId?: string) =>
     fetchJson<Array<Record<string, any>>>(
       `/api/v1/ops/cases${regionId ? `?region_id=${encodeURIComponent(regionId)}` : ''}`
     ),
-  createOpsCase: (payload: Record<string, any>, headers: Record<string, string>) =>
+  getOpsCase: (caseId: string) => fetchJson<Record<string, any>>(`/api/v1/ops/cases/${encodeURIComponent(caseId)}`),
+  createOpsCase: (payload: Record<string, any>) =>
     fetchJson<Record<string, any>>('/api/v1/ops/cases', {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json', ...headers },
+      headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(payload),
     }),
-  updateOpsCase: (caseId: string, payload: Record<string, any>, headers: Record<string, string>) =>
+  updateOpsCase: (caseId: string, payload: Record<string, any>) =>
     fetchJson<Record<string, any>>(`/api/v1/ops/cases/${encodeURIComponent(caseId)}`, {
       method: 'PATCH',
-      headers: { 'Content-Type': 'application/json', ...headers },
+      headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(payload),
     }),
   getAuditLogs: () => fetchJson<Array<Record<string, any>>>('/api/v1/ops/audit-logs?limit=30'),
@@ -242,11 +279,6 @@ export const api = {
   // #2 Nationwide OSM Human & Infrastructure Exposure
   getAnalysisExposure: (analysisId: string, bufferM = 150) =>
     fetchJson<any>(`/api/v1/analyses/${encodeURIComponent(analysisId)}/exposure?buffer_m=${bufferM}`),
-  getExposureBbox: (bbox: [number, number, number, number]) =>
-    fetchJson<any>(
-      `/api/v1/exposure/bbox?west=${bbox[0]}&south=${bbox[1]}&east=${bbox[2]}&north=${bbox[3]}`
-    ),
-
   // #3 All-Weather Monsoon Optical + Sentinel-1 SAR Auto-Fusion
     runAutoFusionAnalysis: (payload: {
     region_id: string;

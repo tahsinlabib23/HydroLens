@@ -10,6 +10,7 @@ import {
 } from 'recharts';
 import { Activity, CloudRain, Compass, GitBranch, Mountain, TrendingUp } from 'lucide-react';
 import { api } from '../../api/client';
+import { localise } from '../../i18n/localise';
 import type { BankShiftForecastResponse, ModuleId, RegionItem, WaterHistoryResponse } from '../../types/canalwatch';
 import { InfoTip } from '../common/InfoTip';
 import { ChirpsRainfallCard } from './ChirpsRainfallCard';
@@ -87,7 +88,7 @@ export function HydrologyPanel({
     api.getSoil(region.id).then(keep(setSoil)).catch(() => {});
     api.getOsmWaterwaysSummary(region.id).then(keep(setOsmSummary)).catch(() => {});
     return () => { cancelled = true; };
-  }, [region]);
+  }, [region?.id]);
 
   const handleRunForecast = async () => {
     if (!region || transectCoords.length !== 2) return;
@@ -97,9 +98,13 @@ export function HydrologyPanel({
       const res = await api.runBankShiftForecast(
         region.id,
         [transectCoords[0], transectCoords[1]],
-        `${region.label} transect`
+        `${region.label_en || region.label} transect`
       );
       setForecast(res);
+      if (!res.horizons) {
+        setForecastError(tt('No clear riverbank was found along this line. Draw it across one bank, starting in the water and ending on land.',
+          'এই রেখায় স্পষ্ট নদীতীর পাওয়া যায়নি। একটি তীরের আড়াআড়ি আঁকুন: শুরু পানিতে, শেষ মাটিতে।'));
+      }
       // no-change rivers have no distance estimate worth pinning on the map (0 m would read as 'no erosion')
       if (res.horizons) onForecastReady((res as any).forecast_method === 'no_change' ? [] : res.horizons);
     } catch (err: any) {
@@ -357,13 +362,13 @@ export function HydrologyPanel({
                       : ru.direction === 'accretion_toward_water' ? tt(`${Math.abs(ru.change_since_last_optical_m)} m built out`, `${Math.abs(ru.change_since_last_optical_m)} মিটার জমি জেগেছে`) : tt('No clear change', 'স্পষ্ট পরিবর্তন নেই')}
                   </span>
                 </div>
-                <div lang={lang === 'bn' ? 'en' : undefined} className="text-xs text-slate-700">
-                  Bank at <strong>{ru.position_m} m</strong> along the transect ({ru.window}, {ru.scenes} radar scenes);
-                  last optical bank {forecast?.last_observed_position_m} m ({forecast?.last_observed_period}).
+                <div className="text-xs text-slate-700">
+                  {tt(`Bank at ${ru.position_m} m along the transect (${ru.window}, ${ru.scenes} radar scenes); last optical bank ${forecast?.last_observed_position_m} m (${forecast?.last_observed_period}).`,
+                    `আপনার রেখার ${ru.position_m} মিটারে এখন তীর (${ru.window}, ${ru.scenes}টি রাডার ছবি); আগের সাধারণ ছবিতে ছিল ${forecast?.last_observed_position_m} মিটারে (${forecast?.last_observed_period})।`)}
                 </div>
-                <div lang={lang === 'bn' ? 'en' : undefined} className="text-2xs text-slate-500">
-                  Backtest: {ru.skill?.mae_radar_m} m mean error vs {ru.skill?.mae_half_trend_m} m for last December's forecast
-                  ({ru.skill?.sites}, {ru.skill?.years}). Mostly shows what this monsoon already eroded; changes under ~30 m are within noise.
+                <div className="text-2xs text-slate-500">
+                  {tt(`Backtest: ${ru.skill?.mae_radar_m} m mean error vs ${ru.skill?.mae_half_trend_m} m for last December's forecast (${ru.skill?.sites}, ${ru.skill?.years}). Mostly shows what this monsoon already eroded; changes under ~30 m are within noise.`,
+                    `আগের বছরে মিলিয়ে গড় ভুল ${ru.skill?.mae_radar_m} মিটার; গত ডিসেম্বরের পূর্বাভাসে ${ru.skill?.mae_half_trend_m} মিটার (${ru.skill?.sites}, ${ru.skill?.years})। এই বর্ষায় যা ভেঙে গেছে মূলত তা-ই দেখায়; প্রায় ৩০ মিটারের কম পরিবর্তন ধরা যায় না।`)}
                 </div>
               </div>
             );
@@ -418,7 +423,8 @@ export function HydrologyPanel({
                     return (
                       <span className={`px-2.5 py-0.5 rounded-full font-bold inline-flex items-center gap-1 ${cls}`}>
                         {tt('Inspection priority', 'পরিদর্শনের অগ্রাধিকার')}: {lang === 'bn' ? ({ very_high: 'খুব উচ্চ', high: 'উচ্চ', moderate: 'মাঝারি', low: 'কম' } as Record<string, string>)[cr.level] || cr.level : cr.level?.replace('_', ' ')}
-                        <InfoTip text={`Combines the 2D U-Net, the largest recent retreat, the recent rate and the bank's usual yearly move. ${cr.skill?.weak ? `Teesta active-belt edges, held out by block: AUC ${cr.skill?.held_out_auc}, only slightly better than the base rate (${cr.skill?.base_rate_pct}%), so treat it as a rough guide.` : `Held-out reaches 2015–2026 (outer banks, braided banks and chars; v3 also weighs how still the bank has been lately): AUC ${cr.skill?.held_out_auc}, calibrated from 2% to 55% (base rate ${cr.skill?.base_rate_pct}%). The 20% riskiest banks retreated >50 m ${cr.skill?.top20_hit_rate_pct}% of the time.`}${cr.braided ? ' This transect has no single clear edge most years (braided), so it uses tracked edges and a wider band.' : ''}${cr.stopped ? ` The bank has stayed within ${cr.inputs?.recent_span_m} m for 4 years (protected or stable), which lowers the score.` : ''}`} />
+                        <InfoTip text={tt(`Combines the 2D U-Net, the largest recent retreat, the recent rate and the bank's usual yearly move. ${cr.skill?.weak ? `Teesta active-belt edges, held out by block: AUC ${cr.skill?.held_out_auc}, only slightly better than the base rate (${cr.skill?.base_rate_pct}%), so treat it as a rough guide.` : `Held-out reaches 2015–2026 (outer banks, braided banks and chars; v3 also weighs how still the bank has been lately): AUC ${cr.skill?.held_out_auc}, calibrated from 2% to 55% (base rate ${cr.skill?.base_rate_pct}%). The 20% riskiest banks retreated >50 m ${cr.skill?.top20_hit_rate_pct}% of the time.`}${cr.braided ? ' This transect has no single clear edge most years (braided), so it uses tracked edges and a wider band.' : ''}${cr.stopped ? ` The bank has stayed within ${cr.inputs?.recent_span_m} m for 4 years (protected or stable), which lowers the score.` : ''}`,
+                          `ইউ-নেট মডেল, সাম্প্রতিক সবচেয়ে বড় ভাঙন, সাম্প্রতিক হার ও তীর সাধারণত বছরে কতটা সরে, তা মিলিয়ে হিসাব। ${cr.skill?.weak ? `তিস্তায় স্কোর দুর্বল (এইউসি ${cr.skill?.held_out_auc}, সাধারণ হার ${cr.skill?.base_rate_pct}%), তাই মোটামুটি ধারণা হিসেবে নিন।` : `২০১৫–২০২৬ সালের আলাদা রাখা নদী-অংশে যাচাই: এইউসি ${cr.skill?.held_out_auc} (সাধারণ হার ${cr.skill?.base_rate_pct}%)। সবচেয়ে ঝুঁকির ২০% তীর ${cr.skill?.top20_hit_rate_pct}% ক্ষেত্রে ৫০ মিটারের বেশি ভেঙেছে।`}${cr.braided ? ' এখানে নদী কয়েকটি ধারায় ভাগ হওয়ায় একটি স্পষ্ট তীর নেই, তাই সীমা চওড়া।' : ''}${cr.stopped ? ` তীরটি ৪ বছর ধরে ${cr.inputs?.recent_span_m} মিটারের মধ্যে আছে (সুরক্ষিত বা স্থির), তাই স্কোর কমানো হয়েছে।` : ''}`)} />
                       </span>
                     );
                   })()}
@@ -487,7 +493,7 @@ export function HydrologyPanel({
                           the calibrated combined bank-risk score is not available */}
                       {h.prob_retreat_gt_25m_pct != null && (forecast as any).combined_risk?.status !== 'available' && (
                         <div className="text-2xs text-violet-900 font-semibold">
-                          {tt('Cut risk', 'ভাঙনের ঝুঁকি')}: &gt;25m {h.prob_retreat_gt_25m_pct}% · &gt;50m {h.prob_retreat_gt_50m_pct}% · &gt;100m {h.prob_retreat_gt_100m_pct}%
+                          {tt('Cut risk', 'ভাঙনের ঝুঁকি')}: &gt;25 m {h.prob_retreat_gt_25m_pct}% · &gt;50 m {h.prob_retreat_gt_50m_pct}% · &gt;100 m {h.prob_retreat_gt_100m_pct}%
                         </div>
                       )}
                       {exp?.available && (
@@ -596,9 +602,9 @@ export function HydrologyPanel({
                   </linearGradient>
                 </defs>
                 <CartesianGrid strokeDasharray="3 3" stroke="#e2e8f0" />
-                <XAxis dataKey="year" tick={{ fontSize: 12 }} />
-                <YAxis unit="%" domain={[0, 100]} tick={{ fontSize: 12 }} />
-                <Tooltip formatter={(val: any) => [`${val}%`, tt('Water coverage', 'পানির অংশ')]} />
+                <XAxis dataKey="year" tickFormatter={localise} tick={{ fontSize: 12 }} />
+                <YAxis tickFormatter={(v) => String(localise(`${v}%`))} domain={[0, 100]} tick={{ fontSize: 12 }} />
+                <Tooltip labelFormatter={localise} formatter={(val: any) => [localise(`${val}%`), tt('Water coverage', 'পানির অংশ')]} />
                 <Area type="monotone" dataKey="waterPct" stroke="#0e7490" strokeWidth={2.2} fill="url(#waterFill)" />
               </AreaChart>
             </ResponsiveContainer>
@@ -613,7 +619,7 @@ export function HydrologyPanel({
           />
         ) : (
           <div className="h-32 rounded-xl bg-slate-50 border border-dashed border-slate-200 grid place-items-center text-xs text-slate-500">
-            {tt('40-year satellite history is unavailable for this newly scanned location.', 'এই নতুন জায়গার ৪০ বছরের স্যাটেলাইট ইতিহাস পাওয়া যায়নি।')}
+            {tt('40-year satellite history is not available for this place.', 'এই জায়গার ৪০ বছরের স্যাটেলাইট ইতিহাস পাওয়া যায়নি।')}
           </div>
         )}
       </div>

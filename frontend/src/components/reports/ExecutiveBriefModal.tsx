@@ -1,8 +1,11 @@
+/** @jsxImportSource react */
+// The printed page shows both languages, so it does not pass through src/i18n.
 import { useEffect } from 'react';
 import { createPortal } from 'react-dom';
 import { Printer, X } from 'lucide-react';
 import type { AnalysisSummary, ModuleId, RegionItem } from '../../types/canalwatch';
 import { dhakaIsoDate } from '../../utils/format';
+import { say } from '../../i18n/localise';
 import { useDialogFocus } from '../../hooks/useDialogFocus';
 
 interface ExecutiveBriefModalProps {
@@ -75,9 +78,9 @@ export function ExecutiveBriefModal({ open, region, activeModule, analysis, onCl
         <div className="sticky top-0 z-10 bg-white px-6 py-4 border-b border-surface-line flex flex-wrap items-center justify-between gap-3 print:hidden">
           <div>
             <h2 id="brief-title" className="text-lg font-bold text-ink">
-              Print summary
+              {say('Print summary', 'সারাংশ প্রিন্ট')}
             </h2>
-            <p className="text-sm text-ink-muted">One page, in English and Bangla. Choose “Save as PDF” in the print window to keep a copy.</p>
+            <p className="text-sm text-ink-muted">{say('One page, in English and Bangla. Choose “Save as PDF” in the print window to keep a copy.', 'এক পাতা, ইংরেজি ও বাংলায়। কপি রাখতে প্রিন্টের জানালায় “Save as PDF” বাছুন।')}</p>
           </div>
           <div className="flex items-center gap-2">
             <button
@@ -86,13 +89,13 @@ export function ExecutiveBriefModal({ open, region, activeModule, analysis, onCl
               className="h-10 px-4 rounded-xl bg-brand-600 text-white text-sm font-semibold hover:bg-brand-700 inline-flex items-center gap-2"
             >
               <Printer className="w-4 h-4" aria-hidden="true" />
-              Print or save PDF
+              {say('Print or save PDF', 'প্রিন্ট বা পিডিএফ')}
             </button>
             <button
               type="button"
               onClick={onClose}
               className="w-10 h-10 rounded-xl hover:bg-surface-sunk grid place-items-center text-ink-muted"
-              aria-label="Close"
+              aria-label={say('Close', 'বন্ধ করুন')}
             >
               <X className="w-5 h-5" aria-hidden="true" />
             </button>
@@ -120,6 +123,7 @@ export function ExecutiveBriefModal({ open, region, activeModule, analysis, onCl
 
           <section>
             <h3 className="text-2xl font-bold leading-tight">{region?.label || 'Bangladesh'}</h3>
+            {region?.label_en && region.label_en !== region.label && <p className="text-base font-semibold">{region.label_en}</p>}
             {place && <p className="text-sm text-ink-soft">{place}</p>}
           </section>
 

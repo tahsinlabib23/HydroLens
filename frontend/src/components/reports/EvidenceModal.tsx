@@ -1,5 +1,6 @@
 import { Download, FileArchive, FileJson, FileText, Layers, X } from 'lucide-react';
 import type { AnalysisSummary, RegionItem } from '../../types/canalwatch';
+import { say } from '../../i18n/localise';
 import { useDialogFocus } from '../../hooks/useDialogFocus';
 import { dhakaIsoDate, formatHectares } from '../../utils/format';
 
@@ -22,13 +23,13 @@ export function EvidenceModal({ open, region, analysis, onClose, onExportGeoJson
         <div className="px-5 py-4 border-b border-slate-100 flex items-center justify-between">
           <div>
             <h2 id="evidence-title" className="text-lg font-bold text-ink">Download reports</h2>
-            <p className="text-sm text-ink-muted" lang="bn">রিপোর্ট ডাউনলোড</p>
+            {say('en', '') && <p className="text-sm text-ink-muted" lang="bn">রিপোর্ট ডাউনলোড</p>}
           </div>
           <button
             type="button"
             onClick={onClose}
             className="w-10 h-10 rounded-xl hover:bg-surface-sunk grid place-items-center text-ink-muted"
-            aria-label="Close · বন্ধ করুন"
+            aria-label={say('Close · বন্ধ করুন', 'বন্ধ করুন')}
           >
             <X className="w-5 h-5" aria-hidden="true" />
           </button>
@@ -63,9 +64,11 @@ export function EvidenceModal({ open, region, analysis, onClose, onExportGeoJson
           </div>
 
           <div className="text-sm text-ink-soft leading-relaxed bg-amber-50 border border-amber-200 rounded-xl p-3">
-            <p>
-              <strong>Early warning only.</strong> Check the places on the ground before any official or legal action.
-            </p>
+            {say('en', '') && (
+              <p>
+                <strong>Early warning only.</strong> Check the places on the ground before any official or legal action.
+              </p>
+            )}
             <p lang="bn">
               <strong>এটি শুধু প্রাথমিক সতর্কতা।</strong> সরকারি বা আইনি ব্যবস্থার আগে মাঠে যাচাই করুন।
             </p>

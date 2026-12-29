@@ -1,9 +1,9 @@
 from __future__ import annotations
 
 from datetime import datetime, timezone
+from functools import lru_cache
 from pathlib import Path
 from typing import Any
-from urllib.parse import urlencode
 
 import httpx
 import numpy as np
@@ -175,24 +175,20 @@ def download_monthly_clip(region_id: str, region: dict[str, Any], year: int, mon
     )
 
 
-def cache_region_history(region_id: str, region: dict[str, Any]) -> tuple[int, int]:
-    for year in ANNUAL_YEARS:
-        download_yearly_clip(region_id, region, year)
-    for year in MONTHLY_YEARS:
-        for month in MONTHS:
-            download_monthly_clip(region_id, region, year, month)
-    return (len(ANNUAL_YEARS), len(MONTHLY_YEARS) * len(MONTHS))
+def _has_data(path: Path) -> bool:
+    try:
+        return path.stat().st_size > 0
+    except OSError:
+        return False
 
 
 def status() -> dict[str, Any]:
     regions = settings.REGIONS
     yearly_required = len(regions) * len(ANNUAL_YEARS)
     monthly_required = len(regions) * len(MONTHLY_YEARS) * len(MONTHS)
-    yearly_present = sum(1 for region_id in regions for year in ANNUAL_YEARS
-                         if yearly_path(region_id, year).is_file() and yearly_path(region_id, year).stat().st_size > 0)
-    monthly_present = sum(1 for region_id in regions for year in MONTHLY_YEARS for month in MONTHS
-                          if monthly_path(region_id, year, month).is_file()
-                          and monthly_path(region_id, year, month).stat().st_size > 0)
+    yearly_present = sum(_has_data(yearly_path(region_id, year)) for region_id in regions for year in ANNUAL_YEARS)
+    monthly_present = sum(_has_data(monthly_path(region_id, year, month))
+                          for region_id in regions for year in MONTHLY_YEARS for month in MONTHS)
     total_required = yearly_required + monthly_required
     total_present = yearly_present + monthly_present
     state = "available" if total_present == total_required else "partial" if total_present else "needs_download"
@@ -210,7 +206,7 @@ def status() -> dict[str, Any]:
     }
 
 
-def _row_areas_m2(transform: rasterio.Affine, height: int) -> np.ndarray:
+def row_areas_m2(transform: rasterio.Affine, height: int) -> np.ndarray:
     west = float(transform.c)
     east = west + float(transform.a)
     areas = np.empty(height, dtype=np.float64)
@@ -227,9 +223,16 @@ def _row_areas_m2(transform: rasterio.Affine, height: int) -> np.ndarray:
 def _summarize(path: Path, *, annual: bool) -> dict[str, Any] | None:
     if not path.is_file():
         return None
+    stat = path.stat()
+    return _summarize_file(path, stat.st_mtime_ns, stat.st_size, annual)
+
+
+@lru_cache(maxsize=2048)
+def _summarize_file(path: Path, _mtime_ns: int, _size: int, annual: bool) -> dict[str, Any]:
+    """Kept in memory until the file changes: one place has 74 of these files. Callers must not change the result."""
     with rasterio.open(path) as source:
         values = source.read(1, masked=False)
-        row_areas = _row_areas_m2(source.transform, source.height)
+        row_areas = row_areas_m2(source.transform, source.height)
         pixel_area = row_areas[:, None]
         if annual:
             observed = np.isin(values, (1, 2, 3))

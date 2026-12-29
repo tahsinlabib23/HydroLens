@@ -8,7 +8,6 @@ schools, clinics, and residents behind the top 5 fastest-cutting bends.
 from __future__ import annotations
 
 import json
-import math
 from datetime import datetime, timezone
 from typing import Any
 

@@ -7,14 +7,12 @@ forgetting. Never fabricates labels.
 from __future__ import annotations
 
 import argparse
-import json
 import sys
 from datetime import datetime, timezone
 from pathlib import Path
 
 import numpy as np
 import torch
-import torch.nn as nn
 from torch.utils.data import DataLoader
 
 ROOT = Path(__file__).resolve().parents[1]

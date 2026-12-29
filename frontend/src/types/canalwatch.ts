@@ -8,8 +8,6 @@ export type LayerKey =
   | 'ml-prob'
   | 'osm-waterways'
   | 'osm-wetlands'
-  | 'hydrorivers'
-  | 'hydrobasins'
   | 'real-erosion'
   | 'cegis-hotspots'
   | 'cegis-2026'
@@ -29,9 +27,17 @@ export interface RegionItem {
   module: ModuleId;
   upazila: string;
   district: string;
+  label_bn?: string | null;
+  upazila_bn?: string | null;
+  district_bn?: string | null;
+  /** English label, kept when `label` is shown in Bangla */
+  label_en?: string;
   center: [number, number];
   map_zoom?: number;
   aoi_notice?: string;
+  /** why results at this place should not be relied on */
+  caution?: string;
+  caution_bn?: string;
   geometry_json: GeoJSON.FeatureCollection | GeoJSON.Feature | GeoJSON.Geometry;
 }
 
@@ -49,6 +55,7 @@ export interface AnalysisSummary {
   created_at: string;
   before?: { id?: string; collection?: string; datetime?: string };
   after?: { id?: string; collection?: string; datetime?: string };
+  after_datetime?: string | null; // the short list gives only this
   metrics?: Record<string, any>;
   data_quality?: Record<string, any>;
   fusion?: Record<string, any>;
@@ -169,7 +176,7 @@ export interface ObservationItem {
   region_id: string;
   reporter?: string;
   category: string;
-  note: string;
+  note: string | null; // null for visitors until an official has checked the report
   status: string;
   source: string;
   observed_at?: string;

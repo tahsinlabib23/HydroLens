@@ -81,8 +81,6 @@ let baselineLayer = null;
 let microzoneLayer = null;
 let osmWaterwayLayer = null;
 let osmWetlandLayer = null;
-let hydroRiversLayer = null;
-let hydroBasinsLayer = null;
 let adminBoundaryLayer = null;
 let liveSceneItems = [];
 let liveRadarItems = [];
@@ -96,7 +94,7 @@ let currentSpectralHistoryRegionId = null;
 let eventSpectralHistoryRequestId = 0;
 let currentEventSpectralHistory = null;
 let nisarExtractionAvailable = false;
-let observationAdminToken = '';
+let reviewerLoggedIn = false;
 let microzoneLookupRequestId = 0;
 let chirpsSelectedRange = null;
 let chirpsActionMessage = '';
@@ -215,7 +213,7 @@ function updateDossierPreview() {
       ? [formatAcquisitionDate(beforeDate), formatAcquisitionDate(afterDate)].filter(Boolean).join(' → ') || 'Acquisition dates unavailable'
       : 'No image pair selected';
     $('#dossier-size').textContent = latestLiveAnalysis ? 'See area table in report' : 'No paired screen yet';
-    $('#dossier-reference').textContent = 'OSM + HydroRIVERS context only · no parcel layer';
+    $('#dossier-reference').textContent = 'OSM waterways context only · no parcel layer';
     return;
   }
   const site = selectedSite();
@@ -590,35 +588,22 @@ $('#add-observation').addEventListener('click', openObservationForm);
 $('#view-observations').addEventListener('click', () => $('#observations').scrollIntoView({ behavior: 'smooth', block: 'center' }));
 $('#listen-button').addEventListener('click', () => speak(apiMode ? $('#bangla-advisory').textContent : selectedSite().bangla, 'bn-BD'));
 
-$('#enable-observation-review').addEventListener('click', () => {
-  const input = $('#observation-admin-token');
-  if (!input.value.trim()) {
-    $('#observation-review-status').textContent = 'Enter the API_ADMIN_TOKEN configured in the local .env.';
-    return;
-  }
-  observationAdminToken = input.value.trim();
-  input.value = '';
-  $('#observation-review-status').textContent = 'Token held in memory for this page; the API checks it when a review action is submitted.';
+// Officials log in on the main page; its cookie is sent with every request here too, and the server checks the role
+fetch('/api/v1/auth/me').then(r => r.json()).then(({ user }) => {
+  reviewerLoggedIn = Boolean(user && !user.must_change_password && ['upazila_reviewer', 'agency_admin'].includes(user.role));
+  if (!reviewerLoggedIn) return;
+  $('#observation-review-status').textContent = `Logged in as ${user.name}.`;
   loadLiveObservations();
   loadFieldMeasurements();
   if (latestLiveAnalysis?.id) loadFieldValidation(latestLiveAnalysis.id);
-});
-
-$('#clear-observation-review').addEventListener('click', () => {
-  observationAdminToken = '';
-  $('#observation-admin-token').value = '';
-  $('#observation-review-status').textContent = 'Reviewer token cleared from this page.';
-  loadLiveObservations();
-  loadFieldMeasurements();
-  if (latestLiveAnalysis?.id) loadFieldValidation(latestLiveAnalysis.id);
-});
+}).catch(() => {});
 
 $('#import-field-labels').addEventListener('click', async () => {
   const fileInput = $('#field-label-file');
   const file = fileInput.files?.[0];
   const status = $('#observation-review-status');
-  if (!observationAdminToken) {
-    status.textContent = 'Enable reviewer actions with the local API_ADMIN_TOKEN before importing labels.';
+  if (!reviewerLoggedIn) {
+    status.textContent = 'Log in as a reviewer on the main page before importing labels.';
     return;
   }
   if (!file) {
@@ -638,7 +623,7 @@ $('#import-field-labels').addEventListener('click', async () => {
     const validationRole = $('#field-validation-role').value;
     const response = await fetch(`/api/v1/observations/field-labels?region_id=${encodeURIComponent(activeSiteId)}&validation_role=${encodeURIComponent(validationRole)}`, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/geo+json', 'X-API-Admin-Token': observationAdminToken },
+      headers: { 'Content-Type': 'application/geo+json' },
       body: textContent
     });
     const result = await response.json();
@@ -659,8 +644,8 @@ $('#import-field-measurements').addEventListener('click', async () => {
   const status = $('#field-measurements-status');
   const fileInput = $('#field-measurements-file');
   const file = fileInput.files?.[0];
-  if (!observationAdminToken) {
-    status.textContent = 'Enable reviewer actions with the local API_ADMIN_TOKEN before importing measurements.';
+  if (!reviewerLoggedIn) {
+    status.textContent = 'Log in as a reviewer on the main page before importing measurements.';
     return;
   }
   if (!file) {
@@ -679,7 +664,7 @@ $('#import-field-measurements').addEventListener('click', async () => {
     JSON.parse(content);
     const response = await fetch(`/api/v1/measurements?region_id=${encodeURIComponent(activeSiteId)}`, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/geo+json', 'X-API-Admin-Token': observationAdminToken },
+      headers: { 'Content-Type': 'application/geo+json' },
       body: content
     });
     const result = await response.json();
@@ -697,8 +682,8 @@ $('#import-field-measurements').addEventListener('click', async () => {
 $('#field-measurement-list').addEventListener('click', async event => {
   const button = event.target.closest('[data-review-measurement]');
   if (!button) return;
-  if (!observationAdminToken) {
-    $('#field-measurements-status').textContent = 'Enable reviewer actions with the local API_ADMIN_TOKEN first.';
+  if (!reviewerLoggedIn) {
+    $('#field-measurements-status').textContent = 'Log in as a reviewer on the main page first.';
     return;
   }
   button.disabled = true;
@@ -706,7 +691,7 @@ $('#field-measurement-list').addEventListener('click', async event => {
   try {
     const response = await fetch(`/api/v1/measurements/${encodeURIComponent(button.dataset.reviewMeasurement)}/review`, {
       method: 'PATCH',
-      headers: { 'Content-Type': 'application/json', 'X-API-Admin-Token': observationAdminToken },
+      headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ status: button.dataset.reviewStatus })
     });
     const result = await response.json();
@@ -724,8 +709,8 @@ $('#import-microzones').addEventListener('click', async () => {
   const status = $('#microzone-import-status');
   const fileInput = $('#microzone-file');
   const file = fileInput.files?.[0];
-  if (!observationAdminToken) {
-    status.textContent = 'Enable reviewer actions with the local API_ADMIN_TOKEN before importing zones.';
+  if (!reviewerLoggedIn) {
+    status.textContent = 'Log in as a reviewer on the main page before importing zones.';
     return;
   }
   if (!file) {
@@ -759,7 +744,7 @@ $('#import-microzones').addEventListener('click', async () => {
     };
     const response = await fetch(`/api/v1/regions/${encodeURIComponent(activeSiteId)}/microzones`, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/geo+json', 'X-API-Admin-Token': observationAdminToken },
+      headers: { 'Content-Type': 'application/geo+json' },
       body: JSON.stringify(collection)
     });
     const result = await response.json();
@@ -779,8 +764,8 @@ $('#import-microzones').addEventListener('click', async () => {
 $('#observation-list').addEventListener('click', async event => {
   const button = event.target.closest('[data-review-observation]');
   if (!button) return;
-  if (!observationAdminToken) {
-    $('#observation-review-status').textContent = 'Enable reviewer actions with the local API_ADMIN_TOKEN first.';
+  if (!reviewerLoggedIn) {
+    $('#observation-review-status').textContent = 'Log in as a reviewer on the main page first.';
     return;
   }
   button.disabled = true;
@@ -788,7 +773,7 @@ $('#observation-list').addEventListener('click', async event => {
   try {
     const response = await fetch(`/api/v1/observations/${encodeURIComponent(button.dataset.reviewObservation)}`, {
       method: 'PATCH',
-      headers: { 'Content-Type': 'application/json', 'X-API-Admin-Token': observationAdminToken },
+      headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ status: button.dataset.reviewStatus })
     });
     const result = await response.json();
@@ -945,7 +930,7 @@ function dossierPDF() {
   const site = selectedSite();
   const canalMode = activeModule === 'canalwatch';
   const estimatedArea = 'No measurement available';
-  const referenceLayer = 'OSM + HydroRIVERS context only  |  no parcel layer';
+  const referenceLayer = 'OSM waterways context only  |  no parcel layer';
   const cyan = '0.22 0.43 0.37';
   const ink = '0.17 0.24 0.20';
   const muted = '0.43 0.51 0.45';
@@ -1152,7 +1137,7 @@ function renderLiveSummary() {
   $('#dossier-class').textContent = latestLiveAnalysis ? 'Preliminary, not verified' : 'No paired screen yet';
   $('#dossier-window').textContent = latestLiveAnalysis ? 'Selected image acquisition dates' : 'No image pair selected';
   $('#dossier-size').textContent = latestLiveAnalysis ? 'See area table in report' : 'No paired screen yet';
-  $('#dossier-reference').textContent = 'OSM + HydroRIVERS context only · no parcel layer';
+  $('#dossier-reference').textContent = 'OSM waterways context only · no parcel layer';
   $('#workspace-badge').innerHTML = apiRuntimeCurrent === false
     ? '<span class="demo-dot"></span> Live API · update pending'
     : '<span class="demo-dot"></span> Local API · public data mode';
@@ -1163,7 +1148,7 @@ function renderLiveSummary() {
 async function loadBangladeshBasemap() {
   if (!liveMap || bangladeshBasemapLoaded) return;
   try {
-    const response = await fetch('/api/v1/reference/bangladesh-basemap?v=20261123-08', { cache: 'no-store' });
+    const response = await fetch('/api/v1/reference/bangladesh-basemap?v=20261226-osm', { cache: 'no-store' });
     if (!response.ok) return;
     const data = await response.json();
     liveMap.setBasemap(data);
@@ -1785,7 +1770,7 @@ function applyLiveLayerVisibility() {
   if (!liveMap) return;
   const layerNames = [
     'aoi', 'baseline', 'microzones', 'osm-waterways', 'osm-wetlands',
-    'hydrorivers', 'hydrobasins', 'admin-boundaries',
+    'admin-boundaries',
     'water-loss', 'ml-prob', 'new-water', 'detail', 'high-vv'
   ];
   layerNames.forEach(name => {
@@ -1829,7 +1814,7 @@ async function updateLiveRegion() {
   [
     'aoi', 'water-loss', 'ml-prob', 'new-water', 'detail', 'high-vv',
     'baseline', 'microzones', 'osm-waterways', 'osm-wetlands',
-    'hydrorivers', 'hydrobasins', 'admin-boundaries'
+    'admin-boundaries'
   ].forEach(name => liveMap.removeLayer(name));
   const mlBar = $('#ml-classifier-bar');
   if (mlBar) { mlBar.hidden = true; mlBar.textContent = ''; }
@@ -1846,13 +1831,11 @@ async function updateLiveRegion() {
   }
   updateMapViewBadges();
   try {
-    const [baselineResponse, microzoneResponse, osmResponse, osmWetlandResponse, hydroRiversResponse, hydroBasinsResponse, adminResponse, analysesResponse] = await Promise.all([
+    const [baselineResponse, microzoneResponse, osmResponse, osmWetlandResponse, adminResponse, analysesResponse] = await Promise.all([
       fetch(`/api/v1/regions/${encodeURIComponent(requestedRegionId)}/legal-baselines`),
       fetch(`/api/v1/regions/${encodeURIComponent(requestedRegionId)}/microzones`),
       fetch(`/api/v1/reference/osm-waterways/${encodeURIComponent(requestedRegionId)}/geojson`),
       fetch(`/api/v1/reference/osm-wetlands/${encodeURIComponent(requestedRegionId)}/geojson`),
-      fetch(`/api/v1/reference/hydrorivers/${encodeURIComponent(requestedRegionId)}/geojson`),
-      fetch(`/api/v1/reference/hydrobasins/${encodeURIComponent(requestedRegionId)}/geojson`),
       fetch(`/api/v1/reference/admin-boundaries/${encodeURIComponent(requestedRegionId)}`),
       fetch(`/api/v1/analyses?region_id=${encodeURIComponent(requestedRegionId)}&limit=200&summary_only=true`)
     ]);
@@ -1928,46 +1911,6 @@ async function updateLiveRegion() {
               ? `<br>OSM polygon footprint ${mappedArea.toFixed(1)} km²; Sreenagar Upazila's page states 136 km² for Arial Beel. These extents differ; the OSM polygon may be incomplete or use a narrower mapped extent.`
               : '';
             return `${escapeHTML(properties.name_en || properties.name || 'Mapped wetland')} · contributor-mapped OpenStreetMap polygon${properties.osm_id ? ` · way ${escapeHTML(properties.osm_id)}` : ''}${areaNote}<br>© OpenStreetMap contributors · ODbL · reference only, not an official wetland or cadastral boundary${properties.official_context_url ? `<br><a href="${escapeHTML(properties.official_context_url)}" target="_blank" rel="noopener noreferrer">Open official area reference</a>` : ''}`;
-          }
-        });
-      }
-    }
-    if (hydroRiversResponse.ok) {
-      const hydroRiversData = await hydroRiversResponse.json();
-      if (hydroRiversData.features?.length) {
-        liveMap.setLayer('hydrorivers', hydroRiversData, {
-          zIndex: 32,
-          style: feature => {
-            const order = Number(feature.properties?.ORD_STRA || 4);
-            const weight = order >= 8 ? 4.8 : order >= 7 ? 3.8 : order >= 6 ? 3.0 : 2.2;
-            return { color: '#257690', weight, opacity: .88, casingColor: '#b9dce3', casingWeight: 3.2 };
-          },
-          tooltip: feature => {
-            const order = Number(feature.properties?.ORD_STRA);
-            return `HydroRIVERS reach ${feature.properties?.HYRIV_ID || ''}${Number.isFinite(order) && order > 0 ? ` · order ${order}` : ''}`;
-          },
-          popup: feature => {
-            const properties = feature.properties || {};
-            const order = Number(properties.ORD_STRA);
-            const orderText = Number.isFinite(order) && order > 0 ? ` · Strahler order ${order}` : '';
-            return `HydroRIVERS v1 major-river channel · reach ${escapeHTML(properties.HYRIV_ID || '')}${orderText}<br>HydroSHEDS source · ~500 m source resolution · not an urban canal, engineered drain, or validated flow model.`;
-          }
-        });
-      }
-    }
-    if (hydroBasinsResponse.ok) {
-      const hydroBasinsData = await hydroBasinsResponse.json();
-      if (hydroBasinsData.features?.length) {
-        liveMap.setLayer('hydrobasins', hydroBasinsData, {
-          zIndex: 12,
-          style: { color: '#566d89', weight: 1.2, opacity: .8, fillColor: '#8aa1bd', fillOpacity: .045, dashArray: '4 3' },
-          popup: feature => {
-            const properties = feature.properties || {};
-            const subArea = Number(properties.SUB_AREA);
-            const upstreamArea = Number(properties.UP_AREA);
-            const areaText = Number.isFinite(subArea) ? `${subArea.toLocaleString(undefined, { maximumFractionDigits: 1 })} km² sub-basin` : 'area unavailable';
-            const upstreamText = Number.isFinite(upstreamArea) ? `${upstreamArea.toLocaleString(undefined, { maximumFractionDigits: 1 })} km² source-reported upstream area` : 'upstream area unavailable';
-            return `HydroBASINS v1c level 12 · basin ${escapeHTML(properties.HYBAS_ID || '')} · ${areaText} · ${upstreamText} · downstream ID ${escapeHTML(properties.NEXT_DOWN ?? '')}<br>Regional routing context at ~500 m source scale; not local canal drainage or a flood-impact model.`;
           }
         });
       }
@@ -2083,7 +2026,7 @@ async function updateLiveRegion() {
 
 function renderProviders(statuses) {
   const labels = { satellite_catalog: 'Sentinel + Landsat catalog', nisar: 'NISAR L-band imagery', jrc_surface_water: 'JRC water history', jrc_water_history: 'JRC water chronology', jrc_water_persistence: 'Observed non-water streaks', soilgrids: 'SoilGrids soil context', terrain: 'Copernicus DEM terrain context',
-    osm_waterways: 'Mapped OpenStreetMap waterways', osm_wetlands: 'Mapped OpenStreetMap wetlands', hydrorivers: 'HydroRIVERS major-river context', hydrobasins: 'HydroBASINS sub-basin context', weather: 'Weather model', glofas: 'Copernicus GloFAS river-flow forecast', glofas_openmeteo: 'GloFAS discharge context · Open-Meteo', ffwc: 'FFWC / BWDB gauge', barc_climate: 'BARC Climate Information System · BMD daily weather', earth_engine: 'Google Earth Engine',
+    osm_waterways: 'Mapped OpenStreetMap waterways', osm_wetlands: 'Mapped OpenStreetMap wetlands', weather: 'Weather model', glofas: 'Copernicus GloFAS river-flow forecast', glofas_openmeteo: 'GloFAS discharge context · Open-Meteo', ffwc: 'FFWC / BWDB gauge', barc_climate: 'BARC Climate Information System · BMD daily weather', earth_engine: 'Google Earth Engine',
     deep_models: 'Deep learning models', crop_calendar: 'BAMIS calendar references', bwdb_hydrology_archive: 'BWDB historical water levels', chirps_rainfall: 'CHIRPS historical rainfall', administrative_boundaries: 'geoBoundaries ADM3/ADM4 context',
     cadastral: 'Parcel boundaries', telephony: 'Twilio Voice', sms: 'SMS gateway adapter' };
   const glofasReference = {
@@ -2109,22 +2052,18 @@ function renderProviders(statuses) {
     documentation_url: 'https://open-meteo.com/en/docs/flood-api',
     terms_url: 'https://open-meteo.com/en/terms',
     license_url: 'https://open-meteo.com/en/licence',
-    notice: 'Open-Meteo non-commercial terms have been accepted. The nominal returned-cell footprints overlap local HydroRIVERS major-river reaches, but that coarse geometry does not confirm GloFAS model-grid identity. The response omits the GloFAS sub-version, and the sampled daily discharge values remain unexplained for Jamuna main-channel context; HydroRIVERS averages are not same-date validation. No values are shown until the exact cell and version are independently reviewed.'
+    notice: 'Open-Meteo non-commercial terms have been accepted. Coarse nominal returned-cell footprints do not confirm GloFAS model-grid identity. The response omits the GloFAS sub-version, and the sampled daily discharge values remain unexplained for Jamuna main-channel context. No values are shown until the exact cell and version are independently reviewed.'
   };
   const providerStatuses = { ...statuses, barc_climate: statuses.barc_climate || barcClimateReference };
   $('#provider-grid').innerHTML = Object.entries(providerStatuses).map(([key, item]) => {
     const available = ['available', 'fallback_available', 'partial'].includes(item.status);
     const state = key === 'glofas_openmeteo'
       ? item.cell_mapping_validated ? 'Available on demand' : item.terms_accepted ? 'Model point review required' : 'Terms review required'
-      : item.status === 'reference_only' ? 'References only' : item.status === 'fallback_available' ? 'Backup model' : item.status === 'partial' ? 'Partial coverage' : item.status === 'stale_fallback' ? 'Using recent cache' : item.status === 'temporarily_unavailable' ? 'Temporarily unavailable' : key === 'nisar' && available ? 'Search enabled' : ['jrc_surface_water', 'jrc_water_history', 'jrc_water_persistence', 'soilgrids', 'terrain', 'osm_waterways', 'osm_wetlands', 'hydrorivers', 'hydrobasins'].includes(key) && available ? 'Local data ready' : key === 'administrative_boundaries' && available ? 'Regional context' : key === 'ffwc' && !available ? 'API gated' : key === 'administrative_boundaries' && !available ? 'Optional download' : key === 'cadastral' && !available ? 'Skipped by owner' : available ? 'Connected' : 'Setup needed';
+      : item.status === 'reference_only' ? 'References only' : item.status === 'fallback_available' ? 'Backup model' : item.status === 'partial' ? 'Partial coverage' : item.status === 'stale_fallback' ? 'Using recent cache' : item.status === 'temporarily_unavailable' ? 'Temporarily unavailable' : key === 'nisar' && available ? 'Search enabled' : ['jrc_surface_water', 'jrc_water_history', 'jrc_water_persistence', 'soilgrids', 'terrain', 'osm_waterways', 'osm_wetlands'].includes(key) && available ? 'Local data ready' : key === 'administrative_boundaries' && available ? 'Regional context' : key === 'ffwc' && !available ? 'API gated' : key === 'administrative_boundaries' && !available ? 'Optional download' : key === 'cadastral' && !available ? 'Skipped by owner' : available ? 'Connected' : 'Setup needed';
     const detail = key === 'cadastral'
-      ? 'DLRS maps are out of scope. Free OSM waterways, HydroRIVERS major-river context, geoBoundaries regional context, and approximate AOIs are context only; no parcel or legal boundary is loaded.'
+      ? 'DLRS maps are out of scope. Free OSM waterways, geoBoundaries regional context, and approximate AOIs are context only; no parcel or legal boundary is loaded.'
       : key === 'administrative_boundaries'
         ? `${item.notice || 'Free regional boundary context is optional.'} ${item.attribution || ''}`
-        : key === 'hydrorivers'
-          ? `${item.notice || ''} HydroRIVERS v1 © World Wildlife Fund, Inc. (2006–2022), used under license.`
-        : key === 'hydrobasins'
-          ? `${item.notice || ''} ${item.attribution || ''}`
         : key === 'ffwc' && !available
           ? `${item.notice || 'Registered official API access is not configured.'} ${/fee|cost|free/i.test(item.notice || '') ? '' : 'The portal does not publish its fees; confirm access is free. No paid access or data order is authorized.'} Public official pages are linked below for manual review.`
           : key === 'bwdb_hydrology_archive'
@@ -2141,11 +2080,7 @@ function renderProviders(statuses) {
     const openMeteoFloodActions = key === 'glofas_openmeteo'
       ? `<div class="provider-actions"><a href="/glofas-cell-review">Open Jamuna model-cell review map</a><a href="${escapeHTML(item.documentation_url || openMeteoFloodReference.documentation_url)}" target="_blank" rel="noopener noreferrer">Flood API documentation</a><a href="${escapeHTML(item.terms_url || openMeteoFloodReference.terms_url)}" target="_blank" rel="noopener noreferrer">${item.terms_accepted ? 'Open non-commercial terms' : 'Review non-commercial terms'}</a><a href="${escapeHTML(item.license_url || openMeteoFloodReference.license_url)}" target="_blank" rel="noopener noreferrer">Read data attribution license</a></div>`
       : '';
-    const mapActions = key === 'hydrorivers'
-      ? `<div class="provider-actions"><a href="${escapeHTML(item.source_url || 'https://www.hydrosheds.org/products/hydrorivers')}" target="_blank" rel="noopener noreferrer">Open HydroRIVERS source</a><a href="${escapeHTML(item.license_url || 'https://data.hydrosheds.org/file/technical-documentation/HydroSHEDS_TechDoc_v1_4.pdf')}" target="_blank" rel="noopener noreferrer">Read HydroSHEDS license</a></div><details class="provider-station-reference"><summary>Required HydroSHEDS attribution</summary><small>${escapeHTML(item.attribution || '')}</small></details>`
-      : key === 'hydrobasins'
-        ? `<div class="provider-actions"><a href="${escapeHTML(item.source_url || 'https://www.hydrosheds.org/products/hydrobasins')}" target="_blank" rel="noopener noreferrer">Open HydroBASINS source</a><a href="${escapeHTML(item.license_url || 'https://data.hydrosheds.org/file/technical-documentation/HydroSHEDS_TechDoc_v1_4.pdf')}" target="_blank" rel="noopener noreferrer">Read HydroSHEDS license</a></div><details class="provider-station-reference"><summary>HydroBASINS attribution and citation</summary><small>${escapeHTML(item.attribution || '')}</small></details>`
-      : key === 'bwdb_hydrology_archive'
+    const mapActions = key === 'bwdb_hydrology_archive'
       ? `<div class="provider-actions"><a href="${escapeHTML(item.portal_url)}" target="_blank" rel="noopener noreferrer">Open BWDB station archive</a><a href="${escapeHTML(item.recent_view_url || 'https://hydrology.bwdb.gov.bd/index.php?pagetitle=water_level_data_view')}" target="_blank" rel="noopener noreferrer">Open recent water-level view</a><a href="${escapeHTML(item.summary_url)}" target="_blank" rel="noopener noreferrer">Open station date summary</a><a href="${escapeHTML(item.availability_url)}" target="_blank" rel="noopener noreferrer">Check historical coverage</a><a href="${escapeHTML(item.realtime_availability_url)}" target="_blank" rel="noopener noreferrer">Check real-time coverage</a><a href="${escapeHTML(item.rate_url || 'https://hydrology.bwdb.gov.bd/index.php?id=225&pagetitle=rate_of_data&subid=131')}" target="_blank" rel="noopener noreferrer">Check data rates</a><a href="${escapeHTML(item.registration_url || 'https://hydrology.bwdb.gov.bd/index.php?id=76&pagetitle=registration&subid=131')}" target="_blank" rel="noopener noreferrer">View portal registration fee · ৳${escapeHTML(item.registration_fee_bdt ?? 200)}</a></div>`
       : key === 'glofas'
       ? `<div class="provider-actions"><a href="/glofas-cell-review">Open Bangladesh Jamuna grid review</a><a href="${escapeHTML(item.api_setup_url || glofasReference.api_setup_url)}" target="_blank" rel="noopener noreferrer">Optional: set up EWDS for Jamuna review</a><a href="${escapeHTML(item.dataset_url || glofasReference.dataset_url)}" target="_blank" rel="noopener noreferrer">Open EWDS forecast dataset</a><a href="${escapeHTML(item.terms_url || glofasReference.terms_url)}" target="_blank" rel="noopener noreferrer">Read CEMS-FLOODS licence</a></div>`
@@ -2322,8 +2257,8 @@ async function loadImergRainfall() {
 
 async function refreshImergRainfallData(button) {
   const status = $('#imerg-refresh-status');
-  if (!observationAdminToken) {
-    if (status) status.textContent = 'Enter the local API_ADMIN_TOKEN under Field observations → Reviewer tools first.';
+  if (!reviewerLoggedIn) {
+    if (status) status.textContent = 'Log in as a reviewer on the main page first.';
     return;
   }
   const regionId = activeSiteId;
@@ -2331,7 +2266,7 @@ async function refreshImergRainfallData(button) {
   if (status) status.textContent = 'Requesting the recent NASA daily granules…';
   try {
     const response = await fetch(`/api/v1/reference/satellite-rainfall/${encodeURIComponent(regionId)}/jobs`, {
-      method: 'POST', headers: { 'X-API-Admin-Token': observationAdminToken }
+      method: 'POST', headers: {}
     });
     const created = await response.json();
     if (!response.ok) throw new Error(typeof created.detail === 'string' ? created.detail : 'NASA rainfall refresh was rejected.');
@@ -2413,8 +2348,8 @@ async function loadChirpsRainfall() {
 
 async function refreshChirpsRainfall(button) {
   const status = $('#chirps-load-status');
-  if (!observationAdminToken) {
-    if (status) status.textContent = 'Enter the local API_ADMIN_TOKEN under Field observations → Reviewer tools first.';
+  if (!reviewerLoggedIn) {
+    if (status) status.textContent = 'Log in as a reviewer on the main page first.';
     return;
   }
   const start = $('#chirps-start-date')?.value;
@@ -2430,7 +2365,7 @@ async function refreshChirpsRainfall(button) {
   try {
     const response = await fetch(`/api/v1/reference/chirps-rainfall/${encodeURIComponent(activeSiteId)}/jobs`, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json', 'X-API-Admin-Token': observationAdminToken },
+      headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ start_date: start, end_date: end }),
     });
     const created = await response.json();
@@ -3110,7 +3045,7 @@ async function loadLiveObservations() {
       const location = coordinates?.length >= 2
         ? `${Number(coordinates[1]).toFixed(5)}, ${Number(coordinates[0]).toFixed(5)}${item.accuracy_m ? ` · GPS ±${Math.round(item.accuracy_m)} m` : ''}`
         : ['Polygon', 'MultiPolygon'].includes(geometry?.type) ? `Mapped area · ${geometry.type}` : 'Location not supplied';
-      const reviewActions = observationAdminToken
+      const reviewActions = reviewerLoggedIn
         ? [['field_verified', 'Field verified'], ['not_verified', 'Not verified'], ['duplicate', 'Duplicate'], ['pending_review', 'Reopen']]
           .filter(([status]) => status !== item.status)
           .map(([status, label]) => `<button type="button" data-review-observation="${escapeHTML(item.id)}" data-review-status="${status}">${label}</button>`).join('')
@@ -3120,7 +3055,7 @@ async function loadLiveObservations() {
       const zoneLabel = item.microzone_code
         ? ` · ${item.microzone_code} · ${item.microzone_label || ''} · zone source: ${item.microzone_source || 'operator supplied'}`
         : '';
-      return `<div class="observation-item"><div class="obs-avatar green-avatar">${escapeHTML(initials || 'FD')}</div><div class="obs-body"><div class="obs-name-line"><strong>${escapeHTML(reporter)}</strong><span class="verified-label"><i></i> ${escapeHTML(item.status.replaceAll('_', ' '))}</span><time>${escapeHTML(time)} · ${hasObservationTime ? 'observed' : 'reported'}</time></div><p>${escapeHTML(item.note)}</p><div class="obs-location">${escapeHTML(item.category.replaceAll('_', ' '))} · ${escapeHTML(item.source)}${escapeHTML(roleLabel)} · ${escapeHTML(location)}${escapeHTML(zoneLabel)}</div>${reviewControls}</div></div>`;
+      return `<div class="observation-item"><div class="obs-avatar green-avatar">${escapeHTML(initials || 'FD')}</div><div class="obs-body"><div class="obs-name-line"><strong>${escapeHTML(reporter)}</strong><span class="verified-label"><i></i> ${escapeHTML(item.status.replaceAll('_', ' '))}</span><time>${escapeHTML(time)} · ${hasObservationTime ? 'observed' : 'reported'}</time></div><p>${escapeHTML(item.note ?? 'The note is shown after an official checks this report.')}</p><div class="obs-location">${escapeHTML(item.category.replaceAll('_', ' '))} · ${escapeHTML(item.source)}${escapeHTML(roleLabel)} · ${escapeHTML(location)}${escapeHTML(zoneLabel)}</div>${reviewControls}</div></div>`;
     }).join('');
   } catch (error) { console.warn('Observation list is unavailable.', error); }
 }
@@ -3162,7 +3097,7 @@ async function loadFieldMeasurements() {
         item.datum ? `datum ${item.datum}` : '',
         item.duration_minutes != null ? `${item.duration_minutes} min accumulation` : ''
       ].filter(Boolean).map(escapeHTML).join(' · ');
-      const reviewActions = observationAdminToken
+      const reviewActions = reviewerLoggedIn
         ? [['field_verified', 'Field verified'], ['not_verified', 'Not verified'], ['duplicate', 'Duplicate'], ['pending_review', 'Reopen']]
           .filter(([reviewStatus]) => reviewStatus !== item.status)
           .map(([reviewStatus, label]) => `<button type="button" data-review-measurement="${escapeHTML(item.id)}" data-review-status="${reviewStatus}">${label}</button>`).join('')
@@ -3199,7 +3134,7 @@ async function loadFieldValidation(analysisId) {
           : 'Metrics below use only the saved water screen and the designated holdout set.';
     const optical = latestLiveAnalysis?.id === analysisId && latestLiveAnalysis?.result?.after?.collection !== 'sentinel-1-rtc';
     const calibrationControl = optical
-      ? observationAdminToken
+      ? reviewerLoggedIn
         ? `<div class="calibration-actions"><button class="outline-button" type="button" data-calibrate-mndwi="${escapeHTML(analysisId)}">Propose MNDWI threshold from calibration labels</button><span data-calibration-result aria-live="polite"></span></div>`
         : '<small>Enable reviewer actions to propose an MNDWI threshold from calibration labels.</small>'
       : '';
@@ -3214,15 +3149,15 @@ $('#field-validation-summary').addEventListener('click', async event => {
   if (!button) return;
   const analysisId = button.dataset.calibrateMndwi;
   const resultNode = button.parentElement.querySelector('[data-calibration-result]');
-  if (!observationAdminToken) {
-    resultNode.textContent = 'Enable reviewer actions with the local API_ADMIN_TOKEN first.';
+  if (!reviewerLoggedIn) {
+    resultNode.textContent = 'Log in as a reviewer on the main page first.';
     return;
   }
   button.disabled = true;
   resultNode.textContent = 'Using calibration-role labels to propose a threshold…';
   try {
     const response = await fetch(`/api/v1/analyses/${encodeURIComponent(analysisId)}/calibration/mndwi`, {
-      method: 'POST', headers: { 'X-API-Admin-Token': observationAdminToken }
+      method: 'POST', headers: {}
     });
     const result = await response.json();
     if (!response.ok) throw new Error(result.detail || 'Could not build a calibration proposal.');
@@ -4153,8 +4088,8 @@ $('#save-drawn-microzone')?.addEventListener('click', async () => {
   const fc = buildDrawnMicrozoneGeoJSON();
   if (!fc) return;
   const status = $('#draw-microzone-status');
-  if (!reviewerAdminToken) {
-    status.textContent = 'Enable review actions with your local API_ADMIN_TOKEN first, or use “Download drawn GeoJSON”.';
+  if (!reviewerLoggedIn) {
+    status.textContent = 'Log in as a reviewer on the main page first, or use “Download drawn GeoJSON”.';
     return;
   }
   stopMicrozoneDrawing();
@@ -4162,7 +4097,7 @@ $('#save-drawn-microzone')?.addEventListener('click', async () => {
   try {
     const response = await fetch(`/api/v1/regions/${encodeURIComponent(activeSiteId)}/microzones`, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json', 'X-API-Admin-Token': reviewerAdminToken },
+      headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(fc)
     });
     const result = await response.json();

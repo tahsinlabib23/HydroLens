@@ -2,7 +2,6 @@
 from __future__ import annotations
 
 import json
-import math
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
@@ -17,7 +16,7 @@ from shapely.geometry import mapping, shape as shape_geometry
 from shapely.ops import transform as transform_geometry
 
 from . import settings, terrain
-from .geo import geodesic_area_m2, polygon_area_properties
+from .geo import polygon_area_properties
 
 MODELS_DIR = settings.DATA_DIR / "models"
 ML_CACHE_DIR = settings.DATA_DIR / "cache" / "ml_predictions"

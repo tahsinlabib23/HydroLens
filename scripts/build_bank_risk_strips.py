@@ -27,7 +27,6 @@ from pathlib import Path
 import numpy as np
 import rasterio
 from rasterio.warp import transform as warp_transform
-from scipy import ndimage
 
 ROOT = Path(__file__).resolve().parents[1]
 for p in (ROOT, ROOT / "scripts"):

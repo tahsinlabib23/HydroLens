@@ -33,6 +33,8 @@ LABELS = REAL + NOT + ("notwater", "unclear")
 FIELD_CATEGORY = {"bare_fill": "filled", "built_surface": "filled", "vegetation_covered_waterway": "choked",
                   "open_water": "water", "seasonal_waterway": "field", "unchanged_reference": "water"}
 MAX_ACCURACY_M = 30.0
+# not a fair sample: picked by the pond model itself, or found by eye while checking. Train on them, never score on them
+TRAIN_ONLY_STRATA = {"queue_flagged", "visual_found"}
 POND_HA = (0.3, 100.0)
 COLUMNS = ["vid", "site", "lon", "lat", "label", "decided_by", "label_history", "stratum", "before_date", "after_date",
            "analysis_id", "water_body_ha", "used_by", "blind_review", "accuracy_m", "observed_at"]

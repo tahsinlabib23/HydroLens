@@ -8,7 +8,7 @@
                        model, it may have seen older points from the same site; holding out whole sites here
                        would handicap only the candidate)
    compared at the same flagged share (top 20 %), with a 95 % bootstrap over sites.
-   Points from the model's own flagged spots (stratum queue_flagged, build_review_queue.py --flagged) are used for
+   Points from the model's own flagged spots (stratum queue_flagged, build_review_queue.py --flagged) and spots found by eye (visual_found) are used for
    training only: the model picked them, so scoring on them would be unfair. They never count in any score.
 3. Also reports the candidate's leave-one-site-out score on all points, next to the current model's recorded one.
 4. Recommends PROMOTE only if there are enough new points (>= 30, >= 8 real) and the candidate is not worse on them
@@ -49,7 +49,7 @@ EVAL_DIR = settings.DATA_DIR / "evaluations" / "pond_loss"
 USED = tst.LAB / "pond_loss_used_vids.json"
 SHARE = 0.2
 MIN_NEW, MIN_NEW_REAL = 30, 8
-TRAIN_ONLY_STRATA = {"queue_flagged"}  # picked by the model itself: train on them, never score on them
+TRAIN_ONLY_STRATA = ground_truth.TRAIN_ONLY_STRATA
 
 
 def load_points() -> dict:

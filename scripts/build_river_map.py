@@ -347,7 +347,14 @@ def write_pmtiles(path: Path, tiles: dict[tuple[int, int, int], bytes], metadata
                        *(round(v * 1e7) for v in bb.BBOX), 7, round(90.36 * 1e7), round(23.7 * 1e7))
     tmp = path.with_suffix(".part")
     tmp.write_bytes(head + root + meta + leaves + blob)
-    tmp.replace(path)
+    for attempt in range(6):  # Windows refuses while the app is sending the old file to a browser
+        try:
+            tmp.replace(path)
+            return
+        except PermissionError:
+            if attempt == 5:
+                raise
+            time.sleep(5)
 
 
 def main() -> None:

@@ -34,7 +34,7 @@ def _resolve_region(region_id: str) -> dict:
 @router.get("/api/v1/forecasts/canal-fill/{region_id}")
 def get_canal_fill_forecast(region_id: str):
     region = _resolve_region(region_id)
-    result = canal_fill_forecast.forecast_region(region)
+    result = canal_fill_forecast.cached_forecast(region)
     forecast_log.record("canal_fill", region["id"], result)
     return result
 

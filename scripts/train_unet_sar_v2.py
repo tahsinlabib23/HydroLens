@@ -11,7 +11,6 @@ Reuses cached 2021 tiles in .data/cache/tiles_v4/{train,val,test} with zero down
 """
 from __future__ import annotations
 
-import copy
 import ctypes
 import json
 import os

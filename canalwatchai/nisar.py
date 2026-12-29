@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import importlib.util
 import os
 import netrc
 import re
@@ -59,16 +60,9 @@ def earthdata_configured() -> bool:
 
 
 def provider_status() -> dict[str, Any]:
-    try:
-        _earthaccess()
-        client_installed = True
-    except RuntimeError:
-        client_installed = False
-    try:
-        import harmony  # noqa: F401
-        subset_client_installed = True
-    except ImportError:
-        subset_client_installed = False
+    # only looks whether they are installed: loading them takes seconds
+    client_installed = importlib.util.find_spec("earthaccess") is not None
+    subset_client_installed = importlib.util.find_spec("harmony") is not None
     if not client_installed:
         return {"status": "needs_client", "configured": False,
                 "notice": "Install the current project requirements to enable public NASA CMR discovery."}

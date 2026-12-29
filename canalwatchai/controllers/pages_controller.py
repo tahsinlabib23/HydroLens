@@ -29,7 +29,8 @@ def frontend_asset(asset_path: str) -> FileResponse:
     target = (assets_root / asset_path).resolve()
     if assets_root not in target.parents or not target.is_file():
         return views.render_file_view("frontend/dist/assets/" + asset_path, not_found_detail="Frontend asset not found.")
-    return FileResponse(target)
+    # the build puts a new code in the name whenever a file changes, so a browser can keep its copy
+    return FileResponse(target, headers={"Cache-Control": "public, max-age=31536000, immutable"})
 
 
 @router.get("/guide/field-validation", response_class=Response)

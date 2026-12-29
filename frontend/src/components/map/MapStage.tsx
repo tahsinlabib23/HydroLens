@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import {
   ChevronLeft,
   ChevronRight,
@@ -22,7 +22,7 @@ import type {
   RegionItem,
   SearchRegionResult,
 } from '../../types/canalwatch';
-import { dhakaIsoDate, formatHectares, toBnDigits } from '../../utils/format';
+import { dhakaIsoDate, formatHectares, pictureDate, strongPondWarnings, toBnDigits } from '../../utils/format';
 import { chosenMapEngine } from './mapEngine.ts';
 import { UI_TEXT, type UiLang } from '../../utils/i18n';
 import { BangladeshMap, type BangladeshMapHandle, type MapDrawMode } from './BangladeshMap';
@@ -44,8 +44,6 @@ interface MapStageProps {
   mlStatusNote: string | null;
   osmWaterways: GeoJSON.FeatureCollection | null;
   osmWetlands: GeoJSON.FeatureCollection | null;
-  hydroRivers: GeoJSON.FeatureCollection | null;
-  hydroBasins: GeoJSON.FeatureCollection | null;
   realErosion: GeoJSON.FeatureCollection | null;
   cegisHotspots: GeoJSON.FeatureCollection | null;
   cegis2026: any;
@@ -77,7 +75,6 @@ const QUICK_CHIPS: Array<{ key: LayerKey; label: string; bn: string }> = [
   { key: 'canal-fill-risk', label: 'Canals may shrink (12 mo, experimental)', bn: 'খাল সরু হওয়ার ঝুঁকি (১২ মাস, পরীক্ষামূলক)' },
   { key: 'pond-loss', label: 'Ponds that lost water', bn: 'পানি হারানো পুকুর' },
   { key: 'osm-waterways', label: 'Canals', bn: 'খাল' },
-  { key: 'hydrorivers', label: 'Main rivers', bn: 'প্রধান নদী' },
   { key: 'detail', label: 'Filled or plants', bn: 'ভরাট না গাছপালা' },
   { key: 'microzones', label: 'Watch zones', bn: 'নজরদারি এলাকা' },
 ];
@@ -91,8 +88,6 @@ const ALL_LAYER_LABELS: Array<{ key: LayerKey; label: string; bn: string }> = [
   { key: 'aoi', label: 'Outline of the watched area', bn: 'নজরদারি এলাকার সীমারেখা' },
   { key: 'osm-waterways', label: 'Mapped canals and khals', bn: 'মানচিত্রে থাকা খাল' },
   { key: 'osm-wetlands', label: 'Mapped wetlands and haors', bn: 'মানচিত্রে থাকা জলাভূমি ও হাওর' },
-  { key: 'hydrorivers', label: 'Main rivers (outline)', bn: 'প্রধান নদী (রেখা)' },
-  { key: 'hydrobasins', label: 'River catchment areas', bn: 'নদীর অববাহিকা' },
   { key: 'real-erosion', label: 'Past riverbank erosion, 2000–2019 (measured)', bn: 'আগের নদীভাঙন, ২০০০–২০১৯ (মাপা)' },
   { key: 'cegis-hotspots', label: 'Erosion hotspots predicted by CEGIS (Jamuna)', bn: 'সিইজিআইএস-এর ভাঙন-প্রবণ এলাকা (যমুনা)' },
   { key: 'cegis-2026', label: 'CEGIS 2026 erosion forecast (official, by upazila)', bn: 'সিইজিআইএস ২০২৬ ভাঙন পূর্বাভাস (সরকারি, উপজেলা অনুযায়ী)' },
@@ -121,8 +116,6 @@ export function MapStage({
   mlStatusNote,
   osmWaterways,
   osmWetlands,
-  hydroRivers,
-  hydroBasins,
   realErosion,
   cegisHotspots,
   cegis2026,
@@ -151,9 +144,11 @@ export function MapStage({
   const [searchResults, setSearchResults] = useState<SearchRegionResult[]>([]);
   const [layersOpen, setLayersOpen] = useState(false);
   const [playing, setPlaying] = useState(false);
+  const [showWeakPonds, setShowWeakPonds] = useState(false);
+  const ponds = useMemo(() => strongPondWarnings(pondLoss), [pondLoss]);
 
   const orderedAnalyses = [...analyses].sort((a, b) =>
-    String(a.after?.datetime || a.created_at).localeCompare(String(b.after?.datetime || b.created_at))
+    pictureDate(a).localeCompare(pictureDate(b))
   );
   const currentIdx = Math.max(
     0,
@@ -178,6 +173,15 @@ export function MapStage({
     }
     setSearchResults(mapRef.current?.searchRegions(q, 8) || []);
     setSearchTried(true);
+  };
+
+  const openSearchResult = (item: SearchRegionResult) => {
+    mapRef.current?.focusRegionResult(item);
+    setSearchQuery(item.name);
+    setSearchResults([]);
+    setSearchTried(false);
+    // a place without saved checks: show it on the country map, not under the old place's results
+    onViewPlace?.(item.kind === 'pilot' ? null : item);
   };
 
   const t = UI_TEXT[lang];
@@ -217,6 +221,11 @@ export function MapStage({
               type="search"
               value={searchQuery}
               onChange={(e) => handleSearchChange(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.nativeEvent.isComposing) return; // still writing a Bangla letter
+                if (e.key === 'Enter' && searchResults.length) openSearchResult(searchResults[0]);
+                if (e.key === 'Escape') handleSearchChange('');
+              }}
               placeholder={t.searchPlaceholder}
               aria-label={t.searchPlaceholder}
               className="h-10 pl-9 pr-3 w-52 sm:w-60 text-sm rounded-xl border border-surface-line bg-surface-sunk focus:bg-white focus:border-brand-600"
@@ -236,14 +245,7 @@ export function MapStage({
                   <button
                     key={`${item.name}-${idx}`}
                     type="button"
-                    onClick={() => {
-                      mapRef.current?.focusRegionResult(item);
-                      setSearchQuery(item.name);
-                      setSearchResults([]);
-                      setSearchTried(false);
-                      // a place without saved checks: show it on the country map, not under the old place's results
-                      onViewPlace?.(item.kind === 'pilot' ? null : item);
-                    }}
+                    onClick={() => openSearchResult(item)}
                     className="w-full text-left px-3 py-2 hover:bg-brand-50 border-b border-slate-100 last:border-0"
                   >
                     <div className="text-sm font-semibold text-slate-900">{item.name}</div>
@@ -381,15 +383,13 @@ viewedPlace={viewedPlace}
           mlGeoJson={mlGeoJson}
           osmWaterways={osmWaterways}
           osmWetlands={osmWetlands}
-          hydroRivers={hydroRivers}
-          hydroBasins={hydroBasins}
           realErosion={realErosion}
           cegisHotspots={cegisHotspots}
           cegis2026={cegis2026}
           erosionProb={erosionProb}
           bankRisk={bankRisk}
           canalFillRisk={canalFillRisk}
-          pondLoss={pondLoss}
+          pondLoss={showWeakPonds ? pondLoss : ponds.layer}
           adminBoundaries={adminBoundaries}
           microzones={microzones}
           observations={observations}
@@ -410,8 +410,9 @@ viewedPlace={viewedPlace}
         </div>
 
         {/* Date & Area Comparison Banner (Pilot View) */}
+        <div className="absolute top-12 left-3 z-10 flex flex-col items-start gap-1.5 max-w-[calc(100%-110px)] pointer-events-none">
         {mapViewMode === 'pilot' && selectedAnalysis && (
-          <div className="absolute top-12 left-3 z-10 inline-flex flex-wrap items-center gap-x-2.5 gap-y-1 max-w-[calc(100%-110px)] px-3 py-1.5 rounded-lg bg-white/95 border border-emerald-950/15 shadow-sm text-xs font-semibold pointer-events-none">
+          <div className="inline-flex flex-wrap items-center gap-x-2.5 gap-y-1 px-3 py-1.5 rounded-lg bg-white/95 border border-emerald-950/15 shadow-sm text-xs font-semibold pointer-events-none">
             <span className="text-slate-900">
               {dhakaIsoDate(selectedAnalysis.before?.datetime)} → {dhakaIsoDate(selectedAnalysis.after?.datetime)}
             </span>
@@ -433,6 +434,27 @@ viewedPlace={viewedPlace}
             )}
           </div>
         )}
+        {/* Weaker pond warnings are wrong more often than right, so they wait behind this button */}
+        {mapViewMode === 'pilot' && canalMode && ponds.weaker > 0 && (
+          <div className="inline-flex flex-wrap items-center gap-x-2.5 gap-y-1 pl-3 pr-1.5 py-1 rounded-lg bg-white/95 border border-emerald-950/15 shadow-sm text-xs font-semibold text-slate-900">
+            <span>
+              {ponds.strong > 0
+                ? tt(`Strong pond warnings: ${ponds.strong}`, `পুকুরের জোরালো সতর্কতা: ${toBnDigits(ponds.strong)}টি`)
+                : tt('No strong pond warnings here', 'এখানে পুকুরের জোরালো সতর্কতা নেই')}
+            </span>
+            <button
+              type="button"
+              aria-pressed={showWeakPonds}
+              onClick={() => setShowWeakPonds((v) => !v)}
+              className="pointer-events-auto h-8 px-2.5 rounded-md border border-purple-700/40 bg-purple-50 text-purple-900 hover:bg-purple-100"
+            >
+              {showWeakPonds
+                ? tt(`Hide ${ponds.weaker} weaker`, `দুর্বল ${toBnDigits(ponds.weaker)}টি লুকান`)
+                : tt(`Show ${ponds.weaker} weaker`, `দুর্বল ${toBnDigits(ponds.weaker)}টি দেখান`)}
+            </button>
+          </div>
+        )}
+        </div>
 
         {/* Active drawing banner */}
         {drawMode !== 'none' && (
@@ -590,7 +612,7 @@ viewedPlace={viewedPlace}
             {visibleLayers['pond-loss'] && (
               <div className="mt-2.5 p-2 rounded-lg bg-slate-50 border border-slate-200 text-xs text-slate-600 space-y-1">
                 <div className="font-bold text-slate-700">{tt('Ponds and wetlands that lost water last year', 'গত বছর পানি হারানো পুকুর ও জলাভূমি')}</div>
-                {([['#6d28d9', 'strong', tt('Strong sign: check first', 'জোরালো চিহ্ন: আগে যাচাই করুন')], ['#a855f7', 'possible', tt('Possible', 'সম্ভাব্য')]] as const).map(([c, tier, name]) => {
+                {([['#6d28d9', 'strong', tt('Strong sign: check first', 'জোরালো চিহ্ন: আগে যাচাই করুন')], ['#a855f7', 'possible', showWeakPonds ? tt('Weaker: possible', 'দুর্বল: সম্ভাব্য') : tt('Weaker: possible (hidden, use the button on the map)', 'দুর্বল: সম্ভাব্য (লুকানো, মানচিত্রের বোতামে দেখুন)')]] as const).map(([c, tier, name]) => {
                   const n = pondLoss?.meta?.tiers?.spots?.[tier];
                   const ev = pondLoss?.meta?.tiers?.[tier];
                   const right = ev?.checked ? Math.round((10 * ev.right) / ev.checked) : null;
@@ -617,7 +639,7 @@ viewedPlace={viewedPlace}
                 <div>
                   {pondLoss?.features?.length
                     ? `${pondLoss.meta?.spots_found > pondLoss.features.length
-                        ? tt(`Showing the ${pondLoss.features.length} strongest of ${pondLoss.meta.spots_found} flagged spots`, `${toBnDigits(pondLoss.meta.spots_found)}টির মধ্যে সবচেয়ে জোরালো ${toBnDigits(pondLoss.features.length)}টি দেখানো হচ্ছে`)
+                        ? tt(`The ${pondLoss.features.length} highest-scoring of ${pondLoss.meta.spots_found} flagged spots are kept`, `${toBnDigits(pondLoss.meta.spots_found)}টির মধ্যে সবচেয়ে বেশি স্কোরের ${toBnDigits(pondLoss.features.length)}টি রাখা হয়েছে`)
                         : tt(`${pondLoss.features.length} flagged spot(s)`, `${toBnDigits(pondLoss.features.length)}টি চিহ্নিত জায়গা`)} (${tt(`${pondLoss.meta?.before_scene ?? ''} → ${pondLoss.meta?.after_scene ?? ''}`, toBnDigits(`${pondLoss.meta?.before_scene ?? ''} → ${pondLoss.meta?.after_scene ?? ''}`))}).`
                     : pondLoss?.meta?.status === 'not_built'
                       ? tt('Not yet made for this place.', 'এই এলাকার জন্য এখনো তৈরি হয়নি।')

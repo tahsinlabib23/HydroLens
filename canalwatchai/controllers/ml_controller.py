@@ -1,13 +1,12 @@
 """MVC Controller: PyTorch U-Net / ML change classification & CharLife bank-shift forecasting."""
 from __future__ import annotations
 
-import hmac
 from typing import Any, Literal
 
-from fastapi import APIRouter, Header, HTTPException, Query
+from fastapi import APIRouter, Depends, HTTPException, Query
 from sqlalchemy import select
 
-from .. import bank_forecast, forecast_log, ml_classifier, settings
+from .. import bank_forecast, forecast_log, ml_classifier, rbac, settings
 from ..models import (
     BankShiftForecastRequest,
     ModelTrainRequest,
@@ -33,13 +32,6 @@ def _get_region(region_id: str) -> dict[str, Any]:
         if key in settings.REGIONS.get(region_id, {}):
             region[key] = settings.REGIONS[region_id][key]
     return region
-
-
-def _require_admin(token: str | None) -> None:
-    if not settings.API_ADMIN_TOKEN:
-        raise HTTPException(503, "Admin actions are disabled. Set a long random API_ADMIN_TOKEN in .env first.")
-    if not token or not hmac.compare_digest(token, settings.API_ADMIN_TOKEN):
-        raise HTTPException(401, "Admin token is missing or invalid.")
 
 
 @router.post("/api/v1/reference/bank-shift/{region_id}/forecast")
@@ -96,9 +88,8 @@ def analysis_ml_predict(
 @router.post("/api/v1/models/train")
 def train_ml_model(
     payload: ModelTrainRequest,
-    x_api_admin_token: str | None = Header(default=None),
+    actor: dict[str, Any] = Depends(rbac.needs("agency_admin")),
 ) -> dict[str, Any]:
-    _require_admin(x_api_admin_token)
     _get_region(payload.region_id)
     with engine.connect() as connection:
         if payload.analysis_id:
@@ -124,6 +115,7 @@ def train_ml_model(
     if not raster_path or raster_path.parent != settings.RESULTS_DIR.resolve() or not raster_path.is_file():
         raise HTTPException(404, "Selected analysis has no saved GeoTIFF raster.")
     try:
+        rbac.record_audit(actor, action="train_model", target_type="region", target_id=payload.region_id)
         return ml_classifier.train_from_observations(
             region_id=payload.region_id,
             raster_path=raster_path,

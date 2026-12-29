@@ -5,22 +5,22 @@ Source: bdnews24, 7 Oct 2026, "How much land did Jamuna, Ganges and Padma swallo
 3 Ganges, 1 Padma), about 988 ha in total. The article names upazilas only (no unions, villages or banks) and gives
 hectares per river, not per site; the CEGIS report itself (web.cegisbd.com) could not be reached.
 
-So each site is drawn as the main-river corridor inside the named upazila (HydroRIVERS main stem, 6 km either side,
-clipped to the geoBoundaries ADM3 polygon). That is "erosion expected somewhere along this stretch", not a bank line.
-For each site it counts the Bank-Risk v3 strips (.data/reference/bank_risk/bank_risk_strips.geojson) inside it.
+So each site is drawn as the main-river corridor inside the named upazila (OpenStreetMap main-stem river lines,
+6 km either side, plus 2 km beyond the mapped water edge, clipped to the geoBoundaries ADM3 polygon). That is "erosion expected somewhere along this stretch",
+not a bank line. For each site it counts the Bank-Risk v3 strips (.data/reference/bank_risk/bank_risk_strips.geojson) inside it.
 
 Output: .data/reference/cegis_2026/cegis_2026_sites.geojson
 """
 from __future__ import annotations
 
 import json
+import sqlite3
 import sys
 from collections import Counter
 from pathlib import Path
 
-import pyogrio
 from pyproj import Transformer
-from shapely import from_wkb
+from shapely import make_valid
 from shapely.geometry import mapping, shape
 from shapely.ops import transform as shp_transform, unary_union
 
@@ -48,8 +48,20 @@ SITES = [
     ("Ganges", "Pabna / Kushtia", "Kushtia Sadar", None, None),
     ("Padma", "Faridpur", "Sadarpur", None, 1),
 ]
-CORRIDOR_M = 6000.0
-MIN_UPLAND_SKM = 400_000  # Ganges, Brahmaputra-Jamuna and Padma main stems only
+CORRIDOR_M = 6000.0  # either side of the mapped river line
+EDGE_M = 2000.0  # beyond the mapped water edge: the Brahmaputra is so wide that its line can run 10 km from a bank (Sundarganj)
+MIN_LINE_IN_WATER_M = 3000.0  # a water shape belongs to the main river if this much of its line runs inside
+MAIN_NAMES = {
+    "jamuna",
+    "jamuna river",
+    "brahmaputra",
+    "brahmaputra river",
+    "padma",
+    "padma river",
+    "ganges",
+    "ganges river",
+}
+OSM_DB = REF / "bangladesh_osm_waterways.sqlite"
 
 
 def main() -> None:
@@ -58,13 +70,36 @@ def main() -> None:
     for f in adm["features"]:
         by_name.setdefault(f["properties"]["shapeName"], []).append(shape(f["geometry"]))
 
-    shp = "/vsizip/" + str(REF / "hydrorivers" / "HydroRIVERS_v10_as_shp.zip").replace("\\", "/") + "/HydroRIVERS_v10_as_shp/HydroRIVERS_v10_as.shp"
-    meta, _, wkb, cols = pyogrio.raw.read(shp, bbox=(88.0, 22.5, 91.0, 26.5), columns=["UPLAND_SKM"], where=f"UPLAND_SKM > {MIN_UPLAND_SKM}")
-    rivers_ll = unary_union([g for g in from_wkb(wkb) if g is not None])
-
     to_m = Transformer.from_crs("EPSG:4326", "EPSG:32646", always_xy=True).transform
     to_ll = Transformer.from_crs("EPSG:32646", "EPSG:4326", always_xy=True).transform
-    corridor_m = shp_transform(to_m, rivers_ll).buffer(CORRIDOR_M)
+
+    conn = sqlite3.connect(f"file:{OSM_DB}?mode=ro", uri=True)
+    try:
+        rows = conn.execute(
+            "SELECT w.name, w.geojson "
+            "FROM waterways w JOIN waterways_rtree r ON w.id = r.id "
+            "WHERE r.max_lon >= 88.4 AND r.min_lon <= 90.4 AND r.max_lat >= 23.2 AND r.min_lat <= 26.1 "
+            "AND w.geom_kind = 'line' AND w.wtype = 'river'"
+        ).fetchall()
+        water_rows = conn.execute(
+            "SELECT w.geojson "
+            "FROM waterways w JOIN waterways_rtree r ON w.id = r.id "
+            "WHERE r.max_lon >= 88.4 AND r.min_lon <= 90.4 AND r.max_lat >= 23.2 AND r.min_lat <= 26.1 "
+            "AND w.geom_kind = 'poly' AND w.wtype IN ('riverbank', 'water') AND w.area_km2 > 2"
+        ).fetchall()
+    finally:
+        conn.close()
+    line_geoms = [
+        shp_transform(to_m, shape(json.loads(gj))).simplify(100.0)
+        for name, gj in rows
+        if (name or "").strip().lower() in MAIN_NAMES
+    ]
+    if not line_geoms:
+        raise RuntimeError(f"No matching main-stem river lines found in {OSM_DB}")
+    lines_m = unary_union(line_geoms)
+    water_m = [make_valid(shp_transform(to_m, shape(json.loads(gj)))) for (gj,) in water_rows]
+    main_water_m = [g for g in water_m if lines_m.intersection(g).length > MIN_LINE_IN_WATER_M]
+    corridor_m = unary_union([g.buffer(CORRIDOR_M) for g in line_geoms] + [g.buffer(EDGE_M) for g in main_water_m])
 
     strips = json.loads((REF / "bank_risk" / "bank_risk_strips.geojson").read_text(encoding="utf-8"))["features"]
     strip_geoms_m = [(shp_transform(to_m, shape(s["geometry"])), s["properties"]) for s in strips]
@@ -103,6 +138,10 @@ def main() -> None:
                  and any(g.intersects(shp_transform(to_m, shape(f["geometry"]))) for f in feats))
     meta_out = {
         "title": "CEGIS 2026 predicted erosion areas (upazila level)",
+        "geometry_attribution": (
+            "Corridors derived from OpenStreetMap main-stem rivers (ODbL 1.0) "
+            "clipped to geoBoundaries ADM3 upazilas (CC BY 3.0 IGO)"
+        ),
         "totals_reported": {"Jamuna": "460 ha land, 64 ha settlement", "Ganges": "320 ha land, 5 ha settlement",
                             "Padma": "135 ha land, 4 ha settlement", "all": "about 988 ha"},
         "threatened_facilities_reported": ["2 government primary schools (Gaibandha)", "2 mosques (Kurigram)",

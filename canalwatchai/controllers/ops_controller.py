@@ -1,20 +1,17 @@
 """MVC Controller: Government Operations, Case Lifecycle, RBAC Audit Trail, and Continuous MLOps."""
 from __future__ import annotations
 
-import os
 from typing import Any
 from uuid import uuid4
 
-from fastapi import APIRouter, Depends, HTTPException, Query
+from fastapi import APIRouter, Depends, Query
+from fastapi.responses import Response
 from pydantic import BaseModel, Field
 from sqlalchemy import desc, func, select
 
-from .. import database, ml_classifier, rbac, settings, storage
+from .. import cases, database, ml_classifier, rbac, settings, storage
 
 router = APIRouter(prefix="/api/v1/ops", tags=["gov-ops"])
-
-VALID_CASE_STATUSES = ("flagged", "field_inspected", "notice_issued", "cleared", "dismissed")
-VALID_AGENCIES = ("BWDB", "DNCC", "DSCC", "CCC", "BIWTA", "Upazila Parishad", "Department of Environment")
 
 
 class CaseCreateRequest(BaseModel):
@@ -23,18 +20,21 @@ class CaseCreateRequest(BaseModel):
     title: str = Field(..., min_length=3, max_length=240)
     category: str = Field(default="suspected_fill", max_length=64)
     area_ha: float | None = Field(default=None, ge=0.0)
-    assigned_agency: str = Field(default="BWDB", max_length=80)
+    assigned_agency: str = Field(default="BWDB", min_length=1, max_length=80)
     notes: str | None = Field(default=None, max_length=2000)
+    latitude: float | None = Field(default=None, ge=-90, le=90)
+    longitude: float | None = Field(default=None, ge=-180, le=180)
 
 
 class CaseUpdateRequest(BaseModel):
-    status: str | None = None
-    assigned_agency: str | None = Field(default=None, max_length=80)
-    notes: str | None = Field(default=None, max_length=2000)
+    status: str | None = Field(default=None, max_length=32)
+    assigned_agency: str | None = Field(default=None, min_length=1, max_length=80)
+    assigned_officer: str | None = Field(default=None, max_length=120)
+    note: str | None = Field(default=None, max_length=2000)
 
 
 @router.get("/overview")
-def ops_overview() -> dict[str, Any]:
+def ops_overview(actor: dict[str, Any] = Depends(rbac.needs("field_inspector"))) -> dict[str, Any]:
     with database.engine.connect() as conn:
         verified_obs = conn.execute(
             select(func.count()).select_from(database.observations).where(database.observations.c.status == "field_verified")
@@ -46,7 +46,7 @@ def ops_overview() -> dict[str, Any]:
         ).scalar_one()
         open_cases = conn.execute(
             select(func.count()).select_from(database.encroachment_cases).where(
-                database.encroachment_cases.c.status.in_(("flagged", "field_inspected", "notice_issued"))
+                database.encroachment_cases.c.status.in_(cases.ACTIVE)
             )
         ).scalar_one()
         runs = [
@@ -89,8 +89,7 @@ def ops_overview() -> dict[str, Any]:
 
 
 @router.post("/ingestion-check")
-def run_ingestion_check(actor: dict[str, Any] = Depends(rbac.resolve_actor)) -> dict[str, Any]:
-    rbac.require_role(actor, "field_inspector")
+def run_ingestion_check(actor: dict[str, Any] = Depends(rbac.needs("field_inspector"))) -> dict[str, Any]:
     with database.engine.connect() as conn:
         counts = dict(
             conn.execute(
@@ -118,8 +117,7 @@ def run_ingestion_check(actor: dict[str, Any] = Depends(rbac.resolve_actor)) -> 
 
 
 @router.post("/retrain-cycle")
-def run_retrain_cycle(actor: dict[str, Any] = Depends(rbac.resolve_actor)) -> dict[str, Any]:
-    rbac.require_role(actor, "upazila_reviewer")
+def run_retrain_cycle(actor: dict[str, Any] = Depends(rbac.needs("upazila_reviewer"))) -> dict[str, Any]:
     with database.engine.connect() as conn:
         verified_count = int(
             conn.execute(
@@ -158,84 +156,41 @@ def run_retrain_cycle(actor: dict[str, Any] = Depends(rbac.resolve_actor)) -> di
 
 
 @router.get("/cases")
-def list_cases(region_id: str | None = Query(default=None), limit: int = Query(default=50, ge=1, le=200)) -> list[dict[str, Any]]:
+def list_cases(region_id: str | None = Query(default=None), limit: int = Query(default=50, ge=1, le=200),
+               actor: dict[str, Any] = Depends(rbac.needs("field_inspector"))) -> list[dict[str, Any]]:
     stmt = select(database.encroachment_cases).order_by(desc(database.encroachment_cases.c.updated_at)).limit(limit)
     if region_id:
         stmt = stmt.where(database.encroachment_cases.c.region_id == region_id)
     with database.engine.connect() as conn:
-        return [database.row_dict(r) for r in conn.execute(stmt).all()]
+        rows = [database.row_dict(r) for r in conn.execute(stmt).all()]
+    return [{**r, "next_steps": list(cases.NEXT.get(r["status"], {}))} for r in rows]
 
 
 @router.post("/cases", status_code=201)
-def create_case(payload: CaseCreateRequest, actor: dict[str, Any] = Depends(rbac.resolve_actor)) -> dict[str, Any]:
-    rbac.require_role(actor, "field_inspector")
-    if payload.region_id not in settings.REGIONS:
-        raise HTTPException(404, f"Unknown region_id '{payload.region_id}'.")
-    now = database.now_iso()
-    case_row = {
-        "id": str(uuid4()),
-        "region_id": payload.region_id,
-        "analysis_id": payload.analysis_id,
-        "title": payload.title.strip(),
-        "category": payload.category.strip(),
-        "area_ha": payload.area_ha,
-        "status": "flagged",
-        "assigned_agency": payload.assigned_agency.strip(),
-        "notes": (payload.notes or "").strip() or None,
-        "created_by": actor["name"],
-        "created_at": now,
-        "updated_at": now,
-    }
-    with database.engine.begin() as conn:
-        conn.execute(database.encroachment_cases.insert().values(**case_row))
-    rbac.record_audit(
-        actor,
-        action="create_case",
-        target_type="encroachment_case",
-        target_id=case_row["id"],
-        detail={"region_id": payload.region_id, "assigned_agency": case_row["assigned_agency"], "title": case_row["title"]},
-    )
-    return case_row
+def create_case(payload: CaseCreateRequest, actor: dict[str, Any] = Depends(rbac.needs("field_inspector"))) -> dict[str, Any]:
+    return cases.create(payload.model_dump(), actor)
+
+
+@router.get("/cases/{case_id}")
+def case_detail(case_id: str, actor: dict[str, Any] = Depends(rbac.needs("field_inspector"))) -> dict[str, Any]:
+    return cases.load(case_id)
 
 
 @router.patch("/cases/{case_id}")
-def update_case(case_id: str, payload: CaseUpdateRequest, actor: dict[str, Any] = Depends(rbac.resolve_actor)) -> dict[str, Any]:
-    with database.engine.connect() as conn:
-        existing = conn.execute(select(database.encroachment_cases).where(database.encroachment_cases.c.id == case_id)).first()
-    if existing is None:
-        raise HTTPException(404, "Case not found.")
+def update_case(case_id: str, payload: CaseUpdateRequest, actor: dict[str, Any] = Depends(rbac.needs("field_inspector"))) -> dict[str, Any]:
+    return cases.update(case_id, payload.model_dump(exclude_none=True), actor)
 
-    updates: dict[str, Any] = {"updated_at": database.now_iso()}
-    if payload.status is not None:
-        if payload.status not in VALID_CASE_STATUSES:
-            raise HTTPException(400, f"Invalid status. Allowed: {', '.join(VALID_CASE_STATUSES)}")
-        # Issuing notices or dismissing/clearing requires Upazila Reviewer or Agency Admin
-        if payload.status in ("notice_issued", "cleared", "dismissed"):
-            rbac.require_role(actor, "upazila_reviewer")
-        else:
-            rbac.require_role(actor, "field_inspector")
-        updates["status"] = payload.status
-    if payload.assigned_agency is not None:
-        updates["assigned_agency"] = payload.assigned_agency.strip()
-    if payload.notes is not None:
-        updates["notes"] = payload.notes.strip()
 
-    with database.engine.begin() as conn:
-        conn.execute(database.encroachment_cases.update().where(database.encroachment_cases.c.id == case_id).values(**updates))
-        updated = conn.execute(select(database.encroachment_cases).where(database.encroachment_cases.c.id == case_id)).first()
-
-    rbac.record_audit(
-        actor,
-        action="update_case",
-        target_type="encroachment_case",
-        target_id=case_id,
-        detail={k: v for k, v in updates.items() if k != "updated_at"},
-    )
-    return database.row_dict(updated)
+@router.get("/cases/{case_id}/dossier.pdf")
+def case_dossier(case_id: str, actor: dict[str, Any] = Depends(rbac.needs("field_inspector"))) -> Response:
+    case = cases.load(case_id)
+    return Response(cases.dossier_pdf(case), media_type="application/pdf",
+                    headers={"Content-Disposition": f'attachment; filename="hydrolens-case-{case_id[:8]}.pdf"'})
 
 
 @router.get("/audit-logs")
-def list_audit_logs(limit: int = Query(default=40, ge=1, le=200)) -> list[dict[str, Any]]:
+def list_audit_logs(limit: int = Query(default=40, ge=1, le=200),
+                    actor: dict[str, Any] = Depends(rbac.needs("field_inspector"))) -> list[dict[str, Any]]:
     with database.engine.connect() as conn:
         rows = conn.execute(select(database.audit_logs).order_by(desc(database.audit_logs.c.created_at)).limit(limit)).all()
     return [database.row_dict(r) for r in rows]

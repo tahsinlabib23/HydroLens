@@ -84,7 +84,7 @@ def train(tiers_only: bool = False) -> dict:
     # threshold, which must describe ordinary points (scripts/build_review_queue.py --flagged)
     import csv
     train_only = {p["vid"] for p in csv.DictReader(open(tst.LAB / "sample_points.csv", encoding="utf-8"))
-                  if p["stratum"] == "queue_flagged"}
+                  if p["stratum"] in ground_truth.TRAIN_ONLY_STRATA}
     rows = []
     for f in sorted((tst.LAB / "timeseries").glob("*.json")):
         d = json.loads(f.read_text(encoding="utf-8"))

@@ -4,6 +4,7 @@ import json
 import re
 from datetime import date, timedelta
 from pathlib import Path
+from threading import Lock
 from typing import Any
 
 import netCDF4
@@ -17,6 +18,9 @@ SOURCE_URL = "https://gpm.nasa.gov/data/imerg"
 DATA_DIR_IMERG = DATA_DIR / "reference" / "imerg"
 GRID_SPACING_DEGREES = 0.1
 FILE_DATE_PATTERN = re.compile(r"\.(\d{8})-S\d{6}-E\d{6}\.V\d+[A-Z]?\.nc4$", re.IGNORECASE)
+
+# The netCDF/HDF5 C library is not thread-safe: two requests reading at once crash the whole server.
+_READ_LOCK = Lock()
 
 
 def _manifest_summary() -> dict[str, Any]:
@@ -124,7 +128,7 @@ def _window(variable: Any, latitude: Any, longitude: Any, center_lat: float, cen
 
 
 def _read_day(path: Path, center: list[float]) -> dict[str, Any]:
-    with netCDF4.Dataset(path, mode="r") as dataset:
+    with _READ_LOCK, netCDF4.Dataset(path, mode="r") as dataset:
         variables = list(_all_variables(dataset))
         lat_entry = _coordinate(variables, ("lat", "latitude"))
         lon_entry = _coordinate(variables, ("lon", "longitude"))

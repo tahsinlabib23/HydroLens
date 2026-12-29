@@ -222,3 +222,18 @@ The three before-year signals are the clearest win: the AUC gain's 95% range is 
 
 v2 recorded scores: 466 scored points (87 real), held-out-site AUC 0.843, 53% of flags real, 58% of real changes caught. On the 104 user-checked points it never saw, it ties v1 (AUC 0.842 vs 0.843, both 62%). The compare script's strict rule said "keep" over that 0.001 gap. The app text now says "about 4 to 5 in 10" flagged spots are real.
 
+
+## Presto, a pre-trained transformer (28 Dec 2026): no gain, not adopted
+
+`scripts/pond_presto_test.py`: Presto (NASA Harvest, MIT licence, 3.3 MB) kept frozen, its description of each point's two years added to the current features. 573 scored points, 93 real, 26 sites, each site held out, compared at 20% of points flagged.
+
+| Approach | AUC | Precision | Recall | AUC change vs current, 95% range |
+|---|---|---|---|---|
+| Current features | 0.858 | 0.478 | 0.591 | |
+| Presto alone, saved records (NDVI + radar) | 0.809 | 0.365 | 0.452 | -0.112 to 0.011 |
+| Current + Presto, saved records | 0.861 | 0.504 | 0.624 | -0.013 to 0.022 |
+| Current + Presto, colours rebuilt from our indices | 0.874 | 0.530 | 0.656 | -0.016 to 0.046 |
+
+- No version is clearly better: every range includes zero.
+- The best row does not come from what Presto learned. The same network with **random** weights, three tries each, does as well: with 5 / 10 / 20 / 40 summary numbers kept, trained Presto scores 0.854 / 0.874 / 0.861 / 0.863 and random ones average 0.867 / 0.855 / 0.860 / 0.858.
+- Limit: our records hold indices, not raw colours, so the rebuilt colours are a rough stand-in. A test with the true colours needs all labelled points read again from the satellite archive.

@@ -5,7 +5,6 @@ from __future__ import annotations
 
 import math
 import sqlite3
-from pathlib import Path
 from typing import Any
 
 from shapely.geometry import LineString, Point, box, shape
@@ -22,10 +21,6 @@ M_PER_DEG_LON = 101900.0
 
 ROW_LIMIT = 120_000   # most rows read per query (Dhaka-sized boxes hit this; the result then says "truncated")
 MAX_SPAN_DEG = 1.2    # same limit as the bbox endpoint
-
-def exposure_db_available() -> bool:
-    return EXPOSURE_SQLITE.is_file()
-
 
 def _haversine_m(lat1: float, lon1: float, lat2: float, lon2: float) -> float:
     dlat = (lat2 - lat1) * M_PER_DEG_LAT

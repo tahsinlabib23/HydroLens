@@ -1,11 +1,9 @@
 from __future__ import annotations
 
-import json
-import math
 from typing import Any
 
 from pyproj import Transformer
-from shapely.geometry import GeometryCollection, MultiPolygon, Point, Polygon, shape
+from shapely.geometry import MultiPolygon, Polygon, shape
 from shapely.ops import transform
 from shapely.validation import explain_validity
 

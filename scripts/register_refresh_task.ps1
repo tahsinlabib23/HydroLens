@@ -1,5 +1,6 @@
 # Registers the HydroLens refresh as a weekly Windows Task Scheduler job (current user, no admin rights needed):
-#   scripts\yearly_refresh.py   (radar banklines after 15 Nov, masks from 10 Jan, erosion map when masks change, pond re-checks from 1 Dec,
+#   scripts\yearly_refresh.py   (database backup, radar banklines after 15 Nov, masks from 10 Jan, erosion map when masks change,
+#                                pond re-checks from 1 Dec, river map from 24 Dec,
 #                                forecast scoring every run; each step skips itself until it is due)
 # Also registers the daily forecast scoring job (scripts\register_forecast_scoring_task.ps1) if it is missing.
 # Run once:   .\scripts\register_refresh_task.ps1

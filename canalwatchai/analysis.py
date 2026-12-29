@@ -4,7 +4,6 @@ import math
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
-from uuid import uuid4
 
 import numpy as np
 import planetary_computer
@@ -19,11 +18,12 @@ from pyproj import Transformer
 from . import settings
 from . import nisar_context, soilgrids, surface_water, terrain, water_persistence
 from .catalog import COLLECTIONS, get_item
-from .geo import geodesic_area_m2, local_utm_epsg, polygon_area_properties
-from .processing import (SpectralStack, area_summary, finite_mean, optical_indices,
-                         lee_sigma_filter, sar_high_vv_structure_proxy, sar_to_db, sar_water_mask,
-                         sentinel_dual_water_index, spectral_signature_report,
-                         fractional_area_summary, subpixel_water_fraction_unmixing, water_fusion)
+from .geo import local_utm_epsg, polygon_area_properties
+from .processing import (
+    SpectralStack, area_summary, finite_mean, optical_indices, lee_sigma_filter, sar_high_vv_structure_proxy,
+    sar_to_db, sar_water_mask, sentinel_dual_water_index, fractional_area_summary,
+    subpixel_water_fraction_unmixing, water_fusion,
+)
 
 
 OPTICAL_ASSETS = {
@@ -32,7 +32,7 @@ OPTICAL_ASSETS = {
     # (the USGS SR_B* names do not exist there, so the old mapping made every Landsat read fail).
     "landsat-c2-l2": {"blue": "blue", "green": "green", "red": "red", "nir": "nir08", "swir1": "swir16", "qa": "qa_pixel"},
 }
-SAR_ASSETS = {"sentinel-1-rtc": {"vv": "vv", "vh": "vh"}}
+
 
 
 def make_grid(region: dict[str, Any], pixel_size_m: float = 10.0) -> dict[str, Any]:
@@ -89,6 +89,15 @@ def s2_reflectance_offset(item) -> float:
     return -0.1 if base and base >= S2_OFFSET_FROM_BASELINE else 0.0
 
 
+S2_UNUSABLE_CLASSES = [0, 1, 3, 7, 8, 9, 10, 11]  # Sentinel-2 scene classes: no data, cloud, cloud shadow, snow
+
+
+def clear_share(item, grid: dict[str, Any]) -> float:
+    """Share of a place that one Sentinel-2 picture shows without cloud (0 to 1), from its small class band alone."""
+    classes = _read_asset(planetary_computer.sign(item), "SCL", grid, categorical=True)
+    return float(np.mean(~np.isin(classes, S2_UNUSABLE_CLASSES)))
+
+
 def _read_optical(item, grid: dict[str, Any]) -> tuple[SpectralStack, str]:
     collection_id = item.collection_id or ""
     keys = OPTICAL_ASSETS.get(collection_id)
@@ -100,7 +109,7 @@ def _read_optical(item, grid: dict[str, Any]) -> tuple[SpectralStack, str]:
     qa = _read_asset(signed, keys["qa"], grid, categorical=True,
                      dtype=np.uint16 if collection_id == "landsat-c2-l2" else None)
     if collection_id == "sentinel-2-l2a":
-        cloud_classes = np.isin(qa, [0, 1, 3, 7, 8, 9, 10, 11])
+        cloud_classes = np.isin(qa, S2_UNUSABLE_CLASSES)
         valid = ~cloud_classes
         scale = 0.0001
         offset = s2_reflectance_offset(item)
@@ -527,11 +536,14 @@ def analyze_pair(region_id: str, region: dict[str, Any], request: dict[str, Any]
     return {"result": result, "geojson": geojson}
 
 
-def run_analysis_and_persist(analysis_id: str, region_id: str, region: dict[str, Any], request: dict[str, Any]) -> dict[str, Any]:
+def run_analysis_and_persist(analysis_id: str, region_id: str, region: dict[str, Any], request: dict[str, Any],
+                             made_by: str | None = None) -> dict[str, Any]:
     from .database import analyses, engine, now_iso
 
     output = analyze_pair(region_id, region, request, analysis_id)
     result = output["result"]
+    if made_by:
+        result["made_by"] = made_by  # an automatic check; only these are ever cleaned up
     raster_path = settings.RESULTS_DIR / f"{analysis_id}.tif"
     _write_stack(raster_path, result.pop("raster_bands"), result.pop("band_names"),
                  {"height": result.pop("grid_height"), "width": result.pop("grid_width"),

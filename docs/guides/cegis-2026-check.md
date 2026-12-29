@@ -27,7 +27,7 @@ CEGIS publishes a riverbank erosion prediction every year for BWDB. Its 2026 rep
 
 **Not in the source:** unions, villages, mouzas, which bank, and per-site hectares.
 
-**How each area is drawn:** the source names upazilas only. So each area is the main river (HydroRIVERS main stem, 6 km either side) inside the named upazila's geoBoundaries outline. It means "erosion expected somewhere along this stretch", not a bank line, and both the legend and the popup say so.
+**How each area is drawn:** the source names upazilas only. So each area is the main river (OpenStreetMap main-stem river lines, 6 km either side, plus 2 km beyond the mapped water edge) inside the named upazila's geoBoundaries outline. It means "erosion expected somewhere along this stretch", not a bank line, and both the legend and the popup say so.
 
 ## Comparison with Bank-Risk v3 (current strips)
 
@@ -68,3 +68,24 @@ Overlap in the Ganges upazilas:
 | Kushtia Sadar | 23 | 0 |
 
 Agreement is weaker than on the Jamuna. Overall, 157 of the 728 high-risk strips now lie inside a CEGIS 2026 area. Still uncovered: Kurigram Sadar and Sadarpur.
+
+## Update (26 Dec 2026): areas redrawn from OpenStreetMap
+
+The areas no longer use HydroRIVERS (licence). They now follow OpenStreetMap: 6 km either side of the main river's line, plus 2 km beyond its mapped water edge. The edge matters where the Brahmaputra is very wide: at Sundarganj the line runs 5 to 10 km from the bank strips. **These counts replace the ones above.**
+
+| River | Upazila | Strips inside | High or very high | Highest chance of >50 m retreat |
+|---|---|---:|---:|---:|
+| Jamuna | Fulchhari | 113 | 104 | 70% |
+| Jamuna | Kazipur | 52 | 44 | 73% |
+| Jamuna | Dewanganj | 11 | 8 | 73% |
+| Jamuna | Sundarganj | 7 | 7 | 57% |
+| Jamuna | Raumari | 6 | 6 | 44% |
+| Ganges | Pabna Sadar | 52 | 23 | 46% |
+| Ganges | Sujanagar | 20 | 10 | 42% |
+| Ganges | Daulatpur | 23 | 5 | 55% |
+| Ganges | Ishwardi | 8 | 1 | 25% |
+| Ganges | Kushtia Sadar | 23 | 0 | 19% |
+
+On the Jamuna, 169 of the 189 strips inside the areas (89%) are high or very high. Overall, 208 of the 728 high-risk strips lie inside a CEGIS 2026 area. Kurigram Sadar and Sadarpur are still not covered. One Sundarganj strip (moderate) stays outside, about 2.5 km from the mapped water edge.
+
+Most of the gain over the old count of 157 is Kazipur (3 strips before, 52 now), where the old area covered less of the river. It comes from drawing the areas better, not from a better forecast.

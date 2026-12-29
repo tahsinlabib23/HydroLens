@@ -13,7 +13,7 @@ from typing import Any
 from shapely.geometry import Point, shape
 from sqlalchemy import select
 
-from . import basemap, exposure
+from . import bangla_names, basemap, exposure
 from .database import engine, regions, row_dict
 
 BD_MIN_LAT, BD_MAX_LAT = 20.50, 26.70
@@ -88,6 +88,8 @@ def resolve_bangladesh_location(lat: float, lon: float, radius_km: float = 2.5) 
         "waterways": waterways,
         "inferred_module": inferred_module,
         "suggested_label": suggested_label,
+        "suggested_label_bn": bangla_names.to_bangla(suggested_label),
+        "upazila_bn": bangla_names.to_bangla(upazila_name),
         "exposure": exp,
     }
 
@@ -138,6 +140,13 @@ def register_dynamic_region(
     }
 
     with engine.begin() as conn:
+        # a second click a few metres away would otherwise list the same box twice
+        for row in conn.execute(select(regions).where(regions.c.id.like(f"bd\\_{base_slug or 'site'}\\_%", escape="\\"),
+                                                      regions.c.module == module, regions.c.label == label)).all():
+            if all(abs(a - b) < 0.002 for a, b in zip(row.bbox, bbox)):  # about 200 m on every side
+                region_id, bbox = row.id, row.bbox
+                row_payload.update(id=row.id, bbox=row.bbox, center=row.center, geometry_json=row.geometry_json)
+                break
         existing = conn.execute(select(regions).where(regions.c.id == region_id)).first()
         if existing is None:
             conn.execute(regions.insert().values(**row_payload))

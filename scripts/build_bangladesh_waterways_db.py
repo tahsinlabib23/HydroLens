@@ -3,14 +3,12 @@ into a spatially indexed SQLite R-Tree database + compact high-fidelity national
 
 Sources (all local, zero external network calls):
   - .data/reference/osm/bangladesh-latest.osm.pbf (OpenStreetMap contributors, ODbL 1.0)
-  - .data/reference/hydrorivers/HydroRIVERS_v10_as_shp.zip (HydroSHEDS HydroRIVERS v1)
   - .data/reference/admin_boundaries/bangladesh_adm3_simplified.geojson (geoBoundaries ADM3)
 """
 from __future__ import annotations
 
 import gzip
 import json
-import math
 import sqlite3
 import sys
 import time

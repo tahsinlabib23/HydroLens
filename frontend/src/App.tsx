@@ -1,8 +1,10 @@
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ChevronDown, Compass, Globe2, Languages, MapPin, Printer } from 'lucide-react';
-import { api } from './api/client';
+import { api, type AssistantAction } from './api/client';
 
 import { GuidedTourOverlay } from './components/layout/GuidedTourOverlay';
+import { AssistantChat } from './components/layout/AssistantChat';
+import { PrivacyDialog } from './components/layout/PrivacyDialog';
 import { Sidebar } from './components/layout/Sidebar';
 import type { BangladeshMapHandle, MapDrawMode } from './components/map/BangladeshMap';
 import { HotspotQueueTable } from './components/map/HotspotQueueTable';
@@ -20,8 +22,9 @@ import type {
   RegionItem,
   SearchRegionResult,
 } from './types/canalwatch';
-import { downloadBlob } from './utils/format';
-import { UI_TEXT, type UiLang } from './utils/i18n';
+import { downloadBlob, pictureDate, toBnDigits } from './utils/format';
+import { setUiLang } from './i18n/localise';
+import { UI_TEXT, placeInLanguage, type UiLang } from './utils/i18n';
 
 const EvidenceModal = lazy(() => import('./components/reports/EvidenceModal').then(m => ({ default: m.EvidenceModal })));
 const ExecutiveBriefModal = lazy(() => import('./components/reports/ExecutiveBriefModal').then(m => ({ default: m.ExecutiveBriefModal })));
@@ -35,8 +38,6 @@ const DEFAULT_LAYERS: Record<LayerKey, boolean> = {
   'ml-prob': true,
   'osm-waterways': true,
   'osm-wetlands': true,
-  hydrorivers: false,
-  hydrobasins: false,
   'real-erosion': false,
   'cegis-hotspots': false,
   'cegis-2026': false,
@@ -65,7 +66,7 @@ export function App() {
 
   const [apiOnline, setApiOnline] = useState(false);
   const [basemap, setBasemap] = useState<any>(null);
-  const [regions, setRegions] = useState<RegionItem[]>([]);
+  const [savedRegions, setRegions] = useState<RegionItem[]>([]);
 
   const [activeTab, setActiveTab] = useState<NavTab>('overview');
   const [activeModule, setActiveModule] = useState<ModuleId>('charlife');
@@ -87,8 +88,6 @@ export function App() {
   // Reference overlays for active pilot
   const [osmWaterways, setOsmWaterways] = useState<GeoJSON.FeatureCollection | null>(null);
   const [osmWetlands, setOsmWetlands] = useState<GeoJSON.FeatureCollection | null>(null);
-  const [hydroRivers, setHydroRivers] = useState<GeoJSON.FeatureCollection | null>(null);
-  const [hydroBasins, setHydroBasins] = useState<GeoJSON.FeatureCollection | null>(null);
   const [realErosion, setRealErosion] = useState<GeoJSON.FeatureCollection | null>(null);
   const [cegisHotspots, setCegisHotspots] = useState<GeoJSON.FeatureCollection | null>(null);
   const [cegis2026, setCegis2026] = useState<any>(null);
@@ -99,6 +98,7 @@ export function App() {
   const [adminBoundaries, setAdminBoundaries] = useState<any>(null);
   const [microzones, setMicrozones] = useState<GeoJSON.FeatureCollection | null>(null);
   const [observations, setObservations] = useState<ObservationItem[]>([]);
+  const [privacyOpen, setPrivacyOpen] = useState(false);
 
   // Candidate polygon spectral history
   const [candidateHistory, setCandidateHistory] = useState<any>(null);
@@ -149,10 +149,12 @@ export function App() {
       else window.localStorage.removeItem('hydrolens_guide_dismissed');
     } catch {}
   }, []);
+  setUiLang(lang); // before anything below is drawn
   const t = UI_TEXT[lang];
   const bnMode = lang === 'bn';
   const tt = (en: string, bn: string) => (bnMode ? bn : en);
 
+  const regions = useMemo(() => savedRegions.map((r) => placeInLanguage(r, lang)), [savedRegions, lang]);
   const activeRegion = useMemo(
     () => regions.find((r) => r.id === activeRegionId) || regions[0] || null,
     [regions, activeRegionId]
@@ -227,8 +229,6 @@ export function App() {
     };
     api.getOsmWaterwaysGeoJson(regionId).then(only(setOsmWaterways)).catch(() => only(setOsmWaterways)(null));
     api.getOsmWetlandsGeoJson(regionId).then(only(setOsmWetlands)).catch(() => only(setOsmWetlands)(null));
-    api.getHydroRiversGeoJson(regionId).then(only(setHydroRivers)).catch(() => only(setHydroRivers)(null));
-    api.getHydroBasinsGeoJson(regionId).then(only(setHydroBasins)).catch(() => only(setHydroBasins)(null));
     api.getAdminBoundariesGeoJson(regionId).then(only(setAdminBoundaries)).catch(() => only(setAdminBoundaries)(null));
     api.getMicrozonesGeoJson(regionId).then(only(setMicrozones)).catch(() => only(setMicrozones)(null));
     api.getObservations(regionId, 50).then(only(setObservations)).catch(() => only(setObservations)([]));
@@ -246,7 +246,7 @@ export function App() {
           return;
         }
         const sorted = [...rows].sort((a, b) =>
-          String(b.after?.datetime || b.created_at).localeCompare(String(a.after?.datetime || a.created_at))
+          pictureDate(b).localeCompare(pictureDate(a))
         );
         const target = (preferredAnalysisId && rows.find((r) => r.id === preferredAnalysisId)) || sorted[0];
         setSelectedAnalysisId(target.id);
@@ -371,9 +371,9 @@ export function App() {
       .map((region) => {
         seen[region.label] = (seen[region.label] || 0) + 1;
         const n = seen[region.label];
-        return { region, label: n > 1 ? `${region.label} (scan ${n})` : region.label };
+        return { region, label: n > 1 ? tt(`${region.label} (scan ${n})`, `${region.label} (স্ক্যান ${toBnDigits(n)})`) : region.label };
       });
-  }, [regions]);
+  }, [regions, lang]);
 
   const handleSelectPilot = useCallback((pilot: RegionItem) => {
     setViewedPlace(null);
@@ -439,12 +439,12 @@ export function App() {
         const res = await api.inspectAnywhere(lat, lon, radiusKm);
         setScanTarget(res);
         setScanStatusNote(null);
-        mapRef.current?.drawScanAnywhereBox(res.bbox, [res.lat, res.lon], res.suggested_label);
+        mapRef.current?.drawScanAnywhereBox(res.bbox, [res.lat, res.lon], (bnMode && res.suggested_label_bn) || res.suggested_label);
       } catch (err: any) {
         setScanStatusNote(err.message || 'Location must be inside Bangladesh.');
       }
     },
-    []
+    [bnMode]
   );
 
   const handleToggleScanAnywhere = useCallback(() => {
@@ -594,6 +594,23 @@ export function App() {
     []
   );
 
+  const handleAssistantAction = useCallback(
+    (action: AssistantAction) => {
+      const place = regions.find((r) => r.id === action.place_id);
+      if (place) handleSelectPilot(place);
+      setActiveTab(action.section || 'overview');
+      const { lat, lon } = action;
+      if (lat !== undefined && lon !== undefined) {
+        // a river stretch without a page of its own: show it on the country map
+        setMapViewMode('bangladesh');
+        setVisibleLayers((prev) => ({ ...prev, 'bank-risk': true }));
+        window.setTimeout(() => mapRef.current?.flyToPoint(lat, lon, 10.5), 500);
+      }
+      if (!action.section || action.section === 'overview') window.setTimeout(() => mapRef.current?.invalidateSize(), 60);
+    },
+    [regions, handleSelectPilot]
+  );
+
   const mlGeoJson = useMemo<GeoJSON.FeatureCollection | null>(() => {
     if (!mlResult) return null;
     if (mlResult.geojson?.features) return mlResult.geojson;
@@ -623,20 +640,20 @@ export function App() {
         id="main"
         tabIndex={-1}
         lang={lang}
-        className="flex-1 min-w-0 p-4 sm:p-6 space-y-5 max-w-[1600px] mx-auto w-full focus:outline-none"
+        className="flex-1 min-w-0 p-4 pb-24 sm:p-6 sm:pb-24 space-y-5 max-w-[1600px] mx-auto w-full focus:outline-none"
       >
         <header className="space-y-4 print:hidden">
-          <div className="flex flex-wrap items-start justify-between gap-x-6 gap-y-3">
+          <div className="flex flex-col xl:flex-row items-start justify-between gap-x-6 gap-y-3">
             <div className="min-w-0 max-w-3xl">
               <p className="hidden sm:block text-sm font-semibold text-brand-700">
                 {activeModule === 'charlife' ? t.headerCharlife : t.headerCanalwatch}
               </p>
-              <h1 className="text-xl sm:text-3xl font-extrabold tracking-tight text-ink mt-0.5">{t.mainTitle}</h1>
+              <h1 className="text-xl sm:text-3xl xl:text-[1.75rem] xl:leading-9 font-extrabold tracking-tight text-balance text-ink mt-0.5">{t.mainTitle}</h1>
               <p className="hidden sm:block text-sm text-ink-soft mt-1.5 leading-relaxed">
                 {activeModule === 'charlife' ? t.subtitleCharlife : t.subtitleCanalwatch}
               </p>
             </div>
-            <div className="flex flex-wrap items-center gap-2">
+            <div className="flex flex-wrap xl:flex-nowrap xl:shrink-0 xl:whitespace-nowrap items-center gap-2">
               <button
                 type="button"
                 onClick={() => handleTourStepChange(0)}
@@ -826,8 +843,6 @@ export function App() {
             mlStatusNote={mlStatusNote}
             osmWaterways={osmWaterways}
             osmWetlands={osmWetlands}
-            hydroRivers={hydroRivers}
-            hydroBasins={hydroBasins}
             realErosion={realErosion}
             cegisHotspots={cegisHotspots}
             cegis2026={cegis2026}
@@ -1014,7 +1029,14 @@ export function App() {
           />
         </Suspense>
         )}
+        <footer className="pt-2 text-center print:hidden">
+          <button type="button" onClick={() => setPrivacyOpen(true)} className="min-h-11 px-3 text-sm text-ink-muted underline hover:text-ink">
+            {tt('Privacy', 'গোপনীয়তা')}
+          </button>
+        </footer>
       </main>
+
+      {privacyOpen && <PrivacyDialog onClose={() => setPrivacyOpen(false)} />}
 
       {reportsOpen && (<Suspense fallback={<div role="status">{tt("Loading…", "লোড হচ্ছে…")}</div>}>
           <EvidenceModal
@@ -1041,6 +1063,12 @@ export function App() {
         onStepChange={handleTourStepChange}
         onClose={() => setTourStep(null)}
         lang={lang}
+      />
+      <AssistantChat
+        lang={lang}
+        placeId={mapViewMode === 'pilot' ? activeRegionId : ''}
+        hidden={tourStep !== null}
+        onAction={handleAssistantAction}
       />
     </div>
   );

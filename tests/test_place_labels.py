@@ -79,3 +79,53 @@ def test_place_labels_endpoint_revalidates_with_etag(client):
     assert r.headers["cache-control"] == "no-cache"
     r2 = client.get("/api/v1/basemap/place-labels", headers={"If-None-Match": r.headers["etag"]})
     assert r2.status_code == 304
+
+
+def test_shapes_name_a_union_only_when_ground_and_spelling_agree():
+    from shapely.geometry import box
+
+    from scripts.build_place_labels import NameShapes, numbered_bn, strip_bn_suffix
+
+    shapes = NameShapes([("Char Fasson Subdistrict", "চরফ্যাশন উপজেলা", box(0, 0, 1, 1)), ("Kaptai", "কাপ্তাই", box(5, 5, 6, 6))],
+                        [(2.5, 2.5, "Mirzapur", "মির্জাপুর"), (3.5, 3.5, "Rampur", "রামপুর"), (3.6, 3.6, "Rampur", "রামপুরা")])
+    assert shapes.by_area(box(0, 0, 1, 0.9), "Char Fasson") == "চরফ্যাশন"
+    assert shapes.by_area(box(5, 5, 6, 6), "Rajasthali") is None     # same ground, other name
+    assert shapes.by_area(box(8, 8, 9, 9), "Kaptai") is None         # same name, other ground
+    assert shapes.by_place_inside(box(2, 2, 3, 3), "Mirzapur") == "মির্জাপুর"
+    assert shapes.by_place_inside(box(3, 3, 4, 4), "Rampur") is None  # two spellings: don't guess
+    assert numbered_bn("Ward No-05 (Part)") == "ওয়ার্ড নং ০৫ (অংশ)" and numbered_bn("Wardpur") is None
+    assert strip_bn_suffix("জকিগঞ্জ উপজেলা (সিলেট)") == "জকিগঞ্জ"
+
+
+def test_watched_places_have_bangla_names(client):
+    from canalwatchai.bangla_names import to_bangla
+
+    assert to_bangla("Padma · below Goalundo") == "পদ্মা · গোয়ালন্দের ভাটিতে"
+    assert to_bangla("Teesta · Dalia (active belt)") == "তিস্তা · ডালিয়া (সক্রিয় নদীপথ)"
+    assert to_bangla("Padma · Unknown Place") is None and to_bangla(None) is None
+    for region in client.get("/api/v1/regions").json():
+        assert "label_bn" in region
+
+
+def test_union_list_needs_place_side_and_spelling_to_agree():
+    from shapely.geometry import box
+
+    from scripts.build_place_labels import UnionList, sounds_alike
+
+    def row(name, bn, lon, lat):
+        return ["1", "1", name, bn, "", "", str(lat), str(lon)]
+
+    unions = UnionList([
+        row("Boropangashi", "বড়পাঙ্গাসী", 0.5, 0.5), row("Paikpara (South)", "পাইকপাড়া (দক্ষিন)", 2.5, 0.5),
+        row("Hatfulbari", "হাটফুলবাড়ী", 4.5, 0.5), row("Munshiganj", "মুন্সীগজ্ঞ", 6.5, 0.5), row("Debipur", "রামনগর", 8.5, 0.5),
+        ["1", "1", "Rasulpur", "রসুলপুর", "", "", "", ""],
+    ])
+    at = lambda x: box(x, 0, x + 1, 1)
+    assert unions.find(at(0), "Bara Pangashi")[0] == "বড়পাঙ্গাসী"
+    assert unions.find(at(1), "Bara Pangashi") is None                 # other ground
+    assert unions.find(at(2), "Dakshin Paik Para")[0] == "দক্ষিণ পাইকপাড়া"  # side first, spelling corrected
+    assert unions.find(at(2), "Uttar Paik Para") is None               # north is not south
+    assert unions.find(at(4), "Fulbari") is None                       # the union next to it
+    assert unions.find(at(6), "Munshiganj")[0] == "মুন্সীগঞ্জ"
+    assert unions.find(at(8), "Debipur") is None and unions.doubtful   # Bangla of some other place
+    assert sounds_alike("ডুমুরিয়া", "Dumuria") == 1.0

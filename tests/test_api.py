@@ -74,14 +74,3 @@ def test_oversized_request_rejected(client):
     r = client.post("/api/v1/observations", content=b"x", headers={"content-length": str(big),
                                                                   "content-type": "application/json"})
     assert r.status_code == 413
-
-
-def test_admin_actions_disabled_without_token():
-    import pytest
-    from fastapi import HTTPException
-
-    from canalwatchai.main import require_admin
-
-    with pytest.raises(HTTPException) as exc:
-        require_admin("anything")
-    assert exc.value.status_code in (401, 503)

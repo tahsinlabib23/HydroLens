@@ -1,3 +1,4 @@
+import { localise } from '../../i18n/localise';
 import { forwardRef, useEffect, useImperativeHandle, useRef } from 'react';
 import type {
   CanalWatchDrawGroup,
@@ -9,7 +10,7 @@ import type {
   RegionItem,
   SearchRegionResult,
 } from '../../types/canalwatch';
-import { escapeHTML, featureBboxCenter, liveFeatureRole } from '../../utils/format';
+import { escapeHTML, featureBboxCenter, featureInsidePoint, liveFeatureRole } from '../../utils/format';
 import { bankRiskReasonsHTML } from './bankRiskReasons.ts';
 import { createLeafletMap } from './leafletMap';
 import { chosenMapEngine } from './mapEngine.ts';
@@ -71,8 +72,6 @@ interface BangladeshMapProps {
   mlGeoJson: GeoJSON.FeatureCollection | null;
   osmWaterways: GeoJSON.FeatureCollection | null;
   osmWetlands: GeoJSON.FeatureCollection | null;
-  hydroRivers: GeoJSON.FeatureCollection | null;
-  hydroBasins: GeoJSON.FeatureCollection | null;
   realErosion: GeoJSON.FeatureCollection | null;
   cegisHotspots: GeoJSON.FeatureCollection | null;
   cegis2026?: any;
@@ -104,8 +103,6 @@ export const BangladeshMap = forwardRef<BangladeshMapHandle, BangladeshMapProps>
     mlGeoJson,
     osmWaterways,
     osmWetlands,
-    hydroRivers,
-    hydroBasins,
     realErosion,
     cegisHotspots,
     cegis2026,
@@ -261,7 +258,7 @@ export const BangladeshMap = forwardRef<BangladeshMapHandle, BangladeshMapProps>
         Number(activeRegion.map_zoom) || (activeRegion.module === 'canalwatch' ? 14 : 12)
       );
     }
-  }, [mapViewMode, activeRegion, viewedPlace]);
+  }, [mapViewMode, activeRegion?.id, viewedPlace]); // by id: changing language must not move the map
 
   // Sync reference layers
   useEffect(() => {
@@ -301,30 +298,10 @@ export const BangladeshMap = forwardRef<BangladeshMapHandle, BangladeshMapProps>
       map.removeLayer('osm-wetlands');
     }
 
-    if (hydroRivers?.features?.length) {
-      map.setLayer('hydrorivers', hydroRivers, {
-        zIndex: 32,
-        style: (f: any) => {
-          const order = Number(f.properties?.ORD_STRA || 4);
-          const weight = order >= 8 ? 4.8 : order >= 7 ? 3.8 : order >= 6 ? 3.0 : 2.2;
-          return { color: '#257690', weight, opacity: 0.88, casingColor: '#b9dce3', casingWeight: 3.2 };
-        },
-        tooltip: (f: any) => `${pick(lang, 'HydroRIVERS reach', 'হাইড্রোরিভারস নদী-অংশ')} ${num(lang, f.properties?.HYRIV_ID || '')}`,
-      });
-    } else {
-      map.removeLayer('hydrorivers');
-    }
-
-    if (hydroBasins?.features?.length) {
-      map.setLayer('hydrobasins', hydroBasins, {
-        zIndex: 12,
-        style: { color: '#566d89', weight: 1.2, opacity: 0.8, fillColor: '#8aa1bd', fillOpacity: 0.045, dashArray: '4 3' },
-      });
-    } else {
-      map.removeLayer('hydrobasins');
-    }
-
     if (realErosion?.features?.length) {
+      // the source file writes NODATA where a river has no name
+      const riverName = (p: any) =>
+        (p?.river === 'NODATA' ? '' : pick(lang, p?.river || '', p?.river_bn || p?.river || '')) || pick(lang, 'River reach', 'নদী-অংশ');
       const rateColor = (r: number) => (r >= 30 ? '#a50026' : r >= 15 ? '#f46d43' : r >= 5 ? '#fdae61' : '#2c7bb6');
       map.setLayer('real-erosion', realErosion, {
         zIndex: 34,
@@ -333,13 +310,13 @@ export const BangladeshMap = forwardRef<BangladeshMapHandle, BangladeshMapProps>
           return { color: rateColor(r), weight: r >= 15 ? 5 : 3.6, opacity: 0.95, casingColor: '#ffffff', casingWeight: 2 };
         },
         tooltip: (f: any) =>
-          `${f.properties?.river || pick(lang, 'River reach', 'নদী-অংশ')} · ${pick(lang, 'erosion', 'ভাঙন')} ` +
+          `${riverName(f.properties)} · ${pick(lang, 'erosion', 'ভাঙন')} ` +
           `${num(lang, Number(f.properties?.erosion_m_per_yr ?? 0).toFixed(1))} ${pick(lang, 'm/yr', 'মি/বছর')}`,
         popup: (f: any) => {
           const p = f.properties || {};
           const n = (v: any) => (v == null ? '—' : `${num(lang, Number(v).toFixed(1))} ${pick(lang, 'm/yr', 'মি/বছর')}`);
           const width = p.width_m == null ? '—' : `${num(lang, Math.round(Number(p.width_m)))} ${pick(lang, 'm', 'মি')}`;
-          return `<strong>${escapeHTML(p.river || pick(lang, 'River reach', 'নদী-অংশ'))}</strong> · ${pick(lang, 'REAL reach', 'REAL নদী-অংশ')} ${escapeHTML(String(p.reach_id || ''))}<br>` +
+          return `<strong>${escapeHTML(riverName(p))}</strong> · ${pick(lang, 'REAL reach', 'REAL নদী-অংশ')} ${escapeHTML(String(p.reach_id || ''))}<br>` +
             pick(lang,
               `Bank erosion: <strong>${n(p.erosion_m_per_yr)}</strong> · accretion: ${n(p.accretion_m_per_yr)}<br>` +
                 `Mean 2000–2019 from Landsat; width ${width}<br>`,
@@ -365,14 +342,14 @@ export const BangladeshMap = forwardRef<BangladeshMapHandle, BangladeshMapProps>
           const range = num(lang, `${Math.round((p.prob_low ?? 0) * 100)}–${Math.round((p.prob_high ?? 1) * 100)}`);
           return pick(lang,
             `${p.reach || 'River reach'} · ${range}% chance of erosion by ${p.forecast_year || 'next year'}`,
-            `${p.reach || 'নদী-অংশ'} · ${p.forecast_year ? num(lang, p.forecast_year) + ' সালের মধ্যে' : 'আগামী বছরের মধ্যে'} ভাঙনের সম্ভাবনা ${range}%`);
+            `${p.reach_bn || p.reach || 'নদী-অংশ'} · ${p.forecast_year ? num(lang, p.forecast_year) + ' সালের মধ্যে' : 'আগামী বছরের মধ্যে'} ভাঙনের সম্ভাবনা ${range}%`);
         },
         popup: (f: any) => {
           const p = f.properties || {};
           const range = num(lang, `${Math.round((p.prob_low ?? 0) * 100)}–${Math.round((p.prob_high ?? 1) * 100)}`);
           const year = escapeHTML(num(lang, p.forecast_year || ''));
           const years = escapeHTML(num(lang, p.based_on_years || ''));
-          return `<strong>${escapeHTML(p.reach || pick(lang, 'River reach', 'নদী-অংশ'))}</strong><br>` +
+          return `<strong>${escapeHTML(pick(lang, p.reach || 'River reach', p.reach_bn || p.reach || 'নদী-অংশ'))}</strong><br>` +
             pick(lang,
               `Chance this land is river by the ${year} post-monsoon: <strong>${range}%</strong><br>` +
                 `<small>From water masks ${years} · 2D U-Net, held-out AUC 0.91–0.92 (simple methods 0.80–0.85) · screening only</small>`,
@@ -391,6 +368,7 @@ export const BangladeshMap = forwardRef<BangladeshMapHandle, BangladeshMapProps>
         : { low: 'Low', moderate: 'Moderate', high: 'High', very_high: 'Very high' };
       map.setLayer('bank-risk', bankRisk, {
         zIndex: 36,
+        clickOrder: 72, // a thin line: must answer before the change patches it crosses
         style: (f: any) => ({
           color: riskColor[f.properties?.level] || '#94a3b8',
           weight: f.properties?.level === 'very_high' ? 6 : f.properties?.level === 'high' ? 5 : 4,
@@ -403,7 +381,7 @@ export const BangladeshMap = forwardRef<BangladeshMapHandle, BangladeshMapProps>
           const pct = num(lang, p.p_retreat_gt50m_pct ?? '?');
           return pick(lang,
             `${p.reach || 'River bank'}${p.kind === 'char' ? ' · char edge' : ''} · ${pct}% chance of >50 m retreat next year`,
-            `${p.reach || 'নদীর পাড়'}${p.kind === 'char' ? ' · চরের কিনারা' : ''} · আগামী বছর ৫০ মিটারের বেশি ভাঙনের সম্ভাবনা ${pct}%`);
+            `${p.reach_bn || p.reach || 'নদীর পাড়'}${p.kind === 'char' ? ' · চরের কিনারা' : ''} · আগামী বছর ৫০ মিটারের বেশি ভাঙনের সম্ভাবনা ${pct}%`);
         },
         popup: (f: any) => {
           const p = f.properties || {};
@@ -415,7 +393,7 @@ export const BangladeshMap = forwardRef<BangladeshMapHandle, BangladeshMapProps>
           const auc = p.river === 'teesta' ? pick(lang, '0.70 (weak)', '০.৭০ (দুর্বল)') : num(lang, '0.82');
           if (bn) {
             return (
-              `<strong>${escapeHTML(p.reach || 'নদীর পাড়')} · ${escapeHTML(kind)}</strong>` +
+              `<strong>${escapeHTML(p.reach_bn || p.reach || 'নদীর পাড়')} · ${escapeHTML(kind)}</strong>` +
               `${p.braided ? ' <small>(বিনুনি নদী: একাধিক ধারা, তাই বেশি চওড়া এলাকা)</small>' : ''}<br>` +
               (p.stopped ? `<span style="color:#047857">পাড়টি ৪ বছর ধরে ${num(lang, Math.round(p.recent_span_m))} মিটারের মধ্যে আছে (সুরক্ষিত বা স্থির), তাই পুরনো সরণ কম গোনা হয়েছে।</span><br>` : '') +
               (p.osm_protection_m != null ? `<small>মানচিত্রে চিহ্নিত সুরক্ষা কাজ (ওএসএম গ্রোয়েন / রিভেটমেন্ট / হার্ড পয়েন্ট) ${num(lang, p.osm_protection_m)} মিটার দূরে।</small><br>` : '') +
@@ -492,6 +470,7 @@ export const BangladeshMap = forwardRef<BangladeshMapHandle, BangladeshMapProps>
     if (pondLoss?.features?.length) {
       map.setLayer('pond-loss', pondLoss, {
         zIndex: 32,
+        clickOrder: 71, // often lies inside a red patch
         style: (f: any) => {
           const strong = f.properties?.tier === 'strong';
           const c = strong ? '#6d28d9' : '#a855f7';
@@ -597,7 +576,7 @@ export const BangladeshMap = forwardRef<BangladeshMapHandle, BangladeshMapProps>
         tooltip: (f: any) => {
           const p = f.properties || {};
           return lang === 'bn'
-            ? `সিইজিআইএস ২০২৬ ভাঙন পূর্বাভাস · ${p.upazila} (${p.river})`
+            ? `সিইজিআইএস ২০২৬ ভাঙন পূর্বাভাস · ${p.upazila_bn || p.upazila} (${p.river_bn || p.river})`
             : `CEGIS 2026 erosion forecast · ${p.upazila} (${p.river})`;
         },
         popup: (f: any) => {
@@ -609,7 +588,7 @@ export const BangladeshMap = forwardRef<BangladeshMapHandle, BangladeshMapProps>
                 : `HydroLens: ${p.hydrolens_high_or_very_high} of its ${p.hydrolens_strips} bank strips here are high or very high risk.`)
             : (lang === 'bn' ? 'হাইড্রোলেন্স এখনো এই অংশ দেখে না।' : 'HydroLens does not cover this stretch yet.');
           return lang === 'bn'
-            ? `<strong>সিইজিআইএস ২০২৬ ভাঙন পূর্বাভাস</strong><br>${escapeHTML(String(p.upazila))}, ${escapeHTML(String(p.district))} · ${escapeHTML(String(p.river))}<br>` +
+            ? `<strong>সিইজিআইএস ২০২৬ ভাঙন পূর্বাভাস</strong><br>${escapeHTML(String(p.upazila_bn || p.upazila))}, ${escapeHTML(String(p.district_bn || p.district))} · ${escapeHTML(String(p.river_bn || p.river))}<br>` +
                 `শুধু উপজেলা প্রকাশিত; নির্দিষ্ট পাড় বা গ্রাম জানা নেই।<br>${hl}<br>` +
                 `<a href="${escapeHTML(String(p.source_url))}" target="_blank" rel="noreferrer">উৎস: বিডিনিউজ২৪</a>`
             : `<strong>CEGIS 2026 erosion forecast</strong><br>${escapeHTML(String(p.upazila))}, ${escapeHTML(String(p.district))} · ${escapeHTML(String(p.river))}<br>` +
@@ -660,7 +639,7 @@ export const BangladeshMap = forwardRef<BangladeshMapHandle, BangladeshMapProps>
     } else {
       map.removeLayer('microzones');
     }
-  }, [osmWaterways, osmWetlands, hydroRivers, hydroBasins, realErosion, cegisHotspots, cegis2026, erosionProb, bankRisk, canalFillRisk, pondLoss, adminBoundaries, microzones, activeModule, lang]);
+  }, [osmWaterways, osmWetlands, realErosion, cegisHotspots, cegis2026, erosionProb, bankRisk, canalFillRisk, pondLoss, adminBoundaries, microzones, activeModule, lang]);
 
   // River as seen in the open check, in place of the street map's older river
   useEffect(() => {
@@ -763,9 +742,10 @@ export const BangladeshMap = forwardRef<BangladeshMapHandle, BangladeshMapProps>
             ? `${item.areaHa >= 10 ? item.areaHa.toFixed(1) : item.areaHa.toFixed(2)} ha`
             : pick(lang, 'hotspot', 'হটস্পট');
         const areaShown = lang === 'bn' ? bnDigits(areaStr).replace(' ha', ' হেক্টর') : areaStr;
+        const at = featureInsidePoint(item.feature) || item.center!;
         hotspotGroupRef.current!.addBadge(
-          item.center!.lat,
-          item.center!.lng,
+          at.lat,
+          at.lng,
           `#${num(lang, rank + 1)} · ${areaShown}`,
           { fillColor: '#c93e2e', textColor: '#ffffff' },
           pick(lang,
@@ -813,7 +793,7 @@ export const BangladeshMap = forwardRef<BangladeshMapHandle, BangladeshMapProps>
         ? `<div style="margin-top:6px"><a href="/api/v1/observations/${encodeURIComponent(obs.id)}/photo" target="_blank" rel="noreferrer"><img src="/api/v1/observations/${encodeURIComponent(obs.id)}/photo" alt="Field photo" style="max-width:220px;max-height:140px;border-radius:6px;border:1px solid #cbd5e1;object-fit:cover;display:block"/></a></div>`
         : '';
       const anon = pick(lang, 'Anonymous', 'নাম প্রকাশে অনিচ্ছুক');
-      const popup = `<strong>${escapeHTML(obs.reporter || anon)}</strong> · <span style="color:#0e5f4d">${escapeHTML(obs.category.replaceAll('_', ' '))}</span><br><small>${escapeHTML(obs.status.replaceAll('_', ' '))}</small><br>${escapeHTML(obs.note)}${photoHtml}`;
+      const popup = `<strong>${escapeHTML(obs.reporter || anon)}</strong> · <span style="color:#0e5f4d">${escapeHTML(obs.category.replaceAll('_', ' '))}</span><br><small>${escapeHTML(obs.status.replaceAll('_', ' '))}</small><br>${escapeHTML(obs.note ?? pick(lang, 'Waiting for an official to check it.', 'কর্মকর্তা এখনো দেখেননি।'))}${photoHtml}`;
       g.addMarker(
         lat,
         lng,
@@ -832,7 +812,7 @@ export const BangladeshMap = forwardRef<BangladeshMapHandle, BangladeshMapProps>
       map.setLayerVisible(k, Boolean(visibleLayers[k]));
     });
   // Re-apply after any layer is (re)built: setLayer replaces the layer, so it must get its visibility again.
-  }, [visibleLayers, analysisGeoJson, mlGeoJson, osmWaterways, osmWetlands, hydroRivers, hydroBasins, realErosion, cegisHotspots, cegis2026,
+  }, [visibleLayers, analysisGeoJson, mlGeoJson, osmWaterways, osmWetlands, realErosion, cegisHotspots, cegis2026,
       erosionProb, bankRisk, canalFillRisk, pondLoss, adminBoundaries, microzones, activeRegion, lang]);
 
   useImperativeHandle(ref, () => ({
@@ -861,7 +841,7 @@ export const BangladeshMap = forwardRef<BangladeshMapHandle, BangladeshMapProps>
       if (!g) return;
       g.clearLayers();
       if (coords.length >= 1) {
-        g.addMarker(coords[0][1], coords[0][0], { radius: 5, color: '#fff', weight: 2, fillColor: '#0e7490', fillOpacity: 1 }, 'Water-side start');
+        g.addMarker(coords[0][1], coords[0][0], { radius: 5, color: '#fff', weight: 2, fillColor: '#0e7490', fillOpacity: 1 }, pick(lang, 'Water-side start', 'পানির দিক'));
       }
       if (coords.length >= 2) {
         g.addPolyline(
@@ -869,7 +849,7 @@ export const BangladeshMap = forwardRef<BangladeshMapHandle, BangladeshMapProps>
           { color: '#d36a4e', weight: 3, dashArray: '7 5' },
           'Bank-shift transect'
         );
-        g.addMarker(coords[1][1], coords[1][0], { radius: 5, color: '#fff', weight: 2, fillColor: '#d36a4e', fillOpacity: 1 }, 'Land-side end');
+        g.addMarker(coords[1][1], coords[1][0], { radius: 5, color: '#fff', weight: 2, fillColor: '#d36a4e', fillOpacity: 1 }, pick(lang, 'Land-side end', 'মাটির দিক'));
       }
       if (Array.isArray(horizons)) {
         horizons.forEach((h) => {
@@ -877,9 +857,11 @@ export const BangladeshMap = forwardRef<BangladeshMapHandle, BangladeshMapProps>
             g.addBadge(
               h.predicted_coordinate_wgs84[1],
               h.predicted_coordinate_wgs84[0],
-              `${h.horizon_label}: ${Number(h.predicted_shift_m).toFixed(0)}m`,
+              `${localise(h.horizon_label)}: ${localise(`${Number(h.predicted_shift_m).toFixed(0)} m`)}`,
               { fillColor: '#7c3aed', textColor: '#ffffff' },
-              `${h.horizon_label} forecast: ${Number(h.predicted_shift_m).toFixed(1)} m (${Number(h.lower_m).toFixed(1)} to ${Number(h.upper_m).toFixed(1)} m)`
+              pick(lang,
+                `${h.horizon_label} forecast: ${Number(h.predicted_shift_m).toFixed(1)} m (${Number(h.lower_m).toFixed(1)} to ${Number(h.upper_m).toFixed(1)} m)`,
+                `${localise(h.horizon_label)} পূর্বাভাস: ${num(lang, Number(h.predicted_shift_m).toFixed(1))} মি (${num(lang, Number(h.lower_m).toFixed(1))} থেকে ${num(lang, Number(h.upper_m).toFixed(1))} মি)`)
             );
           }
         });
@@ -906,7 +888,7 @@ export const BangladeshMap = forwardRef<BangladeshMapHandle, BangladeshMapProps>
       if (!g) return;
       g.clearLayers();
       vertices.forEach(([lng, lat], i) => {
-        g.addMarker(lat, lng, { radius: 5, color: '#fff', weight: 2, fillColor: '#0e5f4d', fillOpacity: 1 }, `Vertex ${i + 1}`);
+        g.addMarker(lat, lng, { radius: 5, color: '#fff', weight: 2, fillColor: '#0e5f4d', fillOpacity: 1 }, pick(lang, `Vertex ${i + 1}`, `বিন্দু ${num(lang, i + 1)}`));
       });
       if (vertices.length >= 3) {
         g.addPolygon(
@@ -939,7 +921,7 @@ export const BangladeshMap = forwardRef<BangladeshMapHandle, BangladeshMapProps>
           center[0],
           center[1],
           { radius: 6, color: '#ffffff', weight: 2.2, fillColor: '#059669', fillOpacity: 1 },
-          label || 'Scan center'
+          label || pick(lang, 'Scan center', 'দেখার কেন্দ্র')
         );
       }
     },

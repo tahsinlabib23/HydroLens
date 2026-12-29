@@ -18,6 +18,13 @@ export function dhakaIsoDate(value?: string | null, fallback = '—'): string {
   return `${parts.year}-${parts.month}-${parts.day}`;
 }
 
+/** Bangladesh date and time, e.g. 2026-12-24 15:30 */
+export function bdDateTime(value?: string | null): string {
+  const date = new Date(value || '');
+  if (!Number.isFinite(date.getTime())) return '—';
+  return date.toLocaleString('sv-SE', { timeZone: 'Asia/Dhaka', dateStyle: 'short', timeStyle: 'short' });
+}
+
 export function formatHectares(val?: number | null): string {
   if (val == null || !Number.isFinite(Number(val))) return '—';
   const n = Number(val);
@@ -77,6 +84,58 @@ export function featureBboxCenter(feature: any): { lat: number; lng: number; bbo
   };
 }
 
+/** The pond layer with its weaker ("possible") warnings left out, and how many of each there are. */
+export function strongPondWarnings(layer: any): { layer: any; strong: number; weaker: number } {
+  const all: any[] = layer?.features || [];
+  const kept = all.filter((f) => f.properties?.tier !== 'possible'); // a layer made before tiers existed stays whole
+  return { layer: layer && { ...layer, features: kept }, strong: kept.length, weaker: all.length - kept.length };
+}
+
+/** A point well inside the shape, for labels and coordinates. The middle of a curved shape's box can lie outside it. */
+export function featureInsidePoint(feature: any): { lat: number; lng: number } | null {
+  const geom = feature?.geometry;
+  const box = featureBboxCenter(feature);
+  if (!box || (geom.type !== 'Polygon' && geom.type !== 'MultiPolygon')) return box && { lat: box.lat, lng: box.lng };
+  const rings: number[][][] = geom.type === 'Polygon' ? geom.coordinates : geom.coordinates.flat();
+  const squash = Math.cos((box.lat * Math.PI) / 180); // a degree of longitude is shorter than one of latitude
+  const edges: number[][] = [];
+  let south = Infinity;
+  let north = -Infinity;
+  for (const ring of rings) {
+    for (let i = 1; i < ring.length; i += 1) edges.push([ring[i - 1][0] * squash, ring[i - 1][1], ring[i][0] * squash, ring[i][1]]);
+    for (const [, lat] of ring) {
+      south = Math.min(south, lat);
+      north = Math.max(north, lat);
+    }
+  }
+  // Cut the shape along 40 lines; of the middles of the parts inside it, take the one farthest from any edge.
+  let best: { lat: number; lng: number } | null = null;
+  let bestGap = -1;
+  for (let row = 0; row < 40; row += 1) {
+    const y = south + ((row + 0.5) / 40) * (north - south);
+    const cuts = edges
+      .filter(([, y1, , y2]) => y1 > y !== y2 > y)
+      .map(([x1, y1, x2, y2]) => x1 + ((y - y1) / (y2 - y1)) * (x2 - x1))
+      .sort((a, b) => a - b);
+    for (let i = 1; i < cuts.length; i += 2) {
+      const x = (cuts[i - 1] + cuts[i]) / 2;
+      let gap = Infinity;
+      for (const [x1, y1, x2, y2] of edges) {
+        const dx = x2 - x1;
+        const dy = y2 - y1;
+        const t = Math.max(0, Math.min(1, ((x - x1) * dx + (y - y1) * dy) / (dx * dx + dy * dy || 1)));
+        gap = Math.min(gap, (x - x1 - t * dx) ** 2 + (y - y1 - t * dy) ** 2);
+        if (gap <= bestGap) break;
+      }
+      if (gap > bestGap) {
+        bestGap = gap;
+        best = { lat: y, lng: x / squash };
+      }
+    }
+  }
+  return best || { lat: box.lat, lng: box.lng };
+}
+
 export function downloadBlob(filename: string, content: string, mime: string) {
   const blob = new Blob([content], { type: mime });
   const url = URL.createObjectURL(blob);
@@ -92,4 +151,9 @@ export function downloadBlob(filename: string, content: string, mime: string) {
 /** Latin digits to Bangla digits. */
 export function toBnDigits(value: string | number): string {
   return String(value).replace(/\d/g, (d) => '০১২৩৪৫৬৭৮৯'[Number(d)]);
+}
+
+/** Date of a comparison's newer picture, for sorting. The short list has `after_datetime`, the full record `after.datetime`. */
+export function pictureDate(a: { after?: { datetime?: string }; after_datetime?: string | null; created_at: string }): string {
+  return String(a.after?.datetime || a.after_datetime || a.created_at);
 }

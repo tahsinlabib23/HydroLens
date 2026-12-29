@@ -22,6 +22,6 @@ def test_only_verified_precise_reports_become_labels():
 
 
 def test_case_summary_counts_by_site():
-    out = erl.case_summary([{"region_id": "a", "status": "cleared"}, {"region_id": "a", "status": "dismissed"},
+    out = erl.case_summary([{"region_id": "a", "status": "resolved"}, {"region_id": "a", "status": "false_alarm"},
                             {"region_id": "b", "status": None}])
-    assert out == {"a": {"cleared": 1, "dismissed": 1}, "b": {"flagged": 1}}
+    assert out == {"a": {"resolved": 1, "false_alarm": 1}, "b": {"open": 1}}

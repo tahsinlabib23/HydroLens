@@ -1,41 +1,42 @@
 from __future__ import annotations
 
-import hmac
 import hashlib
 import io
 import json
 import logging
 import math
 import re
+import secrets
 import subprocess
 import sys
 import threading
 import zipfile
 from datetime import date, datetime, timedelta, timezone
+from functools import lru_cache
 from pathlib import Path
+from urllib.parse import urlencode
 from typing import Any, Literal
 from uuid import uuid4
 
 import httpx
-from fastapi import BackgroundTasks, FastAPI, Header, HTTPException, Query, Request
-from fastapi.responses import FileResponse, HTMLResponse, Response
-from fastapi.staticfiles import StaticFiles
+from fastapi import BackgroundTasks, Depends, FastAPI, Header, HTTPException, Query, Request
+from fastapi.responses import FileResponse, Response
 from pydantic import BaseModel, Field
-from sqlalchemy import select, update
+from sqlalchemy import select
 from shapely.geometry import Point, shape
 
 from . import settings
-from . import admin_context, bank_forecast, bank_shift, bamis_rainfall, barc_crop_suitability, basemap, chirps_rainfall, crop_calendars, event_spectral_history, hydrobasins_context, hydrorivers_context, imerg_rainfall, ivr_prompts, ml_classifier, nisar, nisar_context, observed_water, osm_context, osm_topology, osm_wetland_context, soilgrids, surface_water, terrain, water_history, water_persistence
+from . import admin_context, bangla_names, bank_shift, bamis_rainfall, barc_crop_suitability, basemap, canal_fill_forecast, chirps_rainfall, crop_calendars, event_spectral_history, imerg_rainfall, ivr_prompts, ml_classifier, nisar, nisar_context, observed_water, osm_context, osm_topology, osm_wetland_context, soilgrids, surface_water, terrain, water_history, water_persistence
 from .controllers import register_controllers
 from .analysis import run_analysis_and_persist
 from .spectral_history import build_spectral_history
-from .catalog import COLLECTIONS, get_item, provider_status as catalog_status, search_scenes, summarize_item
-from .database import (analyses, baselines, engine, field_measurements, init_db, jobs, microzones, now_iso, observations,
+from .catalog import COLLECTIONS, get_item, provider_status as catalog_status, search_scenes
+from .database import (ANALYSIS_FACTS, TRAINING_AOI_SOURCE, analyses, baselines, engine, field_measurements, init_db, jobs, microzones, now_iso, observations,
                        regions, row_dict, scenes, create_job, update_job)
 from .geo import allowed_upload_region, region_geometry, validate_geojson_baseline
 from .land_units import estimated_land_units
 from .reporting import build_analysis_pdf
-from . import sms, telephony
+from . import rbac, security, sms, telephony
 from .weather import forecast_for_region, provider_status as weather_provider_status
 
 
@@ -49,15 +50,10 @@ ROOT = settings.ROOT_DIR
 BANGLADESH_TIMEZONE = timezone(timedelta(hours=6), name="Bangladesh Standard Time")
 app = FastAPI(title="CanalWatchAI", version="0.3.0",
               description="Local-first public satellite screening and field observation API.",
-              docs_url="/api/docs", redoc_url="/api/redoc")
+              docs_url=None, redoc_url=None)  # those pages load scripts from another company; /openapi.json lists the API
 
 
-@app.middleware("http")
-async def limit_request_size(request: Request, call_next):
-    size = request.headers.get("content-length")
-    if size and size.isdigit() and int(size) > settings.MAX_GEOJSON_BYTES + 256_000:
-        return Response("Request body is too large.", status_code=413)
-    return await call_next(request)
+security.install(app)
 
 
 @app.on_event("startup")
@@ -65,6 +61,8 @@ def startup() -> None:
     init_db()
     _fail_interrupted_local_jobs()
     _recover_nisar_jobs()
+    if settings.PREPARE_FORECASTS:
+        threading.Thread(target=canal_fill_forecast.keep_ready, args=(list_regions,), name="canal-forecasts", daemon=True).start()
 
 
 def _fail_interrupted_local_jobs() -> None:
@@ -92,17 +90,15 @@ def get_region(region_id: str) -> dict[str, Any]:
     return region
 
 
-def require_admin(token: str | None) -> None:
-    if not settings.API_ADMIN_TOKEN:
-        raise HTTPException(503, "Admin actions are disabled. Set a long random API_ADMIN_TOKEN in .env first.")
-    if not token or not hmac.compare_digest(token, settings.API_ADMIN_TOKEN):
-        raise HTTPException(401, "Admin token is missing or invalid.")
-
-
 def public_region(region: dict[str, Any]) -> dict[str, Any]:
     public = {key: region[key] for key in ("id", "label", "module", "district", "upazila", "center", "bbox", "geometry_json", "aoi_source")}
+    for key in ("label", "district", "upazila"):
+        public[f"{key}_bn"] = bangla_names.to_bangla(region[key])
     public["aoi_scope"] = region.get("aoi_scope", "Approximate pilot review area; not a parcel or navigation boundary.")
     public["aoi_notice"] = region.get("aoi_notice", "Approximate pilot review area; not a parcel or navigation boundary.")
+    caution = settings.REGION_CAUTIONS.get(region["id"])
+    if caution:
+        public["caution"], public["caution_bn"] = caution
     public["map_zoom"] = region.get("map_zoom", 14 if region["module"] == "canalwatch" else 12)
     return public
 
@@ -166,8 +162,6 @@ def providers() -> dict[str, Any]:
                                "Run python scripts/download_copdem.py to cache public 30 m DSM windows for configured Bangladesh pilot AOIs.")},
         "osm_waterways": osm_context.provider_status(),
         "osm_wetlands": osm_wetland_context.provider_status(),
-        "hydrorivers": hydrorivers_context.provider_status(),
-        "hydrobasins": hydrobasins_context.provider_status(),
         "imerg_rainfall": imerg_rainfall.provider_status(),
         "chirps_rainfall": chirps_rainfall.provider_status(),
         "weather": weather_provider_status(),
@@ -252,6 +246,13 @@ def refresh_status():
     return snapshot()
 
 
+@app.get("/api/v1/health/ops", dependencies=[Depends(rbac.needs("upazila_reviewer"))])
+def health_ops() -> dict[str, Any]:
+    """Weekly refresh, map files, model checksums and database backup, with a plain list of problems."""
+    from .ops_health import report
+    return report()
+
+
 @app.get("/api/v1/health")
 def health() -> dict[str, Any]:
     try:
@@ -283,10 +284,6 @@ def health() -> dict[str, Any]:
 @app.get("/api/v1/providers")
 def get_providers() -> dict[str, Any]:
     return providers()
-
-
-# Regions created only to train/test the canal model (scripts/generate_canal_year_pairs.py --training-sites).
-TRAINING_AOI_SOURCE = "canal_model_training_site"
 
 
 @app.get("/api/v1/regions")
@@ -321,8 +318,8 @@ def osm_waterway_reference(region_id: str) -> dict[str, Any]:
 
 @app.get("/api/v1/reference/osm-waterways/{region_id}/geojson")
 def osm_waterway_geojson(region_id: str) -> dict[str, Any]:
-    get_region(region_id)
-    result = osm_context.load_geojson(region_id)
+    region = get_region(region_id)
+    result = osm_context.load_geojson(region_id) or basemap.waterway_lines(region["bbox"])
     if result is None:
         raise HTTPException(404, "No local OSM waterway GeoJSON is available for this pilot area.")
     return result
@@ -343,28 +340,13 @@ def osm_wetland_geojson(region_id: str) -> dict[str, Any]:
     return result
 
 
-@app.get("/api/v1/reference/hydrorivers/{region_id}")
-def hydrorivers_reference(region_id: str) -> dict[str, Any]:
-    get_region(region_id)
-    return hydrorivers_context.summarize_region(region_id)
-
-
-@app.get("/api/v1/reference/hydrorivers/{region_id}/geojson")
-def hydrorivers_geojson(region_id: str) -> dict[str, Any]:
-    get_region(region_id)
-    result = hydrorivers_context.load_geojson(region_id)
-    if result is None:
-        raise HTTPException(404, "No local HydroRIVERS context GeoJSON is available for this pilot area.")
-    return result
-
-
 @app.get("/api/v1/reference/real-erosion/geojson")
 def real_erosion_geojson() -> dict[str, Any]:
     from . import real_erosion
     result = real_erosion.load_geojson()
     if result is None:
         raise HTTPException(404, "The REAL erosion layer is not installed: run scripts/compare_real_erosion.py.")
-    return result
+    return bangla_names.add_bangla(result, "river")
 
 
 @app.get("/api/v1/reference/bank-risk/geojson")
@@ -373,7 +355,7 @@ def bank_risk_geojson() -> dict[str, Any]:
     result = real_erosion.load_bank_risk()
     if result is None:
         raise HTTPException(404, "The bank-risk layer is not built: run scripts/build_bank_risk_strips.py.")
-    return result
+    return bangla_names.add_bangla(result, "reach")
 
 
 @app.get("/api/v1/reference/erosion-probability/geojson")
@@ -382,7 +364,7 @@ def erosion_probability_geojson() -> dict[str, Any]:
     result = real_erosion.load_erosion_probability()
     if result is None:
         raise HTTPException(404, "The erosion probability layer is not built: run scripts/build_erosion_probability.py.")
-    return result
+    return bangla_names.add_bangla(result, "reach")
 
 
 @app.get("/api/v1/reference/cegis-hotspots/geojson")
@@ -400,22 +382,7 @@ def cegis_2026_geojson() -> dict[str, Any]:
     path = settings.DATA_DIR / "reference" / "cegis_2026" / "cegis_2026_sites.geojson"
     if not path.is_file():
         raise HTTPException(404, "The CEGIS 2026 layer is not built: run scripts/build_cegis_2026_sites.py.")
-    return json.loads(path.read_text(encoding="utf-8"))
-
-
-@app.get("/api/v1/reference/hydrobasins/{region_id}")
-def hydrobasins_reference(region_id: str) -> dict[str, Any]:
-    get_region(region_id)
-    return hydrobasins_context.summarize_region(region_id)
-
-
-@app.get("/api/v1/reference/hydrobasins/{region_id}/geojson")
-def hydrobasins_geojson(region_id: str) -> dict[str, Any]:
-    get_region(region_id)
-    result = hydrobasins_context.load_geojson(region_id)
-    if result is None:
-        raise HTTPException(404, "No local HydroBASINS context GeoJSON is available for this pilot area.")
-    return result
+    return bangla_names.add_bangla(json.loads(path.read_text(encoding="utf-8")), "upazila", "district", "river")
 
 
 class OSMBlockageScenarioRequest(BaseModel):
@@ -504,9 +471,8 @@ def _run_chirps_cache_job(job_id: str, region_id: str, start: date, end: date) -
 @app.post("/api/v1/reference/chirps-rainfall/{region_id}/jobs", status_code=202)
 def create_chirps_cache_job(region_id: str, payload: ChirpsCacheRequest,
                             background_tasks: BackgroundTasks,
-                            x_api_admin_token: str | None = Header(default=None)) -> dict[str, Any]:
+                            actor: dict[str, Any] = Depends(rbac.needs("upazila_reviewer"))) -> dict[str, Any]:
     get_region(region_id)
-    require_admin(x_api_admin_token)
     try:
         chirps_rainfall.validate_interval(payload.start_date, payload.end_date)
     except ValueError as exc:
@@ -567,9 +533,8 @@ def _run_imerg_download_job(job_id: str, region_id: str) -> None:
 
 @app.post("/api/v1/reference/satellite-rainfall/{region_id}/jobs", status_code=202)
 def create_imerg_download_job(region_id: str, background_tasks: BackgroundTasks,
-                              x_api_admin_token: str | None = Header(default=None)) -> dict[str, Any]:
+                              actor: dict[str, Any] = Depends(rbac.needs("upazila_reviewer"))) -> dict[str, Any]:
     get_region(region_id)
-    require_admin(x_api_admin_token)
     with engine.connect() as connection:
         active = connection.execute(select(jobs).where(
             jobs.c.kind == "imerg_rainfall_download", jobs.c.state.in_(["queued", "running"])
@@ -679,7 +644,7 @@ def _run_feature_spectral_history_job(job_id: str, analysis_id: str, region_id: 
                    error=f"{type(exc).__name__}: {str(exc)[:800]}")
 
 
-@app.post("/api/v1/analyses/{analysis_id}/feature-spectral-history", status_code=202)
+@app.post("/api/v1/analyses/{analysis_id}/feature-spectral-history", status_code=202, dependencies=[Depends(security.scan_limit)])
 def create_feature_spectral_history(analysis_id: str, payload: FeatureSpectralHistoryRequest,
                                     background_tasks: BackgroundTasks) -> dict[str, Any]:
     row = get_analysis(analysis_id)
@@ -754,7 +719,7 @@ class SpectralHistoryRequest(BaseModel):
     months: int = Field(default=24, ge=24, le=24)
 
 
-@app.post("/api/v1/reference/spectral-history/{region_id}/jobs", status_code=202)
+@app.post("/api/v1/reference/spectral-history/{region_id}/jobs", status_code=202, dependencies=[Depends(security.scan_limit)])
 def create_spectral_history_job(region_id: str, payload: SpectralHistoryRequest,
                                 background_tasks: BackgroundTasks) -> dict[str, Any]:
     region = get_region(region_id)
@@ -947,7 +912,7 @@ def _recover_nisar_jobs() -> None:
         thread.start()
 
 
-@app.post("/api/v1/nisar/subsets", status_code=202)
+@app.post("/api/v1/nisar/subsets", status_code=202, dependencies=[Depends(rbac.needs("upazila_reviewer"))])
 def create_nisar_subset(payload: NisarSubsetRequest, background_tasks: BackgroundTasks) -> dict[str, Any]:
     get_region(payload.region_id)
     if not nisar.earthdata_configured():
@@ -958,7 +923,7 @@ def create_nisar_subset(payload: NisarSubsetRequest, background_tasks: Backgroun
     return {"job_id": job_id, "state": "queued", "status_url": f"/api/v1/jobs/{job_id}"}
 
 
-@app.post("/api/v1/nisar/jobs/{job_id}/resume-download", status_code=202)
+@app.post("/api/v1/nisar/jobs/{job_id}/resume-download", status_code=202, dependencies=[Depends(rbac.needs("upazila_reviewer"))])
 def resume_nisar_download(job_id: str, background_tasks: BackgroundTasks) -> dict[str, Any]:
     """Retry downloads and AOI clipping from a previously accepted Harmony job; do not resubmit processing."""
     with engine.connect() as connection:
@@ -1036,15 +1001,19 @@ def scene_search(region_id: str = "sariakandi", collection: str = "sentinel-2",
 def scene_preview(collection: str, item_id: str) -> Response:
     try:
         item = get_item(collection, item_id, sign_assets=True)
-        asset_keys = [key for key in ("rendered_preview", "thumbnail") if item.assets.get(key) is not None]
-        if not asset_keys:
+        previews = {key: item.assets[key].href for key in ("rendered_preview", "thumbnail") if item.assets.get(key) is not None}
+        if not previews and item.assets.get("visual") is not None:
+            # some new scenes are listed without a preview link; the catalogue still draws one from the colour image
+            previews["visual"] = ("https://planetarycomputer.microsoft.com/api/data/v1/item/preview.png?" + urlencode(
+                {"collection": item.collection_id, "item": item.id, "assets": "visual", "asset_bidx": "visual|1,2,3", "nodata": 0}))
+        if not previews:
             raise HTTPException(404, "This catalog item has no rendered preview asset.")
         last_error: Exception | None = None
-        for asset_key in asset_keys:
+        for asset_key, href in previews.items():
             try:
                 chunks = []
                 total = 0
-                with httpx.stream("GET", item.assets[asset_key].href, timeout=45, follow_redirects=True) as upstream:
+                with httpx.stream("GET", href, timeout=45, follow_redirects=True) as upstream:
                     upstream.raise_for_status()
                     media_type = upstream.headers.get("content-type", "image/jpeg").split(";")[0]
                     if not media_type.startswith("image/"):
@@ -1112,7 +1081,7 @@ def _run_analysis_job(job_id: str, analysis_id: str, request_data: dict[str, Any
         update_job(job_id, state="failed", progress=100, message="Analysis failed", error=f"{type(exc).__name__}: {str(exc)[:1200]}")
 
 
-@app.post("/api/v1/analyses", status_code=202)
+@app.post("/api/v1/analyses", status_code=202, dependencies=[Depends(security.scan_limit)])
 def create_analysis(payload: AnalysisRequest, background_tasks: BackgroundTasks) -> dict[str, Any]:
     region = get_region(payload.region_id)
     request_data = payload.model_dump()
@@ -1192,7 +1161,7 @@ def job_detail(job_id: str) -> dict[str, Any]:
 @app.get("/api/v1/analyses")
 def list_analyses(region_id: str | None = None, limit: int = Query(default=50, ge=1, le=200),
                   summary_only: bool = Query(default=False)) -> list[dict[str, Any]]:
-    statement = select(analyses)
+    statement = select(*ANALYSIS_FACTS)
     if region_id:
         statement = statement.where(analyses.c.region_id == region_id)
     with engine.connect() as connection:
@@ -1248,8 +1217,6 @@ def get_analysis(analysis_id: str) -> dict[str, Any]:
 
 def _analysis_nisar_diagnostic(row: dict[str, Any], result: dict[str, Any]) -> dict[str, Any]:
     """Attach a time-matched NISAR distribution check to the saved screen masks."""
-    import rasterio
-
     unavailable = {
         "source": nisar_context.SOURCE,
         "status": "diagnostic_unavailable",
@@ -1260,6 +1227,15 @@ def _analysis_nisar_diagnostic(row: dict[str, Any], result: dict[str, Any]) -> d
     path = (settings.RESULTS_DIR / filename).resolve() if filename else None
     if not path or path.parent != settings.RESULTS_DIR.resolve() or not path.is_file():
         return unavailable
+    # worked out once, then again only when the saved result or the place's NISAR files change
+    files = tuple((p.name, p.stat().st_mtime_ns) for p in (path, *nisar_context._available_files(row["region_id"])))
+    return dict(_nisar_comparison(path, files, row["region_id"], (result.get("after") or {}).get("datetime")) or unavailable)
+
+
+@lru_cache(maxsize=256)
+def _nisar_comparison(path: Path, _files: tuple, region_id: str, compared_at: str | None) -> dict[str, Any] | None:
+    import rasterio
+
     try:
         with rasterio.open(path) as raster:
             descriptions = {str(description).strip().lower(): index
@@ -1268,18 +1244,18 @@ def _analysis_nisar_diagnostic(row: dict[str, Any], result: dict[str, Any]) -> d
             candidate_band = descriptions.get("water_loss")
             valid_band = descriptions.get("valid_pair_mask")
             if candidate_band is None or valid_band is None:
-                return unavailable
+                return None
             candidate = raster.read(candidate_band) >= 0.5
             valid = raster.read(valid_band) >= 0.5
             grid = {"height": raster.height, "width": raster.width,
                     "transform": raster.transform, "crs": raster.crs}
         return nisar_context.compare_screen_to_nisar(
-            row["region_id"], (result.get("after") or {}).get("datetime"),
-            grid, candidate, valid,
+            region_id, compared_at, grid, candidate, valid,
         )
     except (OSError, ValueError, rasterio.errors.RasterioError) as exc:
-        logger.info("NISAR comparison unavailable for analysis %s (%s)", row.get("id"), type(exc).__name__)
-        return {**unavailable, "reason": f"The saved analysis raster could not be read ({type(exc).__name__})."}
+        logger.info("NISAR comparison unavailable for %s (%s)", path.name, type(exc).__name__)
+        return {"source": nisar_context.SOURCE, "status": "diagnostic_unavailable", "classification_effect": "none",
+                "reason": f"The saved analysis raster could not be read ({type(exc).__name__})."}
 
 
 def _with_area_unit_estimates(properties: dict[str, Any] | None) -> dict[str, Any]:
@@ -1738,7 +1714,7 @@ def analysis_field_validation(analysis_id: str,
 @app.post("/api/v1/analyses/{analysis_id}/calibration/mndwi")
 def propose_mndwi_calibration(analysis_id: str,
                               max_time_delta_days: int = Query(default=5, ge=0, le=30),
-                              x_api_admin_token: str | None = Header(default=None)) -> dict[str, Any]:
+                              actor: dict[str, Any] = Depends(rbac.needs("upazila_reviewer"))) -> dict[str, Any]:
     import numpy as np
     import rasterio
     from pyproj import Transformer
@@ -1746,7 +1722,6 @@ def propose_mndwi_calibration(analysis_id: str,
     from shapely.geometry import shape
     from shapely.ops import transform as transform_geometry
 
-    require_admin(x_api_admin_token)
     row = get_analysis(analysis_id)
     result = row.get("result_json") or {}
     after_datetime = (result.get("after") or {}).get("datetime")
@@ -2073,9 +2048,8 @@ def list_baselines(region_id: str) -> dict[str, Any]:
 
 @app.post("/api/v1/regions/{region_id}/legal-baselines", status_code=201)
 async def upload_baseline(region_id: str, request: Request,
-                          x_api_admin_token: str | None = Header(default=None)) -> dict[str, Any]:
-    require_admin(x_api_admin_token)
-    region = get_region(region_id)
+                          actor: dict[str, Any] = Depends(rbac.needs("agency_admin"))) -> dict[str, Any]:
+    get_region(region_id)
     body = await request.body()
     if len(body) > settings.MAX_GEOJSON_BYTES:
         raise HTTPException(413, "GeoJSON upload exceeds the configured size limit.")
@@ -2099,6 +2073,7 @@ async def upload_baseline(region_id: str, request: Request,
             uploaded_at=now_iso()))
         if engine.dialect.name == "postgresql":
             connection.exec_driver_sql("UPDATE legal_baselines SET geom = ST_SetSRID(ST_GeomFromGeoJSON(geometry_json::text), 4326) WHERE id = %s", (record_id,))
+    rbac.record_audit(actor, action="import_baseline", target_type="region", target_id=region_id, detail={"id": record_id, "features": len(features)})
     return {"id": record_id, "region_id": region_id, "feature_count": len(features),
             "is_authoritative": False, "warnings": warnings,
             "notice": "Stored as an unverified reference only; this upload does not grant cadastral or legal authority."}
@@ -2196,8 +2171,7 @@ def locate_microzone(region_id: str, payload: MicrozoneCoordinate) -> dict[str, 
 
 @app.post("/api/v1/regions/{region_id}/microzones", status_code=201)
 async def upload_microzones(region_id: str, request: Request,
-                            x_api_admin_token: str | None = Header(default=None)) -> dict[str, Any]:
-    require_admin(x_api_admin_token)
+                            actor: dict[str, Any] = Depends(rbac.needs("upazila_reviewer"))) -> dict[str, Any]:
     get_region(region_id)
     body = await request.body()
     if len(body) > settings.MAX_GEOJSON_BYTES:
@@ -2266,6 +2240,7 @@ async def upload_microzones(region_id: str, request: Request,
                 source_name=source_name, source_url=source_url, source_license=source_license,
                 source_date=source_date, created_at=stamp))
             saved.append({"id": zone_id, "zone_code": zone_code, "label": label, "landmark": landmark})
+    rbac.record_audit(actor, action="save_watch_zones", target_type="region", target_id=region_id, detail={"zones": len(saved)})
     return {"region_id": region_id, "zones": saved, "warnings": warnings,
             "notice": "Microzones were saved as operator-supplied, unverified reference data; no cadastral or legal status is implied."}
 
@@ -2390,12 +2365,27 @@ def field_label_template(region_id: str, validation_role: str = Query(default="h
 
 
 @app.get("/api/v1/observations")
-def list_observations(region_id: str = "sariakandi", limit: int = Query(default=50, ge=1, le=200)) -> list[dict[str, Any]]:
+def list_observations(region_id: str = "sariakandi", limit: int = Query(default=50, ge=1, le=200),
+                      actor: dict[str, Any] = Depends(rbac.resolve_actor)) -> list[dict[str, Any]]:
+    """Officials see everything. Others see what was reported, where and when; the note and photo can hold a name, a
+    phone number or a face, so they are shown only after an official has checked the report."""
     get_region(region_id)
+    official = rbac.is_official(actor)
+    query = select(observations).where(observations.c.region_id == region_id)
+    if not official:
+        query = query.where(observations.c.status.in_(["pending_review", "field_verified"]))
     with engine.connect() as connection:
-        rows = connection.execute(select(observations).where(observations.c.region_id == region_id)
-                                  .order_by(observations.c.created_at.desc()).limit(limit)).all()
-    return [{k: v for k, v in row_dict(row).items() if k != "reporter"} for row in rows]
+        rows = connection.execute(query.order_by(observations.c.created_at.desc()).limit(limit)).all()
+    out = []
+    for row in rows:
+        item = row_dict(row)
+        del item["photo_key_hash"]
+        if not official:
+            del item["reporter"]
+            if item["status"] != "field_verified":
+                item.update(note=None, photo_path=None)
+        out.append(item)
+    return out
 
 
 @app.get("/api/v1/observations/geojson")
@@ -2456,7 +2446,7 @@ def export_verified_observations(region_id: str = "sariakandi") -> Response:
     )
 
 
-@app.post("/api/v1/observations", status_code=201)
+@app.post("/api/v1/observations", status_code=201, dependencies=[Depends(security.report_limit)])
 def create_observation(region_id: str, payload: ObservationInput) -> dict[str, Any]:
     region = get_region(region_id)
     geometry = payload.geometry
@@ -2473,6 +2463,7 @@ def create_observation(region_id: str, payload: ObservationInput) -> dict[str, A
             "geometry_json": geometry, "status": "pending_review",
             "source": "web_form", "microzone_code": None, "microzone_label": None,
             "microzone_source": None, "created_at": now_iso()}
+    photo_key = secrets.token_urlsafe(24)
     microzone_match_status = "point_location_required"
     with engine.begin() as connection:
         if geometry and geometry.get("type") == "Point":
@@ -2488,15 +2479,14 @@ def create_observation(region_id: str, payload: ObservationInput) -> dict[str, A
                 match = matches[0]
                 item.update({"microzone_code": match["zone_code"], "microzone_label": match["label"],
                              "microzone_source": match["source_name"]})
-        connection.execute(observations.insert().values(**item))
-    return {**item, "microzone_match_status": microzone_match_status}
+        connection.execute(observations.insert().values(**item, photo_key_hash=hashlib.sha256(photo_key.encode()).hexdigest()))
+    return {**item, "microzone_match_status": microzone_match_status, "photo_key": photo_key}
 
 
 @app.post("/api/v1/observations/field-labels", status_code=201)
 async def import_field_labels(region_id: str, request: Request,
                               validation_role: str = Query(default="holdout"),
-                              x_api_admin_token: str | None = Header(default=None)) -> dict[str, Any]:
-    require_admin(x_api_admin_token)
+                              actor: dict[str, Any] = Depends(rbac.needs("upazila_reviewer"))) -> dict[str, Any]:
     region = get_region(region_id)
     if validation_role not in FIELD_VALIDATION_ROLES:
         raise HTTPException(422, "validation_role must be calibration or holdout.")
@@ -2570,6 +2560,7 @@ async def import_field_labels(region_id: str, request: Request,
         role_counts[record_validation_role] += 1
     with engine.begin() as connection:
         connection.execute(observations.insert(), records)
+    rbac.record_audit(actor, action="import_field_labels", target_type="region", target_id=region_id, detail={"count": len(records)})
     return {
         "region_id": region_id, "imported_count": len(records),
         "status": "pending_review", "class_counts": class_counts, "validation_role_counts": role_counts,
@@ -2773,8 +2764,7 @@ def export_verified_field_measurements(region_id: str = "sariakandi") -> Respons
 
 @app.post("/api/v1/measurements", status_code=201)
 async def import_field_measurements(region_id: str, request: Request,
-                                    x_api_admin_token: str | None = Header(default=None)) -> dict[str, Any]:
-    require_admin(x_api_admin_token)
+                                    actor: dict[str, Any] = Depends(rbac.needs("upazila_reviewer"))) -> dict[str, Any]:
     get_region(region_id)
     body = await request.body()
     if len(body) > settings.MAX_GEOJSON_BYTES:
@@ -2803,6 +2793,7 @@ async def import_field_measurements(region_id: str, request: Request,
                for index, feature in enumerate(features, start=1)]
     with engine.begin() as connection:
         connection.execute(field_measurements.insert(), records)
+    rbac.record_audit(actor, action="import_measurements", target_type="region", target_id=region_id, detail={"count": len(records)})
     counts: dict[str, int] = {}
     for record in records:
         kind = record["measurement_type"]
@@ -2820,8 +2811,7 @@ class MeasurementReviewInput(BaseModel):
 
 @app.patch("/api/v1/measurements/{measurement_id}/review")
 def review_field_measurement(measurement_id: str, payload: MeasurementReviewInput,
-                             x_api_admin_token: str | None = Header(default=None)) -> dict[str, Any]:
-    require_admin(x_api_admin_token)
+                             actor: dict[str, Any] = Depends(rbac.needs("upazila_reviewer"))) -> dict[str, Any]:
     with engine.begin() as connection:
         result = connection.execute(field_measurements.update().where(
             field_measurements.c.id == measurement_id
@@ -2831,6 +2821,8 @@ def review_field_measurement(measurement_id: str, payload: MeasurementReviewInpu
         row = connection.execute(select(field_measurements).where(
             field_measurements.c.id == measurement_id
         )).first()
+    rbac.record_audit(actor, action="review_measurement", target_type="field_measurement", target_id=measurement_id,
+                      detail={"status": payload.status})
     return row_dict(row)
 
 
@@ -2841,8 +2833,7 @@ class ReviewInput(BaseModel):
 
 @app.patch("/api/v1/observations/{observation_id}")
 def review_observation(observation_id: str, payload: ReviewInput,
-                       x_api_admin_token: str | None = Header(default=None)) -> dict[str, Any]:
-    require_admin(x_api_admin_token)
+                       actor: dict[str, Any] = Depends(rbac.needs("upazila_reviewer"))) -> dict[str, Any]:
     values = {"status": payload.status}
     if payload.validation_role is not None:
         values["validation_role"] = payload.validation_role
@@ -2852,7 +2843,8 @@ def review_observation(observation_id: str, payload: ReviewInput,
         if result.rowcount == 0:
             raise HTTPException(404, "Observation not found.")
         row = connection.execute(select(observations).where(observations.c.id == observation_id)).first()
-    return row_dict(row)
+    rbac.record_audit(actor, action="review_report", target_type="observation", target_id=observation_id, detail=values)
+    return {k: v for k, v in row_dict(row).items() if k != "photo_key_hash"}
 
 
 def twilio_url(path: str, query: str = "") -> str:
@@ -2891,7 +2883,7 @@ async def telephony_voice(region_id: str, request: Request,
 @app.post("/api/v1/telephony/action/{region_id}")
 async def telephony_action(region_id: str, request: Request,
                            x_twilio_signature: str | None = Header(default=None)) -> Response:
-    region = get_region(region_id)
+    get_region(region_id)
     if not telephony.configured():
         raise HTTPException(503, "Telephony adapter is not configured.")
     form = {str(k): str(v) for k, v in dict(await request.form()).items()}
@@ -2943,9 +2935,9 @@ class CallRequest(BaseModel):
 
 
 @app.post("/api/v1/telephony/calls", status_code=202)
-def initiate_call(payload: CallRequest, x_api_admin_token: str | None = Header(default=None)) -> dict[str, Any]:
-    require_admin(x_api_admin_token)
+def initiate_call(payload: CallRequest, actor: dict[str, Any] = Depends(rbac.needs("agency_admin"))) -> dict[str, Any]:
     region = get_region(payload.region_id)
+    rbac.record_audit(actor, action="phone_call", target_type="region", target_id=payload.region_id)
     try:
         return telephony.send_alert(payload.to_number, region["id"], region["label"])
     except (RuntimeError, PermissionError) as exc:

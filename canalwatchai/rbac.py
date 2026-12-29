@@ -1,47 +1,48 @@
-"""Role-Based Access Control (RBAC) & Immutable Audit Trail for Government Operations."""
+"""Who is asking, what their role may do, and the record of what officials did.
+
+The role comes only from the login (canalwatchai/auth.py). Nothing the browser says about itself is believed.
+"""
 from __future__ import annotations
 
-import hmac
-from typing import Any
+from typing import Any, Callable
 from uuid import uuid4
 
-from fastapi import Header, HTTPException
+from fastapi import HTTPException, Request
 
-from . import database, settings
+from . import auth, database
 
-ROLES = ("public_viewer", "field_inspector", "upazila_reviewer", "agency_admin")
+ROLES = ("public_viewer", *auth.ROLES)
 ROLE_RANK = {role: idx for idx, role in enumerate(ROLES)}
+VISITOR = {"id": None, "username": None, "role": "public_viewer", "name": "Visitor"}
 
 
-def resolve_actor(
-    x_actor_role: str | None = Header(default="field_inspector"),
-    x_actor_name: str | None = Header(default="Field Officer"),
-    x_api_admin_token: str | None = Header(default=None),
-) -> dict[str, Any]:
-    role = (x_actor_role or "field_inspector").strip().lower()
-    if role not in ROLE_RANK:
-        role = "public_viewer"
-    name = (x_actor_name or "Field Officer").strip()[:120] or "Field Officer"
-    token_configured = bool(settings.API_ADMIN_TOKEN)
-    token_valid = (
-        bool(x_api_admin_token)
-        and token_configured
-        and hmac.compare_digest(x_api_admin_token.strip(), settings.API_ADMIN_TOKEN)
-    )
-    return {
-        "role": role,
-        "name": name,
-        "token_configured": token_configured,
-        "token_valid": token_valid,
-    }
+def resolve_actor(request: Request) -> dict[str, Any]:
+    """The person logged in, or a visitor. An account with a temporary password is a visitor until it is changed."""
+    user = auth.user_for(request.cookies.get(auth.COOKIE))
+    if user is None or user["must_change_password"]:
+        return dict(VISITOR)
+    return {"id": user["id"], "username": user["username"], "role": user["role"], "name": user["name"]}
+
+
+def is_official(actor: dict[str, Any]) -> bool:
+    return ROLE_RANK.get(actor["role"], 0) > 0
 
 
 def require_role(actor: dict[str, Any], min_role: str) -> None:
-    if ROLE_RANK.get(actor["role"], 0) < ROLE_RANK.get(min_role, 0):
-        raise HTTPException(403, f"Role '{actor['role']}' is not authorized; requires '{min_role}' or higher.")
-    if ROLE_RANK.get(min_role, 0) >= ROLE_RANK["upazila_reviewer"]:
-        if actor["token_configured"] and not actor["token_valid"]:
-            raise HTTPException(401, "Valid X-API-Admin-Token is required for reviewer/admin actions.")
+    if ROLE_RANK.get(actor["role"], 0) >= ROLE_RANK[min_role]:
+        return
+    if not is_official(actor):
+        raise HTTPException(401, "login_required")
+    raise HTTPException(403, "role_too_low")
+
+
+def needs(min_role: str) -> Callable[[Request], dict[str, Any]]:
+    """For Depends(): lets the request through only for this role or a higher one, and gives the person."""
+    def check(request: Request) -> dict[str, Any]:
+        actor = resolve_actor(request)
+        require_role(actor, min_role)
+        return actor
+    return check
 
 
 def record_audit(
@@ -56,6 +57,7 @@ def record_audit(
         "id": str(uuid4()),
         "actor_role": actor.get("role", "system"),
         "actor_name": actor.get("name", "System"),
+        "actor_username": actor.get("username"),
         "action": action,
         "target_type": target_type,
         "target_id": target_id,

@@ -5,7 +5,6 @@ from typing import Any
 
 import numpy as np
 import rasterio
-from pyproj import Geod
 
 from . import settings, water_history
 
@@ -14,7 +13,6 @@ SOURCE = "EC JRC Global Surface Water Yearly History and v1.5 Monthly History"
 MONTHLY_COUNT = len(water_history.MONTHLY_YEARS) * len(water_history.MONTHS)
 ANNUAL_COUNT = len(water_history.ANNUAL_YEARS)
 NODATA = 255
-_GEOD = Geod(ellps="WGS84")
 SCOPE = (
     "This is a per-pixel run length of consecutive JRC non-water classifications ending at the latest map in each source period. "
     "The source periods end in 2021 and 2024 and do not describe current 2026 conditions. "
@@ -144,20 +142,6 @@ def status() -> dict[str, Any]:
     }
 
 
-def _row_areas_m2(transform: rasterio.Affine, height: int, width: int) -> np.ndarray:
-    west = float(transform.c)
-    east = west + float(transform.a)
-    row_areas = np.empty(height, dtype=np.float64)
-    for row in range(height):
-        north = float(transform.f + row * transform.e)
-        south = north + float(transform.e)
-        area, _ = _GEOD.polygon_area_perimeter(
-            [west, east, east, west], [north, north, south, south]
-        )
-        row_areas[row] = abs(area)
-    return np.broadcast_to(row_areas[:, None], (height, width))
-
-
 def _summarize_period(region_id: str, period: str) -> dict[str, Any] | None:
     path = _output_path(region_id, period)
     if not path.is_file() or path.stat().st_size <= 0:
@@ -179,7 +163,7 @@ def _summarize_period(region_id: str, period: str) -> dict[str, Any] | None:
             "status": "no_latest_map_observations", "latest_period_coverage_percent": 0.0,
             "observed_pixel_count": 0,
         }
-    pixel_areas = _row_areas_m2(transform, height, width)
+    pixel_areas = np.broadcast_to(water_history.row_areas_m2(transform, height)[:, None], (height, width))
     total_area = float(pixel_areas.sum())
     observed_area = float(pixel_areas[observed].sum())
     nonwater_area = float(pixel_areas[observed & (latest_class == 1)].sum())

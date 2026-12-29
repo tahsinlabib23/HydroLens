@@ -118,8 +118,9 @@
   position: absolute;
   z-index: 18;
   transform: translate(-50%, -100%);
+  width: max-content;
   min-width: 220px;
-  max-width: 340px;
+  max-width: min(340px, calc(100% - 16px));
   padding: 12px 30px 12px 14px;
   border: 1px solid #c5d4cd;
   border-radius: 10px;
@@ -140,6 +141,12 @@
   border-right: 1px solid #c5d4cd;
   border-bottom: 1px solid #c5d4cd;
   background: #ffffff;
+}
+.cw-map-popup.is-shifted::after {
+  display: none;
+}
+.cw-map-popup-body {
+  overflow-y: auto;
 }
 .cw-map-popup-close {
   position: absolute;

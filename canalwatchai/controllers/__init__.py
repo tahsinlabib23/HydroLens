@@ -4,6 +4,8 @@ from __future__ import annotations
 from fastapi import FastAPI
 
 from . import (
+    assistant_controller,
+    auth_controller,
     basemap_controller,
     feeds_controller,
     forecast_controller,
@@ -17,6 +19,8 @@ from . import (
 
 
 def register_controllers(app: FastAPI) -> None:
+    app.include_router(assistant_controller.router)
+    app.include_router(auth_controller.router)
     app.include_router(basemap_controller.router)
     app.include_router(feeds_controller.router)
     app.include_router(forecast_controller.router)

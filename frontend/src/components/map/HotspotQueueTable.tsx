@@ -1,7 +1,7 @@
 import { useMemo, useState } from 'react';
 import { ArrowUpDown, Crosshair, LineChart } from 'lucide-react';
 import type { ModuleId } from '../../types/canalwatch';
-import { featureBboxCenter, liveFeatureRole } from '../../utils/format';
+import { featureBboxCenter, featureInsidePoint, liveFeatureRole } from '../../utils/format';
 import { UI_TEXT, type UiLang } from '../../utils/i18n';
 
 interface HotspotRow {
@@ -72,7 +72,7 @@ export function HotspotQueueTable({
       .filter(Boolean) as HotspotRow[];
 
     list.sort((a, b) => (sortDesc ? b.sortKey - a.sortKey : a.sortKey - b.sortKey));
-    return list.slice(0, 12).map((row, i) => ({ ...row, rank: i + 1 }));
+    return list.slice(0, 12).map((row, i) => ({ ...row, ...featureInsidePoint(geojson.features[row.featureIndex]), rank: i + 1 }));
   }, [geojson, sortDesc, filterKind]);
 
   if (!geojson?.features?.length) return null;

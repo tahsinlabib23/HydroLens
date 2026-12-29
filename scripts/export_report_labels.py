@@ -73,7 +73,7 @@ def usable_points(rows: list[dict[str, Any]]) -> tuple[list[dict], list[dict], C
 def case_summary(cases: list[dict[str, Any]]) -> dict[str, dict[str, int]]:
     out: dict[str, Counter] = defaultdict(Counter)
     for c in cases:
-        out[c["region_id"]][c.get("status") or "flagged"] += 1
+        out[c["region_id"]][c.get("status") or "open"] += 1
     return {site: dict(cnt) for site, cnt in out.items()}
 
 

@@ -5,7 +5,6 @@ import argparse
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from datetime import date, timedelta
 import json
-from pathlib import Path
 
 import rasterio
 
