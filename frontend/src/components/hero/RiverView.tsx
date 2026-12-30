@@ -111,10 +111,10 @@ export function RiverView({
   return (
     <div aria-hidden="true" className="absolute inset-0 overflow-hidden">
       <div
-        className="hero-photograph absolute -inset-[4%] bg-cover [background-position:center_42%] [filter:saturate(1.15)_contrast(1.32)_brightness(0.8)_hue-rotate(-14deg)]"
+        className={`hero-photograph absolute -inset-[4%] bg-cover transition-opacity duration-[700ms] ease-river [background-position:center_42%] [filter:saturate(1.15)_contrast(1.32)_brightness(0.8)_hue-rotate(-14deg)] ${ready ? 'opacity-0' : 'opacity-100'}`}
         style={{ backgroundImage: `url("${PHOTOGRAPH}")`, animationPlayState: active && !ready ? 'running' : 'paused' }}
       />
-      <div ref={holder} className={`absolute inset-0 transition-opacity duration-[1400ms] ease-river ${ready ? 'opacity-100' : 'opacity-0'}`} />
+      <div ref={holder} className={`absolute inset-0 transition-opacity duration-[700ms] ease-river ${ready ? 'opacity-100' : 'opacity-0'}`} />
       <div className={`hero-grade absolute inset-0 ${ready ? 'is-scene' : ''}`} />
     </div>
   );

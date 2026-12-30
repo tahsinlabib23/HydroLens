@@ -14,14 +14,13 @@ export function TopBar() {
       <button
         type="button"
         onClick={() => goTo('hero')}
-        aria-label={say('HydroLens, Team T138. Go to the opening screen', 'হাইড্রোলেন্স, টিম টি১৩৮। শুরুর পাতায় যান')}
+        aria-label={say('HydroLens. Go to the opening screen', 'হাইড্রোলেন্স। শুরুর পাতায় যান')}
         aria-current={stage === 'hero' ? 'page' : undefined}
         className="pointer-events-auto absolute left-4 top-[calc(8px+var(--safe-top))] flex min-h-[44px] items-center gap-2.5 rounded-lg text-left min-[721px]:left-6 min-[721px]:top-[13px] [@media(max-height:500px)_and_(min-width:600px)]:!top-1.5"
       >
         <HydroLensLogo className="h-[30px] w-[30px] shrink-0" />
         <span className="text-base font-extrabold leading-tight tracking-[-0.01em] text-foam [text-shadow:0_1px_14px_rgba(0,0,0,0.55)] min-[721px]:text-lg">
           HydroLens
-          <small className="hidden text-[10.5px] font-semibold leading-tight tracking-[0.14em] text-mist min-[721px]:block">TEAM T138</small>
         </span>
       </button>
 

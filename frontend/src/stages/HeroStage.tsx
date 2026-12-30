@@ -4,7 +4,6 @@ import '../components/hero/hero.css';
 import { RiverView } from '../components/hero/RiverView';
 import { SEPTEMBER } from '../components/hero/scene/season.ts';
 import { SeasonBar } from '../components/hero/SeasonBar';
-import { CornerNote } from '../components/shell/CornerNote';
 import { say } from '../i18n/localise';
 import { useWorkspace } from '../state/Workspace';
 
@@ -53,8 +52,6 @@ export default function HeroStage() {
       {sceneReady && (
         <SeasonBar month={month} onMonth={setMonth} playing={playing && active} onPlaying={setPlaying} />
       )}
-      <CornerNote side="left">{sceneReady ? say('River scene: illustration', 'নদীর দৃশ্যটি আঁকা') : say('River picture: illustration', 'নদীর ছবিটি শুধু বোঝানোর জন্য')}</CornerNote>
-      <CornerNote side="right">{say('Satellite marks are signs to check, not proof', 'স্যাটেলাইটের চিহ্ন যাচাইয়ের জন্য, প্রমাণ নয়')}</CornerNote>
     </div>
   );
 }
