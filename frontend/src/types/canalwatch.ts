@@ -19,7 +19,10 @@ export type LayerKey =
   | 'detail'
   | 'high-vv'
   | 'aoi'
-  | 'microzones';
+  | 'microzones'
+  | 'field-reports'
+  | 'flow'
+  | 'places';
 
 export interface RegionItem {
   id: string;
@@ -33,6 +36,8 @@ export interface RegionItem {
   /** English label, kept when `label` is shown in Bangla */
   label_en?: string;
   center: [number, number];
+  /** the watched box: west, south, east, north */
+  bbox?: [number, number, number, number];
   map_zoom?: number;
   aoi_notice?: string;
   /** why results at this place should not be relied on */
@@ -197,6 +202,7 @@ export interface SMSPreviewResponse {
   message?: string;
   character_count?: number;
   segments?: number;
+  estimated_segments?: number;
   encoding?: string;
   notice?: string;
 }

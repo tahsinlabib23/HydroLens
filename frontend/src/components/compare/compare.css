@@ -1,0 +1,14 @@
+/* Where the satellite saw nothing: a quiet dark field with thin lines, still clear of the pictures' own colours. */
+.compare-empty {
+  background:
+    repeating-linear-gradient(135deg, rgba(255, 255, 255, 0.11) 0 1px, transparent 1px 8px),
+    rgba(6, 20, 22, 0.66);
+}
+.compare-map {
+  background: #04100f;
+  font-family: inherit;
+}
+.compare-map:focus-visible {
+  outline: 2px solid #53d5dc;
+  outline-offset: -3px;
+}

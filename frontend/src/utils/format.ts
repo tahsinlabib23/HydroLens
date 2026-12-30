@@ -1,3 +1,4 @@
+import { say } from '../i18n/localise.ts';
 import type { AreaMetric } from '../types/canalwatch';
 
 export function dhakaIsoDate(value?: string | null, fallback = '—'): string {
@@ -18,6 +19,27 @@ export function dhakaIsoDate(value?: string | null, fallback = '—'): string {
   return `${parts.year}-${parts.month}-${parts.day}`;
 }
 
+const dateParts = (value?: string | null) => {
+  const date = new Date(value || '');
+  if (!Number.isFinite(date.getTime())) return null;
+  const part = (options: Intl.DateTimeFormatOptions) => new Intl.DateTimeFormat(say('en-GB', 'bn-BD'), { timeZone: 'Asia/Dhaka', ...options }).format(date);
+  return { dayMonth: `${part({ day: 'numeric' })} ${part({ month: say('short', 'long') as 'short' | 'long' })}`, year: part({ year: 'numeric' }) };
+};
+
+/** A date as people write it, "5 May 2026" or "৫ মে ২০২৬", in Bangladesh time. Empty when there is none. */
+export function longDate(value?: string | null): string {
+  const date = dateParts(value);
+  return date ? `${date.dayMonth} ${date.year}` : '';
+}
+
+/** "5 May → 26 Dec 2026": the year is written once when both dates are in the same one. */
+export function dateRange(before?: string | null, after?: string | null): string {
+  const from = dateParts(before);
+  const to = dateParts(after);
+  if (!from || !to) return longDate(after) || longDate(before);
+  return `${from.dayMonth}${from.year === to.year ? '' : ` ${from.year}`} → ${to.dayMonth} ${to.year}`;
+}
+
 /** Bangladesh date and time, e.g. 2026-12-24 15:30 */
 export function bdDateTime(value?: string | null): string {
   const date = new Date(value || '');
@@ -28,7 +50,7 @@ export function bdDateTime(value?: string | null): string {
 export function formatHectares(val?: number | null): string {
   if (val == null || !Number.isFinite(Number(val))) return '—';
   const n = Number(val);
-  return `${n.toLocaleString(undefined, { maximumFractionDigits: n >= 10 ? 1 : 2 })} ha`;
+  return `${n.toLocaleString('en-US', { maximumFractionDigits: n >= 10 ? 1 : 2 })} ha`;
 }
 
 export function formatAreaMetric(metric?: AreaMetric | null): string {
@@ -37,15 +59,9 @@ export function formatAreaMetric(metric?: AreaMetric | null): string {
   const m2 = Number(metric.area_m2 ?? ha * 10000);
   const dec = Number(metric.area_decimal_estimate ?? m2 / 40.47);
   const katha = Number(metric.area_katha_estimate ?? m2 / 66.9);
-  return `${ha.toLocaleString(undefined, { maximumFractionDigits: 3 })} ha · ${dec.toLocaleString(undefined, {
-    maximumFractionDigits: 1,
-  })} dec · ${katha.toLocaleString(undefined, { maximumFractionDigits: 1 })} katha`;
-}
-
-export function escapeHTML(value: unknown): string {
-  return String(value ?? '').replace(/[&<>"']/g, (c) =>
-    ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c] || c)
-  );
+  // no more digits than a picture of 10 m dots can tell
+  const digits = (value: number, most: number) => value.toLocaleString('en-US', { maximumFractionDigits: value >= 10 ? Math.max(0, most - 1) : most });
+  return `${digits(ha, 2)} ha · ${digits(dec, 1)} dec · ${digits(katha, 1)} katha`;
 }
 
 export function liveFeatureRole(feature: any): string {

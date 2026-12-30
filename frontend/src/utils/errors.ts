@@ -2,6 +2,8 @@ import { say } from '../i18n/localise';
 
 /** What the server's short codes mean, in English and Bangla. Any other message is shown as it came. */
 const WORDS: Record<string, [string, string]> = {
+  offline: ['Cannot reach the HydroLens server. Check your connection and try again.', 'HydroLens সার্ভারে পৌঁছানো যাচ্ছে না। সংযোগ দেখে আবার চেষ্টা করুন।'],
+  server_error: ['The server had a problem and gave no answer. Please try again.', 'সার্ভারে সমস্যা হয়েছে, উত্তর আসেনি। আবার চেষ্টা করুন।'],
   login_required: ['Please log in first.', 'আগে লগইন করুন।'],
   role_too_low: ['Your account cannot do this. Ask an admin or a reviewer.', 'আপনার অ্যাকাউন্টে এটি করা যায় না। অ্যাডমিন বা পর্যালোচককে বলুন।'],
   wrong_login: ['Wrong login name or password, or the account is blocked.', 'লগইন নাম বা পাসওয়ার্ড ভুল, অথবা অ্যাকাউন্টটি বন্ধ।'],
@@ -20,6 +22,8 @@ const WORDS: Record<string, [string, string]> = {
   spot_outside: ['That spot is not in Bangladesh. Write the latitude first (20 to 27), then the longitude (88 to 93).',
     'এই স্থানটি বাংলাদেশে নয়। আগে অক্ষাংশ (২০ থেকে ২৭), পরে দ্রাঘিমাংশ (৮৮ থেকে ৯৩) লিখুন।'],
   short_title: ['Write a longer title, at least 3 letters.', 'শিরোনাম অন্তত ৩ অক্ষরের লিখুন।'],
+  job_slow: ['This is taking longer than usual. It continues on the server: come back to this place in a few minutes.',
+    'স্বাভাবিকের চেয়ে বেশি সময় লাগছে। কাজটি সার্ভারে চলছে: কয়েক মিনিট পরে এই এলাকায় ফিরে আসুন।'],
   bad_form: ['Something in the form is not right. Check what you wrote and try again.', 'ফর্মে কিছু ভুল আছে। লেখাগুলো দেখে আবার চেষ্টা করুন।'],
 };
 

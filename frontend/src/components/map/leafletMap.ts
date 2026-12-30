@@ -1,24 +1,19 @@
 import L from 'leaflet';
 import 'leaflet/dist/leaflet.css';
-import { namedFlavor } from '@protomaps/basemaps';
-import { PMTiles } from 'pmtiles';
-import { labelRules, leafletLayer, paintRules } from 'protomaps-leaflet';
-import type { CanalWatchMapInstance } from '../../types/canalwatch';
+import { say } from '../../i18n/localise.ts';
+import { createDrawnMap } from './engine/drawnMap';
+import { flatX, flatY, latOf, lngOf, type View } from './engine/geo.ts';
+import { SatelliteLayer } from './engine/satelliteLayer';
+import { CHART, RIVERS_URL, RiverLayer, STREET_MAP_URL, mapFileAvailable, roadsOverPicture, streetChart } from './engine/streets';
+import type { MapGround } from './mapTypes';
+import { SATELLITE_CREDIT, satelliteAvailable } from './satelliteFile';
 
-export const STREET_MAP_URL = '/api/v1/reference/basemap/bangladesh.pmtiles';
-export const RIVERS_URL = '/api/v1/reference/basemap/rivers.pmtiles';
-const RIVERS_ZOOMS = [9, 13]; // farther out the street map's own rivers read better; closer in, the finest tiles are enlarged
-const STREET_CREDIT = '© OpenStreetMap contributors (ODbL) · Protomaps';
-const RIVERS_CREDIT = ' · Rivers: modified Copernicus Sentinel data';
-const LIMITS: [[number, number], [number, number]] = [[18.5, 86.0], [28.5, 94.5]];
-
-// The stock water colour is a bright cyan that looks like our "new water" marking, so ours is a quiet blue-grey.
-const COLOURS = { ...namedFlavor('light'), water: '#bdd7e0', background: '#bdd7e0', city_label: '#33443c', subplace_label: '#5f6f67' };
-
-const OUTSIDE_COLOUR = '#f1f3f0';
 const GAP_METRES = 400;
 const SHAPE_ZOOM = 8;
 const SHAPE_CORNER: [number, number] = [26.8, 85.8];
+/** The middle of the map stays inside this box, so that nobody gets lost in the dark around the country. */
+const MIDDLE = { south: 20.2, west: 87.6, north: 27, east: 93.2 };
+const FAR_KM = 90; // between two places farther apart than this a flight would only show blur
 // Rough areas [lng, lat] that are never covered; the upazila shapes leave out big rivers, the estuary and new chars.
 const BAY_OF_BENGAL = [
   [89.05, 21.65], [88.8, 21.5], [87.9, 21.5], [87.9, 18.0],
@@ -29,57 +24,14 @@ const INLAND = [
   [89.1, 22.2], [89.1, 23.9], [88.8, 24.4], [89.2, 25.1], [89.7, 25.2], [90.2, 25.05], [91.0, 24.95], [91.0, 23.6], [91.1, 23.1],
   [91.4, 22.8], [91.0, 22.2],
 ];
-const BAY_FADE = [88.0, 89.0]; // the sea fades out to the west between these longitudes
-
-type MapClass = new (container: string | HTMLElement, options?: Record<string, any>) => CanalWatchMapInstance;
-
-/** True when the server has this map file and can serve parts of it. */
-async function mapFileAvailable(url: string): Promise<boolean> {
-  try {
-    const res = await fetch(url, { headers: { Range: 'bytes=0-6' } });
-    if (res.status !== 206) {
-      await res.body?.cancel();
-      return false;
-    }
-    return (await res.text()) === 'PMTiles';
-  } catch {
-    return false;
-  }
-}
-
-/** Rivers as satellites saw them last dry season (scripts/build_river_map.py), over the street map's older rivers. */
-class RiverLayer extends L.GridLayer {
-  file = new PMTiles(RIVERS_URL);
-
-  createTile(coords: L.Coords, done: L.DoneCallback) {
-    const img = document.createElement('img');
-    img.alt = '';
-    this.file.getZxy(coords.z, coords.x, coords.y).then(
-      (tile) => {
-        if (!tile) {
-          done(undefined, img); // no river here
-          return;
-        }
-        const url = URL.createObjectURL(new Blob([tile.data], { type: 'image/png' }));
-        img.onload = img.onerror = () => {
-          URL.revokeObjectURL(url);
-          done(undefined, img);
-        };
-        img.src = url;
-      },
-      (err) => done(err, img),
-    );
-    return img;
-  }
-}
+const BAY_FADE = { lng: 90.9, lat: 21.9, reach: 2.5 }; // the sea fades out from here, in degrees
 
 /**
- * The same map as /bangladesh-map.js to the rest of the app, but Leaflet does the moving, zooming, touch gestures and
- * street background. The classic engine still draws our data layers, pins and popups on a see-through canvas above it,
- * and its own background when the street map file is missing.
+ * The map of the app: Leaflet does the moving, zooming, touch and the background pictures; engine/drawnMap.ts draws our
+ * data on see-through canvases above it, and the background too when this installation has no picture file.
  */
-export function createLeafletMap(Classic: MapClass): MapClass {
-  const Base = Classic as unknown as new (...args: any[]) => any;
+export function createLeafletMap(Classic: new (...args: any[]) => any): new (...args: any[]) => any {
+  const Base = createDrawnMap(Classic);
 
   // No field initialisers here: Base's constructor already calls the methods below, and an initialiser would run after
   // it and wipe what they set.
@@ -88,22 +40,22 @@ export function createLeafletMap(Classic: MapClass): MapClass {
       super._setupDOM();
       const host = document.createElement('div');
       host.className = 'cw-leaflet-host';
-      this.container.insertBefore(host, this.canvas);
+      this.container.insertBefore(host, this.groundCanvas);
       this.container.classList.add('cw-map-leaflet');
-      this.street = false;
+      this.wanted = 'satellite' as MapGround;
+      this.has = { satellite: false, streets: false, rivers: false };
       this.lmap = L.map(host, {
         center: this.center,
         zoom: this.zoom,
         minZoom: this.options.minZoom,
         maxZoom: this.options.maxZoom,
-        maxBounds: LIMITS,
-        maxBoundsViscosity: 0.8,
+        maxBoundsViscosity: 0.85,
         zoomSnap: 0.25,
         zoomDelta: 1,
         wheelPxPerZoomLevel: 90,
         zoomControl: false,
         attributionControl: false,
-        keyboard: false, // the canvas above handles keys, as before
+        keyboard: false, // the canvas above handles keys
       });
       const lmap = this.lmap;
       const tryZoom = lmap._tryAnimatedZoom;
@@ -124,16 +76,25 @@ export function createLeafletMap(Classic: MapClass): MapClass {
         animateZoom.call(lmap, center, zoom, startAnim, noUpdate);
       };
       this._syncCamera();
-      // street map, then rivers, then the river of the open check, then roads, so bridges stay on top
+      // picture or street chart, then rivers, then the river of the open check, then roads, so bridges stay on top
       [['rivers', '205'], ['observed', '210'], ['roads', '220']].forEach(([name, z]) => {
         const pane = lmap.createPane(name);
         pane.style.zIndex = z;
         pane.style.pointerEvents = 'none';
       });
-      void Promise.all([STREET_MAP_URL, RIVERS_URL].map(mapFileAvailable)).then(([streets, rivers]) => {
-        this.rivers = rivers;
-        if (streets) this._showStreetMap();
+      void Promise.all([satelliteAvailable(), mapFileAvailable(STREET_MAP_URL)]).then(([satellite, streets]) => {
+        if (this.gone) return;
+        this.has = { satellite, streets, rivers: false };
+        this._applyGround();
       });
+    }
+
+    destroy() {
+      const { lmap } = this;
+      this._finishZoom();
+      super.destroy();
+      lmap.stop();
+      lmap.remove();
     }
 
     _syncCamera() {
@@ -142,54 +103,98 @@ export function createLeafletMap(Classic: MapClass): MapClass {
       this.zoom = this.lmap.getZoom();
     }
 
-    _showStreetMap() {
-      const onTop = (rule: { dataLayer: string }) => rule.dataLayer === 'roads' || rule.dataLayer === 'buildings';
-      const paint = paintRules(COLOURS);
-      // place names come from our own Bangladesh list, so none are cut off at the border
-      const labels = labelRules(COLOURS, this.language).filter((rule) => rule.dataLayer !== 'places');
-      const common = { url: STREET_MAP_URL, maxDataZoom: 14, noWrap: true };
-      const next = [
-        leafletLayer({
-          ...common,
-          paintRules: paint.filter((rule) => !onTop(rule)),
-          labelRules: labels.filter((rule) => !onTop(rule)),
-          backgroundColor: COLOURS.background,
-        }),
-        leafletLayer({ ...common, paintRules: paint.filter(onTop), labelRules: labels.filter(onTop), pane: 'roads' }),
-      ] as unknown as L.Layer[];
-      if (this.rivers && !this.riverLayer) {
-        this.riverLayer = new RiverLayer({ pane: 'rivers', noWrap: true, minZoom: RIVERS_ZOOMS[0], maxNativeZoom: RIVERS_ZOOMS[1], maxZoom: this.options.maxZoom });
-        this.riverLayer.addTo(this.lmap);
+    // ------------------------------------------------------------ the ground
+
+    setGround(ground: MapGround) {
+      if (ground === this.wanted) return;
+      this.wanted = ground;
+      this._applyGround();
+    }
+
+    _groundKind() {
+      return this.groundNow || 'drawn';
+    }
+
+    _applyGround() {
+      const { has, wanted } = this;
+      const next = has.streets && (wanted === 'chart' || !has.satellite) ? 'chart' : has.satellite ? 'picture' : 'drawn';
+      const look = `${next}${next === 'chart' ? this.language : ''}`;
+      if (look !== this.groundLook) {
+        this.groundLook = look;
+        this.groundNow = next;
+        const old: L.Layer[] = this.groundLayers || [];
+        const layers: L.Layer[] = [];
+        if (next === 'picture') {
+          layers.push(new SatelliteLayer());
+          if (has.streets) layers.push(roadsOverPicture());
+        } else if (next === 'chart') {
+          layers.push(...streetChart(this.language));
+          void this._addSeenRivers(layers);
+        }
+        this.groundLayers = layers;
+        old.forEach((layer) => layer.remove());
+        layers.forEach((layer) => layer.addTo(this.lmap));
+        const shown = () => this._sayStatus(true);
+        if (layers[0]) layers[0].once('load', shown);
+        else shown();
+        this.container.classList.toggle('is-picture', next === 'picture');
+        this._showCredit();
+        this._touch();
       }
-      this.streetLayers?.forEach((layer: L.Layer) => layer.remove());
-      this.streetLayers = next;
-      next.forEach((layer) => layer.addTo(this.lmap));
-      this.street = true;
+      this._sayStatus(false);
+    }
+
+    /** Only the chart shows them, so the server is asked for them only then. `layers`: those of the chart as it is now. */
+    async _addSeenRivers(layers: L.Layer[]) {
+      this.askedRivers ??= mapFileAvailable(RIVERS_URL);
+      const there = await this.askedRivers;
+      if (!there || this.gone || this.groundLayers !== layers) return;
+      this.has.rivers = true;
+      layers.push(new RiverLayer().addTo(this.lmap));
       this._showCredit();
-      this.scheduleRender();
+    }
+
+    _sayStatus(ready: boolean) {
+      this.ready = this.ready || ready;
+      if (!this.gone) this.calls.onStatus({ engine: 'leaflet', hasSatellite: this.has.satellite, hasStreets: this.has.streets, ready: this.ready });
     }
 
     _showCredit() {
-      this.attrEl.textContent = STREET_CREDIT + (this.rivers ? RIVERS_CREDIT : '');
+      const kind = this._groundKind();
+      // on a phone only who made it, so that it stays at two lines
+      const drawn = (this.width < 560 ? '' : say('Rivers, canals, roads: ', 'নদী, খাল, রাস্তা: ')) + say('© OpenStreetMap contributors', '© OpenStreetMap-এর অবদানকারীরা');
+      const parts = [kind === 'picture' && say(SATELLITE_CREDIT, 'ছবি: পরিমার্জিত Copernicus Sentinel তথ্য ২০২৬'), drawn, kind !== 'drawn' && this.has?.streets && 'Protomaps', 'geoBoundaries'];
+      if (kind === 'chart' && this.has.rivers) parts.push(say('Rivers: modified Copernicus Sentinel data', 'নদী: পরিমার্জিত Copernicus Sentinel তথ্য'));
+      this.attrEl.textContent = parts.filter(Boolean).join(' · ');
     }
 
-    /** Show the river as the satellite saw it in a saved check, over the street map's river and under its roads. */
-    async setObservedWater(url: string | null) {
-      const request = (this.waterRequest = {});
+    setLanguage(lang: 'en' | 'bn') {
+      super.setLanguage(lang);
+      if (this.groundNow === 'chart') this._applyGround();
+    }
+
+    _useWater(water: any) {
+      super._useWater(water);
       this.waterLayer?.remove();
       this.waterLayer = null;
-      if (this.waterPicture) URL.revokeObjectURL(this.waterPicture);
-      this.waterPicture = null;
-      if (!url) return;
-      const res = await fetch(url).catch(() => null);
-      const box = res?.ok ? (res.headers.get('X-Bounds') || '').split(',').map(Number) : [];
-      if (!res || box.length !== 4 || !box.every(Number.isFinite)) return;
-      const blob = await res.blob();
-      if (this.waterRequest !== request) return; // another check was opened meanwhile
-      this.waterPicture = URL.createObjectURL(blob);
-      this.waterLayer = L.imageOverlay(this.waterPicture, [[box[1], box[0]], [box[3], box[2]]], { pane: 'observed', interactive: false });
+      if (!water) return;
+      const { west, south, east, north } = water.bounds;
+      water.canvas.classList.add('cw-map-water');
+      // the overlay takes any element, although its name only speaks of SVG
+      this.waterLayer = L.svgOverlay(water.canvas as unknown as SVGElement, [[south, west], [north, east]], { pane: 'observed', interactive: false });
       this.waterLayer.addTo(this.lmap);
     }
+
+    _drawGround(ctx: CanvasRenderingContext2D, view: View): boolean {
+      if (this.groundNow === 'picture') return false;
+      if (this.groundNow === 'chart') {
+        this._coverNeighbours(ctx);
+        return true;
+      }
+      return super._drawGround(ctx, view);
+    }
+
+    // ------------------------------------------------------------ the pointer and the camera
 
     _bindEvents() {
       this._resizeObserver = new ResizeObserver(() => this.resize());
@@ -199,9 +204,14 @@ export function createLeafletMap(Classic: MapClass): MapClass {
         this._isInteracting = true;
         this.tooltipEl.hidden = true;
       });
+      m.on('dragstart', () => this._taken());
+      const host = m.getContainer();
+      host.addEventListener('wheel', () => this._taken(), { passive: true });
+      host.addEventListener('dblclick', () => this._taken());
+      host.addEventListener('touchstart', (e) => e.touches.length > 1 && this._taken(), { passive: true });
       m.on('move zoom', () => {
         this._syncCamera();
-        this.render(); // same frame as the background, so data and streets move together
+        this.render(); // same frame as the background, so data and ground move together
       });
       m.on('zoomanim', (e: any) => this._followZoom(e.center, e.zoom));
       m.on('moveend zoomend', () => {
@@ -210,51 +220,69 @@ export function createLeafletMap(Classic: MapClass): MapClass {
         this._syncCamera();
         this.render();
         this._scheduleViewportWaterwaysFetch();
+        this._planSoon();
+        this._limitDragging();
       });
       m.on('click', (e: L.LeafletMouseEvent) => {
         this._handleClick(e.containerPoint.x, e.containerPoint.y, e.originalEvent);
       });
       m.on('mousemove', (e: L.LeafletMouseEvent) => {
         if (this._isInteracting) return;
-        const { lat, lng } = e.latlng;
-        this.coordsEl.textContent = `${lat.toFixed(4)}°N, ${lng.toFixed(4)}°E`;
-        this._handleHover(e.containerPoint.x, e.containerPoint.y, lng, lat);
-        m.getContainer().style.cursor = this.canvas.style.cursor;
+        this._handleHover(e.containerPoint.x, e.containerPoint.y, e.latlng.lng, e.latlng.lat);
+        host.style.cursor = this.canvas.style.cursor;
       });
-      m.on('mouseout', () => {
-        this.tooltipEl.hidden = true;
-        this.hoveredRegionIndex = -1;
-        this.hoveredPilotId = null;
-        this.scheduleRender();
-      });
+      m.on('mouseout', () => this._pointerGone());
     }
 
-    /** Leaflet animates zoom with a CSS transform; give our canvas the same one until the zoom ends. */
+    /** How far the map can be dragged: until its middle reaches the edge of the country, at any zoom. */
+    _limitDragging() {
+      const { k, width, height } = this._view();
+      const [x, y] = [width / 2 / k, height / 2 / k];
+      this.lmap.options.maxBounds = L.latLngBounds(
+        [latOf(flatY(MIDDLE.south) + y), lngOf(flatX(MIDDLE.west) - x)],
+        [latOf(flatY(MIDDLE.north) - y), lngOf(flatX(MIDDLE.east) + x)],
+      );
+    }
+
+    /** Leaflet animates zoom with a CSS transform; give our canvases the same one until the zoom ends. */
     _followZoom(center: L.LatLng, zoom: number) {
       const m: L.Map = this.lmap;
       const scale = m.getZoomScale(zoom, this.zoom);
       const half = L.point(this.width / 2, this.height / 2);
       const shift = m.project(center, this.zoom).subtract(m.project(L.latLng(this.center), this.zoom));
       const t = half.subtract(half.add(shift).multiplyBy(scale));
-      this.canvas.classList.add('cw-map-zooming');
-      this.canvas.style.transform = `translate(${t.x}px, ${t.y}px) scale(${scale})`;
+      this.container.classList.add('cw-map-zooming');
+      for (const canvas of [this.canvas, this.groundCanvas, this.flowCanvas]) canvas.style.transform = `translate(${t.x}px, ${t.y}px) scale(${scale})`;
+      this.ringEl.hidden = true;
     }
 
     _stopFollowing() {
-      this.canvas.classList.remove('cw-map-zooming');
-      this.canvas.style.transform = '';
+      this.container.classList.remove('cw-map-zooming');
+      for (const canvas of [this.canvas, this.groundCanvas, this.flowCanvas]) canvas.style.transform = '';
     }
 
     resize() {
-      super.resize();
-      this.lmap.invalidateSize({ animate: false, pan: false });
+      this.lmap.invalidateSize({ animate: false, pan: true, debounceMoveend: false });
       this._syncCamera();
+      super.resize();
+      this._showCredit();
+    }
+
+    _look(centre: [number, number], zoom: number, smooth: boolean) {
+      const m = this.lmap;
+      this._finishZoom();
+      m.stop();
+      m.options.maxBounds = null; // set again when the map has come to rest
+      const km = m.distance(m.getCenter(), centre) / 1000;
+      const from = m.getZoom();
+      const same = Math.abs(zoom - from) < 0.01;
+      if (!smooth || (km > FAR_KM && from > 9.5 && zoom > 9.5)) m.setView(centre, zoom, { animate: false });
+      else if (same && km * 1000 * (this._view().k * 0.0071) < Math.max(this.width, this.height)) m.panTo(centre, { animate: true, duration: 0.5, easeLinearity: 0.2 });
+      else m.flyTo(centre, zoom, { duration: Math.min(1.5, 0.7 + Math.abs(zoom - from) * 0.14 + Math.min(0.4, km / 150)) });
     }
 
     setView(center: [number, number], zoom: number, options: { animate?: boolean } = {}) {
-      this._finishZoom();
-      this.lmap.stop();
-      this.lmap.setView([Number(center[0]), Number(center[1])], Number(zoom), { animate: options.animate ? undefined : false }); // undefined: animate when the target is near
+      this._look([Number(center[0]), Number(center[1])], Number(zoom), Boolean(options.animate));
       return this;
     }
 
@@ -266,20 +294,23 @@ export function createLeafletMap(Classic: MapClass): MapClass {
       if (m._animatingZoom) m._onZoomTransitionEnd();
     }
 
-    _animateTo(center: [number, number], zoom: number) {
-      this.setView(center, zoom, { animate: true });
-    }
-
     zoomIn() {
-      this.lmap.zoomIn(1);
+      this._zoomAroundFree(1);
     }
 
     zoomOut() {
-      this.lmap.zoomOut(1);
+      this._zoomAroundFree(-1);
+    }
+
+    /** The buttons keep the middle of the free part in place, not the middle of the window behind the panels. */
+    _zoomAroundFree(steps: number) {
+      const free = this._free();
+      const zoom = Math.max(this.options.minZoom, Math.min(this.options.maxZoom, Math.round((this.lmap.getZoom() + steps) * 4) / 4));
+      this.lmap.setZoomAround(L.point(free.x, free.y), zoom, { animate: !this.still });
     }
 
     panBy(dx: number, dy: number) {
-      this.lmap.panBy([dx, dy]);
+      this.lmap.panBy([dx, dy], { animate: !this.still });
     }
 
     setDoubleClickZoom(enabled: boolean) {
@@ -288,29 +319,17 @@ export function createLeafletMap(Classic: MapClass): MapClass {
       else this.lmap.doubleClickZoom.disable();
     }
 
-    setLanguage(lang: 'en' | 'bn') {
-      const before = this.language;
-      super.setLanguage(lang);
-      if (this.street && this.language !== before) this._showStreetMap();
-    }
-
-    setPlaceLabels(data: any) {
-      super.setPlaceLabels(data);
-      // "Ward No-12 (Part)" and the like crowd the street map; they stay in this.placeLabels for search
-      this.shownLabels = this.placeLabels.filter((p: any) => !/^ward\b/i.test(p.name_en || ''));
-      this.scheduleRender();
-    }
-
     setBasemap(data: any) {
       super.setBasemap(data);
       if (this.basemap) this._buildCountryShape();
-      if (this.street) this._showCredit();
     }
+
+    // ------------------------------------------------------------ the street chart ends at the border
 
     /** Plain cover over everything that is not Bangladesh or the Bay of Bengal. */
     _coverNeighbours(ctx: CanvasRenderingContext2D) {
       if (!this.countryShape) return;
-      ctx.fillStyle = OUTSIDE_COLOUR;
+      ctx.fillStyle = CHART.outside;
       ctx.fillRect(0, 0, this.width, this.height);
       ctx.globalCompositeOperation = 'destination-out';
       if (this.zoom <= SHAPE_ZOOM + 0.5) {
@@ -351,11 +370,11 @@ export function createLeafletMap(Classic: MapClass): MapClass {
       ctx.fillStyle = ctx.strokeStyle = '#000';
       ctx.lineWidth = lineWidth;
       ctx.lineJoin = 'round';
-      const [fadeFrom, fadeY] = toPixel(BAY_FADE[0], 21);
-      const [fadeTo] = toPixel(BAY_FADE[1], 21);
-      const fade = ctx.createLinearGradient(fadeFrom, fadeY, fadeTo, fadeY);
-      fade.addColorStop(0, 'rgba(0, 0, 0, 0)');
-      fade.addColorStop(1, '#000');
+      const [seaX, seaY] = toPixel(BAY_FADE.lng, BAY_FADE.lat);
+      const [, seaEnd] = toPixel(BAY_FADE.lng, BAY_FADE.lat - BAY_FADE.reach);
+      const fade = ctx.createRadialGradient(seaX, seaY, (seaEnd - seaY) * 0.3, seaX, seaY, seaEnd - seaY);
+      fade.addColorStop(0, '#000');
+      fade.addColorStop(1, 'rgba(0, 0, 0, 0)');
       ctx.fillStyle = fade;
       ring(BAY_OF_BENGAL);
       ctx.fillStyle = '#000';
@@ -386,66 +405,10 @@ export function createLeafletMap(Classic: MapClass): MapClass {
       this.countryShape = shape;
     }
 
-    render() {
-      if (!this.ctx || !this.width || !this.height) return;
-      if (!this.street) {
-        super.render();
-        return;
-      }
-      const ctx: CanvasRenderingContext2D = this.ctx;
-      ctx.save();
-      ctx.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
-      ctx.clearRect(0, 0, this.width, this.height);
-      this._coverNeighbours(ctx);
-      const picked = this.basemap?.regions?.[this.highlightedRegionIndex];
-      if (picked) {
-        ctx.beginPath();
-        this._drawGeometryPath(ctx, picked.geometry);
-        ctx.fillStyle = 'rgba(148, 198, 134, 0.25)';
-        ctx.fill('evenodd');
-        ctx.strokeStyle = '#2d6349';
-        ctx.lineWidth = 2;
-        ctx.stroke();
-      }
-      const view = this._viewBbox();
-      this._renderGeoLayers(ctx, view);
-      const all = this.placeLabels;
-      this.placeLabels = this.shownLabels || all;
-      this._renderPlaceLabels(ctx, view);
-      this.placeLabels = all;
-      this._renderDrawGroups(ctx);
-      this._renderPilotPins(ctx);
-      ctx.restore();
-      this._updateScaleBar();
-      this._positionPopup();
-    }
-
-    exportPNG(filename?: string, title?: string) {
-      const own: HTMLCanvasElement = this.canvas;
-      if (!this.street) {
-        super.exportPNG(filename, title);
-        return;
-      }
-      const sheet = document.createElement('canvas');
-      sheet.width = own.width;
-      sheet.height = own.height;
-      const ctx = sheet.getContext('2d')!;
-      const box = this.container.getBoundingClientRect();
-      ctx.fillStyle = '#e2dfda';
-      ctx.fillRect(0, 0, sheet.width, sheet.height);
-      const parts = ['tilePane', 'rivers', 'observed', 'roads'].flatMap((name) => [...(this.lmap.getPane(name)?.querySelectorAll('canvas, img') || [])]);
-      parts.forEach((tile: HTMLCanvasElement | HTMLImageElement) => {
-        const r = tile.getBoundingClientRect();
-        ctx.drawImage(tile, (r.left - box.left) * this.dpr, (r.top - box.top) * this.dpr, r.width * this.dpr, r.height * this.dpr);
-      });
-      ctx.drawImage(own, 0, 0);
-      this.canvas = sheet;
-      try {
-        super.exportPNG(filename, title);
-      } finally {
-        this.canvas = own;
-      }
+    /** The background pictures as they lie on the screen now, for the saved picture. */
+    groundPictures(): Array<HTMLCanvasElement | HTMLImageElement> {
+      return ['tilePane', 'rivers', 'observed', 'roads'].flatMap((name) => [...(this.lmap.getPane(name)?.querySelectorAll('canvas, img') || [])] as HTMLCanvasElement[]);
     }
   }
-  return LeafletBangladeshMap as unknown as MapClass;
+  return LeafletBangladeshMap as unknown as new (...args: any[]) => any;
 }

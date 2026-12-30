@@ -1,0 +1,35 @@
+/* The rivers of the official desk: slow threads of water, and the front of the water that moves on with a case. */
+.desk-flow {
+  animation: desk-flow 7s linear infinite;
+}
+@keyframes desk-flow {
+  to {
+    stroke-dashoffset: -100;
+  }
+}
+.desk-front {
+  transition:
+    width 1.1s var(--ease),
+    height 1.1s var(--ease);
+}
+.desk-move {
+  transition: transform 1.1s var(--ease);
+}
+@media (prefers-reduced-motion: reduce) {
+  .desk-flow {
+    animation: none;
+  }
+}
+/* The rule a ledger page starts with: a strong line and a thin one */
+.desk-rule {
+  border-top: 2px solid theme('colors.sand.deep');
+  position: relative;
+}
+.desk-rule::before {
+  content: '';
+  position: absolute;
+  inset: 3px 0 auto;
+  height: 1px;
+  background: theme('colors.sand.deep');
+  opacity: 0.55;
+}

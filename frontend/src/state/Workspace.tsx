@@ -1,0 +1,294 @@
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { api, type AssistantAction } from '../api/client';
+import { setUiLang } from '../i18n/localise';
+import type { MapViewMode, ModuleId, SearchRegionResult } from '../types/canalwatch';
+import { downloadBlob } from '../utils/format';
+import type { UiLang } from '../utils/i18n';
+import { ABOUT_A_PLACE, type Route, type StageId } from './route.ts';
+import { useAiCheck } from './useAiCheck';
+import { useDataStatus } from './useDataStatus';
+import { useMapDrawing, type LngLat, type MapDrawMode } from './useMapDrawing';
+import { useMapLayers } from './useMapLayers';
+import { firstPlaceOf, FLAGSHIP, usePlaces } from './usePlaces';
+import { useRemote } from './useRemote';
+import { useRoute } from './useRoute';
+import { useSavedChecks } from './useSavedChecks';
+import { useScanAnywhere, type FinishedScan } from './useScanAnywhere';
+import { useSpotHistory } from './useSpotHistory';
+
+/** Windows that open over the current screen; one at a time. */
+export type DialogId = 'more' | 'report' | 'evidence' | 'brief' | 'guide' | 'privacy';
+
+/** Asks the map to go somewhere. A new object each time, so the same spot can be asked for twice. */
+export interface MapTarget {
+  lat: number;
+  lng: number;
+  zoom: number;
+  /** number of a marked spot in the open check: the map opens its facts, as if it had been pressed */
+  spot?: number;
+  /** shape to outline on the map, for places that no layer shows there */
+  outline?: GeoJSON.Geometry | null;
+}
+
+const stored = (key: string): string | null => {
+  try {
+    return window.localStorage.getItem(key);
+  } catch {
+    return null; // storage switched off in the browser
+  }
+};
+const store = (key: string, value: string | null) => {
+  try {
+    if (value === null) window.localStorage.removeItem(key);
+    else window.localStorage.setItem(key, value);
+  } catch {
+    // the choice then lasts until the page is closed
+  }
+};
+
+/** #/map shows the whole country, #/map/sariakandi one place. */
+const viewOf = ({ stage, place }: Route): MapViewMode => (stage === 'map' && !place ? 'bangladesh' : 'pilot');
+
+function useWorkspaceState() {
+  // ---- language
+  const [lang, setLangState] = useState<UiLang>(() => (stored('hydrolens_lang') === 'bn' ? 'bn' : 'en'));
+  setUiLang(lang); // before anything below is drawn
+  useEffect(() => {
+    document.documentElement.lang = lang;
+  }, [lang]);
+  const setLang = useCallback((next: UiLang) => {
+    store('hydrolens_lang', next);
+    setLangState(next);
+  }, []);
+  const toggleLang = useCallback(() => setLang(lang === 'en' ? 'bn' : 'en'), [lang, setLang]);
+
+  // ---- screen and place (both live in the address)
+  const { route, go } = useRoute((next) => {
+    if (next.place && next.place !== placeId) clearDrawings(); // a line or zone belongs to the place it was drawn at
+    else if (next.stage !== 'map' && drawMode !== 'none' && drawMode !== 'scan-anywhere') stopDrawing(); // Back instead of Cancel
+    if (next.place) setPlaceId(next.place);
+    if (next.stage === 'map') setMapViewMode(viewOf(next));
+  });
+  const { stage } = route;
+  const places = usePlaces(lang);
+  const { regions, addPlace } = places;
+  const [placeId, setPlaceId] = useState(route.place || FLAGSHIP.charlife);
+  const [mapViewMode, setMapViewMode] = useState<MapViewMode>(() => viewOf(route));
+  const activeRegion = useMemo(() => {
+    const byId = (id: string) => regions.find((r) => r.id === id);
+    return byId(placeId) || byId(FLAGSHIP.charlife) || regions.at(0) || null;
+  }, [regions, placeId]);
+  // data is asked for once the list of places confirms the place exists
+  const activeRegionId = activeRegion?.id ?? null;
+  const activeModule: ModuleId = activeRegion?.module || 'charlife';
+  // the address names what is on the screen, also when it asked for a place that does not exist
+  useEffect(() => {
+    if (stage === 'map') go({ stage, place: mapViewMode === 'bangladesh' ? null : activeRegionId || placeId }, true);
+    else if (ABOUT_A_PLACE.has(stage) && activeRegionId) go({ stage, place: activeRegionId }, true);
+  }, [stage, mapViewMode, activeRegionId, placeId, go]);
+
+  const goTo = useCallback((next: StageId) => go({ stage: next, place: activeRegionId || placeId }), [go, activeRegionId, placeId]);
+
+  // ---- what the place's data is
+  const checks = useSavedChecks(activeRegionId);
+  const layers = useMapLayers(activeRegionId, activeModule);
+  const { showLayer } = layers;
+  const ai = useAiCheck(checks.selectedAnalysisId, () => showLayer('ml-prob', true));
+  const spot = useSpotHistory(checks.selectedAnalysisId);
+  const status = useDataStatus();
+  // the places could not be read while the server was away: read them as soon as it answers again
+  const { apiOnline } = status;
+  const { placesState, reloadPlaces } = places;
+  useEffect(() => {
+    if (apiOnline && (placesState === 'error' || placesState === 'missing')) reloadPlaces();
+  }, [apiOnline]);
+  // how many checks each place has, for the globe
+  const recentChecks = useRemote(stage === 'globe' ? 'recent-checks' : null, () => api.getRecentAnalyses());
+
+  // ---- map
+  // a searched place without saved checks: shown on the country map, kept apart from the open place's results
+  const [viewedPlace, setViewedPlace] = useState<SearchRegionResult | null>(null);
+  const [mapTarget, setMapTarget] = useState<MapTarget | null>(null);
+  const drawing = useMapDrawing();
+  const { clearDrawings, beginDrawing, endDrawing, addPoint, setTransect, setMicrozone, drawMode, drawingFor } = drawing;
+
+  const viewPlace = useCallback((item: SearchRegionResult | null) => {
+    setViewedPlace(item);
+    if (item) setMapViewMode('bangladesh');
+  }, []);
+
+  // ---- windows
+  const [dialog, setDialog] = useState<DialogId | null>(null);
+  const openDialog = useCallback((id: DialogId) => setDialog(id), []);
+  const closeDialog = useCallback(() => setDialog(null), []);
+  const [tourStep, setTourStep] = useState<number | null>(null);
+  const [assistantOpen, setAssistantOpen] = useState(false);
+  const [guideSeen, setGuideSeenState] = useState(() => stored('hydrolens_guide_dismissed') === '1');
+  const setGuideSeen = useCallback((seen: boolean) => {
+    store('hydrolens_guide_dismissed', seen ? '1' : null);
+    setGuideSeenState(seen);
+  }, []);
+
+  /** Open a place: its module, its data and its name change together, on every screen. */
+  const selectPlace = useCallback(
+    (id: string, next?: StageId) => {
+      setViewedPlace(null);
+      setMapViewMode('pilot');
+      if (id !== placeId) clearDrawings();
+      setPlaceId(id);
+      go({ stage: next || (stage === 'hero' || stage === 'globe' ? 'map' : stage), place: id });
+    },
+    [go, stage, placeId, clearDrawings],
+  );
+  /** Switch between CharLife and CanalWatch. On the opening screens only the module changes; elsewhere its place opens. */
+  const selectModule = useCallback(
+    (module: ModuleId) => {
+      if (module === activeModule) return;
+      const first = firstPlaceOf(regions, module);
+      if (!first) return;
+      clearDrawings();
+      setViewedPlace(null);
+      setMapViewMode((mode) => (stage === 'map' && mode === 'bangladesh' ? mode : 'pilot'));
+      setPlaceId(first.id);
+      go({ stage, place: first.id });
+    },
+    [activeModule, regions, stage, go, clearDrawings],
+  );
+
+  const showOnMap = useCallback(
+    (lat: number, lng: number, zoom = 15.2, spot?: number, outline?: GeoJSON.Geometry | null) => {
+      setMapViewMode('pilot');
+      setMapTarget({ lat, lng, zoom, spot, outline });
+      goTo('map');
+    },
+    [goTo],
+  );
+
+  // ---- Scan Anywhere
+  const { openNewCheck } = checks;
+  const [finishedScan, setFinishedScan] = useState<FinishedScan | null>(null);
+  const openScan = useCallback(
+    (done: FinishedScan) => {
+      setFinishedScan(null);
+      openNewCheck(done.regionId, done.analysisId);
+      selectPlace(done.regionId, 'map');
+    },
+    [openNewCheck, selectPlace],
+  );
+  const doing = useRef({ stage, drawMode });
+  doing.current = { stage, drawMode };
+  const scan = useScanAnywhere((done) => {
+    const { stage: at, drawMode: mode } = doing.current;
+    const drawsSomethingElse = done.elsewhere || (mode !== 'none' && mode !== 'scan-anywhere');
+    if (done.region) addPlace(done.region);
+    if (!drawsSomethingElse) endDrawing();
+    if (at === 'map' && !drawsSomethingElse) openScan(done);
+    else setFinishedScan(done); // the user is busy with something else: offer it, do not jump
+  });
+  const { inspectSpot, scanRadiusKm, clearScan } = scan;
+
+  // ---- drawing on the map for other screens
+  const startDrawing = useCallback(
+    (mode: MapDrawMode) => {
+      beginDrawing(mode, mode === 'scan-anywhere' ? null : mode === 'report-point' ? stage : stage === 'map' ? null : stage);
+      if (mode !== 'scan-anywhere') setMapViewMode('pilot');
+      if (mode === 'report-point') setDialog(null);
+      goTo('map');
+    },
+    [beginDrawing, goTo, stage],
+  );
+  /** Leave the map again for the screen (or the report window) that asked for the drawing. */
+  const finishDrawing = useCallback(() => {
+    const backTo = drawingFor;
+    const forReport = drawMode === 'report-point';
+    endDrawing();
+    if (backTo && backTo !== 'map') goTo(backTo);
+    if (forReport) setDialog('report');
+  }, [drawingFor, drawMode, endDrawing, goTo]);
+  /** Gives up the unfinished line or zone. */
+  const stopDrawing = useCallback(() => {
+    if (drawMode === 'scan-anywhere') clearScan();
+    if (drawMode === 'bank-transect') setTransect([]);
+    if (drawMode === 'microzone') setMicrozone([]);
+    if (drawMode === 'report-point') setDialog('report');
+    endDrawing();
+  }, [drawMode, clearScan, setTransect, setMicrozone, endDrawing]);
+  /** The same, and back to where the user came from. */
+  const cancelDrawing = useCallback(() => {
+    stopDrawing();
+    finishDrawing();
+  }, [stopDrawing, finishDrawing]);
+  const onMapClick = useCallback(
+    (point: LngLat) => {
+      if (drawMode === 'scan-anywhere') void inspectSpot(point[1], point[0], scanRadiusKm);
+      else if (drawMode !== 'none' && addPoint(point)) finishDrawing();
+    },
+    [drawMode, inspectSpot, scanRadiusKm, addPoint, finishDrawing],
+  );
+
+  // ---- shared actions
+  const { analysisGeoJson, selectedAnalysisId } = checks;
+  const exportGeoJson = useCallback(() => {
+    if (!analysisGeoJson || !selectedAnalysisId) return;
+    downloadBlob(`hydrolens-${activeRegionId}-${selectedAnalysisId}.geojson`, JSON.stringify(analysisGeoJson, null, 2), 'application/geo+json');
+  }, [analysisGeoJson, activeRegionId, selectedAnalysisId]);
+
+  const { loadSpotHistory } = spot;
+  const plotSpotHistory = useCallback(
+    (analysisId: string, featureIndex: number) => {
+      goTo('review');
+      void loadSpotHistory(analysisId, featureIndex);
+    },
+    [goTo, loadSpotHistory],
+  );
+
+  const runAssistantAction = useCallback(
+    (action: AssistantAction) => {
+      const screens: Record<string, StageId> = { overview: 'map', review: 'review', hydrology: 'hydrology', community: 'community', ops: 'ops' };
+      const next = screens[action.section || 'overview'] || 'map';
+      const place = regions.find((r) => r.id === action.place_id);
+      if (place) selectPlace(place.id, next);
+      else goTo(next);
+      if (action.lat !== undefined && action.lon !== undefined) {
+        // a river stretch without a page of its own: show it on the country map
+        setMapViewMode('bangladesh');
+        showLayer('bank-risk', true);
+        setMapTarget({ lat: action.lat, lng: action.lon, zoom: 10.5 });
+      }
+    },
+    [regions, selectPlace, goTo, showLayer],
+  );
+
+  return {
+    lang, setLang, toggleLang,
+    stage, goTo,
+    ...places,
+    activeRegion, activeRegionId, activeModule, selectPlace, selectModule,
+    ...checks,
+    ...layers,
+    ...ai,
+    ...spot, plotSpotHistory,
+    ...status,
+    recentChecks: recentChecks.data,
+    mapViewMode, setMapViewMode, viewedPlace, viewPlace, mapTarget, showOnMap,
+    ...drawing, startDrawing, cancelDrawing, finishDrawing, onMapClick,
+    ...scan, finishedScan, openScan, dismissScan: () => setFinishedScan(null),
+    dialog, openDialog, closeDialog, tourStep, setTourStep, assistantOpen, setAssistantOpen, guideSeen, setGuideSeen,
+    exportGeoJson, runAssistantAction,
+  };
+}
+
+export type Workspace = ReturnType<typeof useWorkspaceState>;
+
+const WorkspaceContext = createContext<Workspace | null>(null);
+
+export function WorkspaceProvider({ children }: { children: ReactNode }) {
+  return <WorkspaceContext.Provider value={useWorkspaceState()}>{children}</WorkspaceContext.Provider>;
+}
+
+/** Language, screen, place, its data and the shared actions: everything two or more screens need. */
+export function useWorkspace(): Workspace {
+  const value = useContext(WorkspaceContext);
+  if (!value) throw new Error('useWorkspace needs WorkspaceProvider');
+  return value;
+}

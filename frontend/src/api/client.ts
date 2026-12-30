@@ -32,21 +32,52 @@ export const sendJson = (method: string, body?: unknown): RequestInit => ({
 // a report's photo can be added only with the key its sender was given
 const photoKeys = new Map<string, string>();
 
-async function fetchJson<T>(url: string, init?: RequestInit): Promise<T> {
-  const res = await fetch(url, init);
+// Two parts of the page that ask the same question at the same time share one answer.
+const asking = new Map<string, Promise<unknown>>();
+
+function fetchJson<T>(url: string, init?: RequestInit): Promise<T> {
+  if (init?.method && init.method !== 'GET') {
+    // what was asked before a change was made may not answer a question asked after it
+    asking.clear();
+    return request<T>(url, init).finally(() => asking.clear());
+  }
+  const open = asking.get(url) as Promise<T> | undefined;
+  if (open) return open;
+  const answer: Promise<T> = request<T>(url, init).finally(() => asking.get(url) === answer && asking.delete(url));
+  asking.set(url, answer);
+  return answer;
+}
+
+async function request<T>(url: string, init?: RequestInit): Promise<T> {
+  let res: Response;
+  try {
+    res = await fetch(url, init);
+  } catch {
+    throw new ApiError(errorText('offline'), 'offline', 0);
+  }
   const text = await res.text();
   let data: any = null;
   try {
     data = text ? JSON.parse(text) : null;
   } catch {
-    data = { detail: text };
+    // the bare "Internal Server Error" or the web page of a proxy is no message for people
+    data = res.status >= 500 || text.trimStart().startsWith('<') ? null : { detail: text };
   }
   if (!res.ok) {
-    const code = typeof data?.detail === 'string' ? data.detail : res.status === 422 ? 'bad_form' : `Request failed (${res.status})`;
+    const code = typeof data?.detail === 'string' ? data.detail : res.status === 422 ? 'bad_form' : res.status >= 500 ? 'server_error' : `Request failed (${res.status})`;
     if (code === 'login_required') window.dispatchEvent(new Event('login-ended'));
     throw new ApiError(errorText(code), code, res.status);
   }
   return data as T;
+}
+
+export interface JobStatus {
+  id: string;
+  state: string;
+  progress: number;
+  message: string;
+  error?: string | null;
+  result_json?: any;
 }
 
 export type AssistantAction = { place_id?: string; section?: NavTab; lat?: number; lon?: number };
@@ -71,6 +102,8 @@ export const api = {
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(body),
     }),
+  /** Whether this server has the assistant switched on. */
+  getAssistantStatus: () => fetchJson<{ enabled: boolean }>('/api/v1/assistant/status'),
   getRefreshStatus: () => fetchJson<{ jobs: Record<string, string>; age_seconds: Record<string, number | null> }>('/api/v1/refresh-status'),
   getHealth: () => fetchJson<{ status: string; version?: string; runtime_current?: boolean }>('/api/v1/health'),
   getRegions: () => fetchJson<RegionItem[]>('/api/v1/regions'),
@@ -83,6 +116,8 @@ export const api = {
     fetchJson<AnalysisSummary[]>(
       `/api/v1/analyses?region_id=${encodeURIComponent(regionId)}&limit=${limit}&summary_only=true`
     ),
+  /** Saved checks of every place, newest first (the globe shows how many each place has). */
+  getRecentAnalyses: (limit = 200) => fetchJson<AnalysisSummary[]>(`/api/v1/analyses?limit=${limit}&summary_only=true`),
   getAnalysisDetail: async (analysisId: string) => {
     const raw = await fetchJson<any>(`/api/v1/analyses/${encodeURIComponent(analysisId)}`);
     return raw?.result ? { ...raw.result, ...raw, result: raw.result } : raw;
@@ -112,13 +147,14 @@ export const api = {
     }),
 
   // Satellite scenes & paired-scene runner
-  searchScenes: (params: { region_id: string; collection: string; start: string; end: string; max_cloud?: number }) => {
+  searchScenes: (params: { region_id: string; collection: string; start: string; end: string; max_cloud?: number; limit?: number }) => {
     const q = new URLSearchParams({
       region_id: params.region_id,
       collection: params.collection,
       start: params.start,
       end: params.end,
       ...(params.max_cloud != null ? { max_cloud: String(params.max_cloud) } : {}),
+      ...(params.limit != null ? { limit: String(params.limit) } : {}),
     });
     return fetchJson<{ scenes: Array<Record<string, any>>; notice?: string }>(`/api/v1/scenes?${q}`);
   },
@@ -135,10 +171,7 @@ export const api = {
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(payload),
     }),
-  getJobStatus: (jobId: string) =>
-    fetchJson<{ id: string; state: string; progress: number; message: string; error?: string; result_json?: any }>(
-      `/api/v1/jobs/${encodeURIComponent(jobId)}`
-    ),
+  getJobStatus: (jobId: string) => fetchJson<JobStatus>(`/api/v1/jobs/${encodeURIComponent(jobId)}`),
 
   // PyTorch U-Net ML
   getModelStatus: () => fetchJson<ModelStatusResponse>('/api/v1/models/status'),
@@ -148,6 +181,13 @@ export const api = {
   // Spectral history
   getSpectralHistory: (regionId: string) =>
     fetchJson<SpectralHistoryResponse>(`/api/v1/reference/spectral-history/${encodeURIComponent(regionId)}`),
+  /** The two years of a whole place. The histories of single spots are read from the same pictures, so this comes first. */
+  startSpectralHistory: (regionId: string) =>
+    fetchJson<{ job_id: string; state: string }>(`/api/v1/reference/spectral-history/${encodeURIComponent(regionId)}/jobs`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ months: 24 }),
+    }),
   startFeatureSpectralHistory: (analysisId: string, featureIndex: number) =>
     fetchJson<any>(`/api/v1/analyses/${encodeURIComponent(analysisId)}/feature-spectral-history`, {
       method: 'POST',
@@ -171,6 +211,17 @@ export const api = {
       `/api/v1/reference/chirps-rainfall/${encodeURIComponent(regionId)}${query ? `?${query}` : ''}`
     );
   },
+  /** NASA IMERG daily satellite rain; `status` says when no days are installed on this server. */
+  getSatelliteRainfall: (regionId: string) => fetchJson<any>(`/api/v1/reference/satellite-rainfall/${encodeURIComponent(regionId)}`),
+  /** Government rain gauges near the place (slow: the server asks BAMIS). */
+  getRainGauges: (regionId: string) => fetchJson<any>(`/api/v1/reference/rainfall-observations/${encodeURIComponent(regionId)}`),
+  /** How often each spot held water, 1984–2024. */
+  getSurfaceWater: (regionId: string) => fetchJson<any>(`/api/v1/reference/surface-water/${encodeURIComponent(regionId)}`),
+  /** How long land has gone without water, by month and by year. */
+  getWaterPersistence: (regionId: string) => fetchJson<any>(`/api/v1/reference/water-persistence/${encodeURIComponent(regionId)}`),
+  getNisar: (regionId: string) => fetchJson<any>(`/api/v1/reference/nisar/${encodeURIComponent(regionId)}`),
+  getProviders: () => fetchJson<Record<string, any>>('/api/v1/providers'),
+  getForecastScorecard: () => fetchJson<any>('/api/v1/forecast-log/scorecard'),
   startChirpsRainfallImport: (regionId: string, startDate: string, endDate: string) =>
     fetchJson<{ job_id: string; state: string; status_url: string }>(
       `/api/v1/reference/chirps-rainfall/${encodeURIComponent(regionId)}/jobs`,
@@ -200,6 +251,18 @@ export const api = {
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ coordinates, name: name || `${regionId} transect` }),
     }),
+
+  /** Tape and level measurements made in the field (added by officials with the CSV template). */
+  getMeasurements: (regionId: string) => fetchJson<Array<Record<string, any>>>(`/api/v1/measurements?region_id=${encodeURIComponent(regionId)}`),
+  /** Field records an official has filled into the template (GeoJSON). The server checks every one of them. */
+  importMeasurements: (regionId: string, collection: unknown) =>
+    fetchJson<{ imported_count: number }>(`/api/v1/measurements?region_id=${encodeURIComponent(regionId)}`, sendJson('POST', collection)),
+  importFieldLabels: (regionId: string, collection: unknown) =>
+    fetchJson<{ imported_count: number }>(`/api/v1/observations/field-labels?region_id=${encodeURIComponent(regionId)}`, sendJson('POST', collection)),
+  reviewMeasurement: (measurementId: string, status: string) =>
+    fetchJson<Record<string, any>>(`/api/v1/measurements/${encodeURIComponent(measurementId)}/review`, sendJson('PATCH', { status })),
+  /** How the satellite check compares with places people have visited. */
+  getAnalysisValidation: (analysisId: string) => fetchJson<any>(`/api/v1/analyses/${encodeURIComponent(analysisId)}/validation`),
 
   // Community observations & Bangla SMS
   getObservations: (regionId: string, limit = 50) =>
@@ -237,9 +300,10 @@ export const api = {
     fetchJson<any>('/api/v1/ops/ingestion-check', { method: 'POST' }),
   runRetrainCycle: () =>
     fetchJson<any>('/api/v1/ops/retrain-cycle', { method: 'POST' }),
-  getOpsCases: (regionId?: string) =>
+  /** The cases changed last come first. The server gives at most 200. */
+  getOpsCases: (regionId?: string, limit = 50) =>
     fetchJson<Array<Record<string, any>>>(
-      `/api/v1/ops/cases${regionId ? `?region_id=${encodeURIComponent(regionId)}` : ''}`
+      `/api/v1/ops/cases?limit=${limit}${regionId ? `&region_id=${encodeURIComponent(regionId)}` : ''}`
     ),
   getOpsCase: (caseId: string) => fetchJson<Record<string, any>>(`/api/v1/ops/cases/${encodeURIComponent(caseId)}`),
   createOpsCase: (payload: Record<string, any>) =>
@@ -254,7 +318,10 @@ export const api = {
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(payload),
     }),
-  getAuditLogs: () => fetchJson<Array<Record<string, any>>>('/api/v1/ops/audit-logs?limit=30'),
+  /** What officials did, newest first. The server gives at most 200 lines. */
+  getAuditLogs: (limit = 30) => fetchJson<Array<Record<string, any>>>(`/api/v1/ops/audit-logs?limit=${limit}`),
+  /** Regular updates, map files, model files and the last backup of the server (upazila reviewers and above). */
+  getServiceHealth: () => fetchJson<Record<string, any>>('/api/v1/health/ops'),
 
   // #1 Click-Anywhere Nationwide Bangladesh AI Screening
   inspectAnywhere: (lat: number, lon: number, radiusKm = 2.5) =>
@@ -277,6 +344,23 @@ export const api = {
     }),
 
   // #2 Nationwide OSM Human & Infrastructure Exposure
+  /** Files the browser opens or downloads by itself. */
+  fileUrl: {
+    analysisReport: (analysisId: string) => `/api/v1/analyses/${encodeURIComponent(analysisId)}/report.pdf`,
+    analysisRaster: (analysisId: string) => `/api/v1/analyses/${encodeURIComponent(analysisId)}/raster`,
+    reviewBundle: (analysisId: string) => `/api/v1/analyses/${encodeURIComponent(analysisId)}/review-bundle.zip`,
+    caseDossier: (caseId: string) => `/api/v1/ops/cases/${encodeURIComponent(caseId)}/dossier.pdf`,
+    /** Heights of the place, 30 m per cell (GeoTIFF). */
+    terrainRaster: (regionId: string) => `/api/v1/reference/terrain/${encodeURIComponent(regionId)}/raster`,
+    measurementTemplate: (regionId: string) => `/api/v1/measurements/template/${encodeURIComponent(regionId)}`,
+    microzoneTemplate: (regionId: string) => `/api/v1/regions/${encodeURIComponent(regionId)}/microzones/template`,
+    fieldLabelTemplate: (regionId: string) => `/api/v1/observations/field-label-template/${encodeURIComponent(regionId)}`,
+    scenePreview: (collection: string, sceneId: string) => `/api/v1/scenes/${encodeURIComponent(collection)}/${encodeURIComponent(sceneId)}/preview`,
+    radarPreview: (sceneId: string, regionId: string) =>
+      `/api/v1/scenes/sentinel-1-rtc/${encodeURIComponent(sceneId)}/sar-preview?region_id=${encodeURIComponent(regionId)}`,
+    observedWater: (analysisId: string) => `/api/v1/analyses/${encodeURIComponent(analysisId)}/observed-water.png`,
+    observationPhoto: (observationId: string) => `/api/v1/observations/${encodeURIComponent(observationId)}/photo`,
+  },
   getAnalysisExposure: (analysisId: string, bufferM = 150) =>
     fetchJson<any>(`/api/v1/analyses/${encodeURIComponent(analysisId)}/exposure?buffer_m=${bufferM}`),
   // #3 All-Weather Monsoon Optical + Sentinel-1 SAR Auto-Fusion
