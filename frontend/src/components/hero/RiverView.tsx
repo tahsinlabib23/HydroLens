@@ -2,17 +2,12 @@ import { useEffect, useRef, useState, type RefObject } from 'react';
 import { useReducedMotion } from '../../hooks/useMedia';
 import type { River } from './scene/createRiver';
 
-const PHOTOGRAPH = new URL('../../assets/river/hero-river.webp', import.meta.url).href;
-
-/** Visitors who asked their browser to save data keep the photograph: the scene is about a megabyte. */
-const savesData = () => (navigator as Navigator & { connection?: { saveData?: boolean } }).connection?.saveData === true;
-
 /** Height of the season bar and the dock below the free part of the river, in pixels. */
 const BARS = 200;
 
 /**
- * The river behind the opening words. A photograph is there at once; the living scene is fetched afterwards and fades in
- * over it when its first picture is drawn. Devices that cannot draw it simply keep the photograph.
+ * The river behind the opening words. The living scene is fetched after the words paint and fades in over the dark
+ * ground when its first picture is drawn.
  */
 export function RiverView({
   month,
@@ -36,7 +31,6 @@ export function RiverView({
   firstMonth.current = month;
 
   useEffect(() => {
-    if (savesData()) return;
     const gone = new AbortController();
     // A new canvas each time: a canvas cannot be used again after its 3D memory has been given back
     const canvas = document.createElement('canvas');
@@ -56,7 +50,7 @@ export function RiverView({
       holder.current?.append(canvas);
       setRiver(made);
     };
-    // the words are painted first; if the scene cannot be fetched, the photograph is the picture
+    // the words are painted first, then the scene is fetched
     const timer = window.setTimeout(() => void start().catch(() => undefined), 80);
     return () => {
       window.clearTimeout(timer);
@@ -110,12 +104,8 @@ export function RiverView({
 
   return (
     <div aria-hidden="true" className="absolute inset-0 overflow-hidden">
-      <div
-        className={`hero-photograph absolute -inset-[4%] bg-cover transition-opacity duration-[700ms] ease-river [background-position:center_42%] [filter:saturate(1.15)_contrast(1.32)_brightness(0.8)_hue-rotate(-14deg)] ${ready ? 'opacity-0' : 'opacity-100'}`}
-        style={{ backgroundImage: `url("${PHOTOGRAPH}")`, animationPlayState: active && !ready ? 'running' : 'paused' }}
-      />
       <div ref={holder} className={`absolute inset-0 transition-opacity duration-[700ms] ease-river ${ready ? 'opacity-100' : 'opacity-0'}`} />
-      <div className={`hero-grade absolute inset-0 ${ready ? 'is-scene' : ''}`} />
+      <div className="hero-grade is-scene absolute inset-0" />
     </div>
   );
 }

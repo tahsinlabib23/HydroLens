@@ -1,26 +1,4 @@
-/* The opening screen. The slow drift of the photograph and the shade behind the words cannot be said in utility classes. */
-.hero-photograph {
-  animation: hero-drift 46s var(--ease) infinite alternate;
-}
-@media (prefers-reduced-motion: reduce) {
-  .hero-photograph {
-    animation: none;
-  }
-}
-@keyframes hero-drift {
-  from {
-    transform: scale(1.02);
-  }
-  to {
-    transform: scale(1.12) translateY(-1.6%);
-  }
-}
-.hero-grade {
-  background:
-    linear-gradient(180deg, rgba(3, 18, 20, 0.62) 0%, rgba(3, 18, 20, 0.08) 30%, rgba(3, 18, 20, 0.05) 55%, rgba(2, 12, 13, 0.78) 100%),
-    radial-gradient(ellipse 46% 32% at 50% 31%, rgba(3, 18, 20, 0.42), transparent 100%),
-    linear-gradient(160deg, rgba(0, 60, 62, 0.42), rgba(0, 34, 44, 0.2) 55%, rgba(0, 44, 46, 0.46));
-}
+/* The opening screen. The shade behind the words cannot be said in utility classes. */
 .hero-grade.is-scene {
   background: linear-gradient(180deg, rgba(4, 20, 27, 0.42) 0%, rgba(4, 20, 27, 0.06) 22%, transparent 34%, transparent 72%, rgba(4, 18, 20, 0.5) 100%);
 }
