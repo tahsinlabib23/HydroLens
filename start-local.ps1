@@ -37,8 +37,14 @@ $installedHash = if (Test-Path -LiteralPath $requirementsStamp) {
 }
 
 $dependenciesAvailable = $false
-& $venvPython -c "import fastapi, uvicorn, earthaccess, harmony, rasterio" 2>$null
-if ($LASTEXITCODE -eq 0) { $dependenciesAvailable = $true }
+try {
+    & $venvPython -c "import fastapi, uvicorn, earthaccess, harmony, rasterio, scipy" 2>$null
+    if ($LASTEXITCODE -eq 0) { $dependenciesAvailable = $true }
+} catch {
+    # First run: packages are not installed yet, so the import fails and
+    # PowerShell would otherwise stop the script before pip install runs.
+    $dependenciesAvailable = $false
+}
 
 if (($installedHash -ne $requirementsHash) -or (-not $dependenciesAvailable)) {
     & $venvPython -m pip install -r $requirementsPath
