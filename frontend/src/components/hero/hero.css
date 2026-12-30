@@ -1,4 +1,25 @@
 /* The opening screen. The shade behind the words cannot be said in utility classes. */
+/* While the scene loads: a soft river glow on the horizon, breathing slowly, so the hero is never dead black. */
+.hero-loading {
+  background:
+    radial-gradient(ellipse 90% 42% at 50% 88%, rgba(0, 128, 128, 0.34), transparent 70%),
+    radial-gradient(ellipse 60% 30% at 50% 62%, rgba(0, 92, 102, 0.22), transparent 70%),
+    linear-gradient(180deg, #04141b 0%, #052026 55%, #04282b 100%);
+  animation: hero-breathe 3.2s ease-in-out infinite alternate;
+}
+@media (prefers-reduced-motion: reduce) {
+  .hero-loading {
+    animation: none;
+  }
+}
+@keyframes hero-breathe {
+  from {
+    filter: brightness(0.85);
+  }
+  to {
+    filter: brightness(1.15);
+  }
+}
 .hero-grade.is-scene {
   background: linear-gradient(180deg, rgba(4, 20, 27, 0.42) 0%, rgba(4, 20, 27, 0.06) 22%, transparent 34%, transparent 72%, rgba(4, 18, 20, 0.5) 100%);
 }

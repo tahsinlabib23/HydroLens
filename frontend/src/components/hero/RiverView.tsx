@@ -104,6 +104,7 @@ export function RiverView({
 
   return (
     <div aria-hidden="true" className="absolute inset-0 overflow-hidden">
+      <div className={`hero-loading absolute inset-0 transition-opacity duration-[700ms] ease-river ${ready ? 'opacity-0' : 'opacity-100'}`} />
       <div ref={holder} className={`absolute inset-0 transition-opacity duration-[700ms] ease-river ${ready ? 'opacity-100' : 'opacity-0'}`} />
       <div className="hero-grade is-scene absolute inset-0" />
     </div>
