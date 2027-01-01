@@ -5,13 +5,13 @@ import { Overlays } from './components/shell/Overlays';
 import { StageHost } from './components/shell/StageHost';
 import { TopBar } from './components/shell/TopBar';
 import { say } from './i18n/localise';
+import HeroStage from './stages/HeroStage';
 import type { StageId } from './state/route.ts';
 import { useWorkspace, WorkspaceProvider } from './state/Workspace';
 
 const loadGlobe = () => import('./stages/GlobeStage');
 const loadMap = () => import('./stages/MapStage');
 
-const HeroStage = lazy(() => import('./stages/HeroStage'));
 const GlobeStage = lazy(loadGlobe);
 const MapStage = lazy(loadMap);
 const CompareStage = lazy(() => import('./stages/CompareStage'));
@@ -37,6 +37,11 @@ function useHeadStart(stage: StageId): boolean {
 
 function Screens() {
   const { stage } = useWorkspace();
+  // the picture that index.html shows before the app arrives; the opening screen has faded in over its own by then
+  useEffect(() => {
+    const timer = window.setTimeout(() => document.getElementById('opening-still')?.remove(), 1200);
+    return () => window.clearTimeout(timer);
+  }, []);
   const mapNext = useHeadStart(stage);
   const names: Record<StageId, string> = {
     hero: say('Overview', 'সারসংক্ষেপ'),

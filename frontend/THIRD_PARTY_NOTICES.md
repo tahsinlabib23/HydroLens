@@ -6,7 +6,7 @@ added to the project itself.
 | Material | Where | Source | Licence |
 |---|---|---|---|
 | Ground pictures: `coast_sand_01`, `sparse_grass`, `brown_mud` (resized) | `src/assets/river/` | [Poly Haven](https://polyhaven.com), supplied with the HydroLens V7 design | CC0 1.0 |
-| `hero-river.webp` (still picture shown when 3D is not available) | `src/assets/river/` | Supplied with the HydroLens V7 design, re-encoded | As supplied by the HydroLens team |
+| Stills of the opening scene: `wide`, `tablet`, `phone` (shown until the scene is ready, or when 3D is not available) | `src/assets/river/still/` | Pictures of this app's own scene, made by `tools/build_river_still.mjs` | Same as the project |
 | Plants and homestead of the opening scene: `plants-*.webp`, `homestead.webp` | `src/assets/river/` | Drawn for HydroLens; how to make them again is in `src/assets/river/source/` | Same as the project |
 | Noto Sans Bengali, regular and bold (converted to WOFF2) | `src/assets/fonts/` | Google Noto fonts, supplied with the HydroLens V7 design | SIL Open Font License 1.1 |
 | Plus Jakarta Sans | npm package `@fontsource-variable/plus-jakarta-sans` | Tokotype | SIL Open Font License 1.1 |

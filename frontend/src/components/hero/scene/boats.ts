@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { mergeBufferGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
+import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { COMMON, type Shared } from './glsl.ts';
 
 type Rgb = [number, number, number];
@@ -118,7 +118,7 @@ export class Carpenter {
     return this;
   }
   build(): THREE.BufferGeometry {
-    const g = mergeBufferGeometries(this.parts, false)!;
+    const g = mergeGeometries(this.parts, false)!;
     for (const p of this.parts) p.dispose();
     this.parts = [];
     return g;

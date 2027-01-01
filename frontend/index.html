@@ -8,10 +8,25 @@
     <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
     <meta name="description" content="HydroLens watches Bangladesh's rivers, chars, canals and wetlands from satellites and shows where people should check for change." />
     <title>HydroLens — See the river change</title>
+    <script defer src="/bangladesh-map.js?v=20261226-osm"></script>
+    <!-- The first moment of the opening screen, before the app has arrived: see public/assets/opening-still.js -->
+    <style>
+      body { margin: 0; background: #04100f; }
+      #opening-still { position: fixed; inset: 0; overflow: hidden; background: linear-gradient(180deg, #586c76 0%, #6b797e calc(var(--line, 48%) - 12%), #a5a994 var(--line, 48%), #838b77 calc(var(--line, 48%) + 8%), #767c6d 100%); }
+      #opening-still img { position: absolute; max-width: none; }
+      #opening-still::after { content: ''; position: absolute; inset: 0; background: linear-gradient(180deg, rgba(4, 20, 27, 0.42) 0%, rgba(4, 20, 27, 0.06) 22%, transparent 34%, transparent 72%, rgba(4, 18, 20, 0.5) 100%); }
+    </style>
   </head>
   <body>
+    <div id="opening-still" aria-hidden="true">
+      <picture>
+        <source media="(max-aspect-ratio: 62/100)" srcset="/src/assets/river/still/phone.webp" />
+        <source media="(max-aspect-ratio: 110/100)" srcset="/src/assets/river/still/tablet.webp" />
+        <img src="/src/assets/river/still/wide.webp" alt="" decoding="sync" fetchpriority="high" />
+      </picture>
+    </div>
+    <script src="/assets/opening-still.js?v=20270101"></script>
     <div id="root"></div>
-    <script src="/bangladesh-map.js?v=20261226-osm"></script>
     <script type="module" src="/src/main.tsx"></script>
   </body>
 </html>

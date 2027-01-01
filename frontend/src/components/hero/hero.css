@@ -1,25 +1,8 @@
-/* The opening screen. The shade behind the words cannot be said in utility classes. */
-/* While the scene loads: a soft river glow on the horizon, breathing slowly, so the hero is never dead black. */
-.hero-loading {
-  background:
-    radial-gradient(ellipse 90% 42% at 50% 88%, rgba(0, 128, 128, 0.34), transparent 70%),
-    radial-gradient(ellipse 60% 30% at 50% 62%, rgba(0, 92, 102, 0.22), transparent 70%),
-    linear-gradient(180deg, #04141b 0%, #052026 55%, #04282b 100%);
-  animation: hero-breathe 3.2s ease-in-out infinite alternate;
-}
-@media (prefers-reduced-motion: reduce) {
-  .hero-loading {
-    animation: none;
-  }
-}
-@keyframes hero-breathe {
-  from {
-    filter: brightness(0.85);
-  }
-  to {
-    filter: brightness(1.15);
-  }
-}
-.hero-grade.is-scene {
+/* The shade behind the opening words and the bars. index.html has the same for the moment before the app arrives. */
+.hero-grade {
   background: linear-gradient(180deg, rgba(4, 20, 27, 0.42) 0%, rgba(4, 20, 27, 0.06) 22%, transparent 34%, transparent 72%, rgba(4, 18, 20, 0.5) 100%);
+}
+/* The scene's own colours, for the moment in which its still is on the way. */
+.river-ground {
+  background: linear-gradient(180deg, #586c76 0%, #6b797e calc(var(--line, 48%) - 12%), #a5a994 var(--line, 48%), #838b77 calc(var(--line, 48%) + 8%), #767c6d 100%);
 }

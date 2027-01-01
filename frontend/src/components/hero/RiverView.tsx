@@ -1,13 +1,20 @@
-import { useEffect, useRef, useState, type RefObject } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { useReducedMotion } from '../../hooks/useMedia';
 import type { River } from './scene/createRiver';
+import { layStill } from './still.ts';
+
+const STILL = {
+  wide: new URL('../../assets/river/still/wide.webp', import.meta.url).href,
+  tablet: new URL('../../assets/river/still/tablet.webp', import.meta.url).href,
+  phone: new URL('../../assets/river/still/phone.webp', import.meta.url).href,
+};
 
 /** Height of the season bar and the dock below the free part of the river, in pixels. */
 const BARS = 200;
 
 /**
- * The river behind the opening words. The living scene is fetched after the words paint and fades in over the dark
- * ground when its first picture is drawn.
+ * The river behind the opening words. Its first moment is there at once as a picture; the living scene takes over from
+ * exactly the same view when it is ready. Devices that cannot draw the scene keep the picture.
  */
 export function RiverView({
   month,
@@ -20,12 +27,13 @@ export function RiverView({
   /** false while the screen is left or covered: the scene then holds still and costs nothing */
   active: boolean;
   /** The horizon runs behind this element, so that the words stand in the sky and the boats below them. */
-  horizonAt: RefObject<HTMLElement>;
+  horizonAt: HTMLElement | null;
   ready: boolean;
   onReady: (ready: boolean) => void;
 }) {
   const reduced = useReducedMotion();
   const holder = useRef<HTMLDivElement>(null);
+  const still = useRef<HTMLImageElement>(null);
   const [river, setRiver] = useState<River | null>(null);
   const firstMonth = useRef(month);
   firstMonth.current = month;
@@ -50,8 +58,8 @@ export function RiverView({
       holder.current?.append(canvas);
       setRiver(made);
     };
-    // the words are painted first, then the scene is fetched
-    const timer = window.setTimeout(() => void start().catch(() => undefined), 80);
+    // the words and the still are painted first
+    const timer = window.setTimeout(() => void start().catch(() => undefined), 0);
     return () => {
       window.clearTimeout(timer);
       gone.abort();
@@ -64,9 +72,27 @@ export function RiverView({
 
   useEffect(() => river?.setMonth(month), [river, month]);
 
+  // before the browser paints, so that the picture never jumps
+  useLayoutEffect(() => {
+    const box = holder.current;
+    const picture = still.current;
+    if (!box || !picture || !horizonAt) return;
+    const lay = () => {
+      if (!box.clientHeight) return;
+      const { width, height, left, top } = layStill(box.clientWidth, box.clientHeight, (horizonAt.offsetTop + horizonAt.offsetHeight * 0.52) / box.clientHeight);
+      box.parentElement?.style.setProperty('--line', `${((top + height / 2) / box.clientHeight) * 100}%`);
+      Object.assign(picture.style, { width: `${width}px`, height: `${height}px`, left: `${left}px`, top: `${top}px` });
+    };
+    lay();
+    const watch = new ResizeObserver(lay);
+    watch.observe(box);
+    if (horizonAt.parentElement) for (const words of horizonAt.parentElement.children) watch.observe(words);
+    return () => watch.disconnect();
+  }, [horizonAt]);
+
   useEffect(() => {
     const box = holder.current;
-    const mark = horizonAt.current;
+    const mark = horizonAt;
     if (!river || !box || !mark) return;
     const fit = () => {
       const texts = [...(mark.parentElement?.children ?? [])].filter((e): e is HTMLElement => e instanceof HTMLElement && e !== mark);
@@ -103,10 +129,14 @@ export function RiverView({
   }, [river, reduced]);
 
   return (
-    <div aria-hidden="true" className="absolute inset-0 overflow-hidden">
-      <div className={`hero-loading absolute inset-0 transition-opacity duration-[700ms] ease-river ${ready ? 'opacity-0' : 'opacity-100'}`} />
+    <div aria-hidden="true" className="river-ground absolute inset-0 overflow-hidden">
+      <picture>
+        <source media="(max-aspect-ratio: 62/100)" srcSet={STILL.phone} />
+        <source media="(max-aspect-ratio: 110/100)" srcSet={STILL.tablet} />
+        <img ref={still} src={STILL.wide} alt="" decoding="sync" className="absolute max-w-none" />
+      </picture>
       <div ref={holder} className={`absolute inset-0 transition-opacity duration-[700ms] ease-river ${ready ? 'opacity-100' : 'opacity-0'}`} />
-      <div className="hero-grade is-scene absolute inset-0" />
+      <div className="hero-grade absolute inset-0" />
     </div>
   );
 }

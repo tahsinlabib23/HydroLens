@@ -6,7 +6,7 @@
   "scripts": {
     "dev": "vite --host 127.0.0.1 --port 5173",
     "build": "tsc --noEmit && vite build",
-    "test": "node --experimental-strip-types --test tests/saveObservation.test.mjs tests/bankRiskReasons.test.mjs tests/mapInterruptedAnimation.test.mjs tests/mapEngine.test.mjs tests/mapPopup.test.mjs tests/bangla.test.mjs tests/route.test.mjs tests/serverCalls.test.mjs tests/riverYear.test.mjs tests/globe.test.mjs tests/mapFacts.test.mjs tests/mapStreams.test.mjs tests/mapWorkspace.test.mjs tests/compare.test.mjs tests/review.test.mjs tests/reportDraft.test.mjs tests/opsDesk.test.mjs tests/hydrologySky.test.mjs tests/hydrologyGround.test.mjs tests/hydrologyWater.test.mjs tests/reports.test.mjs",
+    "test": "node --experimental-strip-types --test tests/saveObservation.test.mjs tests/bankRiskReasons.test.mjs tests/mapInterruptedAnimation.test.mjs tests/mapEngine.test.mjs tests/mapPopup.test.mjs tests/bangla.test.mjs tests/route.test.mjs tests/serverCalls.test.mjs tests/riverYear.test.mjs tests/globe.test.mjs tests/mapFacts.test.mjs tests/mapStreams.test.mjs tests/mapWorkspace.test.mjs tests/compare.test.mjs tests/review.test.mjs tests/reportDraft.test.mjs tests/opsDesk.test.mjs tests/hydrologySky.test.mjs tests/hydrologyGround.test.mjs tests/hydrologyWater.test.mjs tests/reports.test.mjs tests/riverStill.test.mjs",
     "preview": "vite preview --host 127.0.0.1 --port 4173"
   },
   "dependencies": {
@@ -20,14 +20,14 @@
     "react-dom": "^18.3.1",
     "react-is": "^18.3.1",
     "recharts": "^3.0.0",
-    "three": "0.149.0"
+    "three": "0.160.1"
   },
   "devDependencies": {
     "@types/geojson": "^7946.0.15",
     "@types/leaflet": "^1.9.23",
     "@types/react": "^18.3.18",
     "@types/react-dom": "^18.3.5",
-    "@types/three": "0.149.0",
+    "@types/three": "0.160.0",
     "@vitejs/plugin-react": "^4.3.4",
     "autoprefixer": "^10.4.20",
     "postcss": "^8.4.49",

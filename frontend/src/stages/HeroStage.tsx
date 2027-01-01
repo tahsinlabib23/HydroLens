@@ -1,5 +1,5 @@
 import { ArrowRight } from 'lucide-react';
-import { useCallback, useRef, useState } from 'react';
+import { useCallback, useState } from 'react';
 import '../components/hero/hero.css';
 import { RiverView } from '../components/hero/RiverView';
 import { SEPTEMBER } from '../components/hero/scene/season.ts';
@@ -13,7 +13,7 @@ export default function HeroStage() {
   const [month, setMonth] = useState(SEPTEMBER);
   const [playing, setPlaying] = useState(false);
   const [sceneReady, setSceneReady] = useState(false);
-  const button = useRef<HTMLButtonElement>(null);
+  const [button, setButton] = useState<HTMLButtonElement | null>(null);
   const active = stage === 'hero' && dialog === null;
   const onReady = useCallback((ready: boolean) => setSceneReady(ready), []);
 
@@ -36,7 +36,7 @@ export default function HeroStage() {
               )}
         </p>
         <button
-          ref={button}
+          ref={setButton}
           type="button"
           onClick={() => goTo('map')}
           className="rise rise-3 mt-[34px] inline-flex flex-none [@media(max-height:500px)]:mt-3"

@@ -1,0 +1,62 @@
+{
+  "wide": {
+    "screen": [
+      1440,
+      900
+    ],
+    "out": [
+      2400,
+      1600
+    ],
+    "across": 0.9,
+    "up": 0.6,
+    "horizon": 0.46791,
+    "front": {
+      "width": 0.64583,
+      "lowWidth": 0.41667,
+      "bottom": 0.39778,
+      "freeFrom": 0.50222,
+      "freeTo": 0.77778
+    }
+  },
+  "tablet": {
+    "screen": [
+      768,
+      1024
+    ],
+    "out": [
+      1440,
+      1680
+    ],
+    "across": 0.54,
+    "up": 0.63,
+    "horizon": 0.4298,
+    "front": {
+      "width": 0.78125,
+      "lowWidth": 0.78125,
+      "bottom": 0.36816,
+      "freeFrom": 0.45996,
+      "freeTo": 0.80469
+    }
+  },
+  "phone": {
+    "screen": [
+      390,
+      844
+    ],
+    "out": [
+      1040,
+      2080
+    ],
+    "across": 0.32,
+    "up": 0.64,
+    "horizon": 0.57834,
+    "front": {
+      "width": 0.87692,
+      "lowWidth": 0.87692,
+      "bottom": 0.50355,
+      "freeFrom": 0.61493,
+      "freeTo": 0.76303
+    }
+  }
+}

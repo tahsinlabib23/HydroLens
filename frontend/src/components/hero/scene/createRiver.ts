@@ -5,6 +5,7 @@ import { bankEdge, BOAT_COURSE, FAR_COURSE, groundAt } from './ground.ts';
 import { createLand, heightTexture, measureGround } from './land.ts';
 import { createPlanter, growPlants, hyacinthRaft, shadeOf, type Plant, type Sheet } from './plants.ts';
 import { buildLiftNet, buildPoles, createBirds, createRain, netMaterial } from './riverside.ts';
+import { keepHorizon, viewAngle } from '../still.ts';
 import { emptyLook, lookAt, shortestStep, wrapMonth } from './season.ts';
 import { createSky } from './sky.ts';
 import { createWater } from './water.ts';
@@ -48,23 +49,29 @@ export interface RiverOptions {
   still: boolean;
   signal: AbortSignal;
   onFirstPicture: () => void;
-  /** The graphics card gave up: show the photograph instead. */
+  /** The graphics card gave up: show the still instead. */
   onLost: () => void;
 }
 
 const pause = () => new Promise<void>((done) => setTimeout(done, 0));
 const mixNumber = (a: number, b: number, t: number) => a + (b - a) * Math.min(1, Math.max(0, t));
 
+/** Fetched and unpacked away from the page's own thread, already the right way up for the graphics card. */
+async function loadPicture(address: string, ground: boolean): Promise<THREE.Texture> {
+  const answer = await fetch(address);
+  if (!answer.ok) throw new Error(`picture ${answer.status}`);
+  const bitmap = await createImageBitmap(await answer.blob(), { imageOrientation: 'flipY', premultiplyAlpha: ground ? 'none' : 'premultiply', colorSpaceConversion: 'none' });
+  const t = new THREE.Texture(bitmap as unknown as HTMLImageElement);
+  t.flipY = false;
+  if (ground) t.wrapS = t.wrapT = THREE.RepeatWrapping;
+  t.anisotropy = ground ? 8 : 2;
+  t.addEventListener('dispose', () => bitmap.close());
+  t.needsUpdate = true;
+  return t;
+}
 async function loadPictures(): Promise<Record<keyof typeof picture, THREE.Texture>> {
-  const loader = new THREE.TextureLoader();
   const names = Object.keys(picture) as Array<keyof typeof picture>;
-  const loaded = await Promise.all(names.map((name) => loader.loadAsync(picture[name])));
-  loaded.forEach((t, i) => {
-    const ground = i < 5;
-    if (ground) t.wrapS = t.wrapT = THREE.RepeatWrapping;
-    else t.premultiplyAlpha = true;
-    t.anisotropy = ground ? 8 : 2;
-  });
+  const loaded = await Promise.all(names.map((name, i) => loadPicture(picture[name], i < 5)));
   return Object.fromEntries(names.map((name, i) => [name, loaded[i]])) as Record<keyof typeof picture, THREE.Texture>;
 }
 
@@ -91,10 +98,16 @@ const RAFT_WAY = 200;
  * imitation of it) or when the visitor has already left; the still picture behind the canvas then simply stays.
  */
 export async function createRiver(canvas: HTMLCanvasElement, { month, still, signal, onFirstPicture, onLost }: RiverOptions): Promise<River | null> {
+  // the pictures travel while the graphics card gets ready
+  const coming = loadPictures().catch(() => null);
+  await pause();
   const attributes: WebGLContextAttributes = { antialias: true, alpha: false, stencil: false, powerPreference: 'high-performance', failIfMajorPerformanceCaveat: true };
   const context = canvas.getContext('webgl2', attributes);
-  if (!context) return null;
-  const pictures = await loadPictures().catch(() => null);
+  if (!context) {
+    void coming.then((loaded) => loaded && Object.values(loaded).forEach((t) => t.dispose()));
+    return null;
+  }
+  const pictures = await coming;
   if (!pictures || signal.aborted) {
     if (pictures) for (const t of Object.values(pictures)) t.dispose();
     context.getExtension('WEBGL_lose_context')?.loseContext();
@@ -105,6 +118,8 @@ export async function createRiver(canvas: HTMLCanvasElement, { month, still, sig
   const renderer = new THREE.WebGLRenderer({ canvas, context, antialias: true });
   // prepareShaders() looks for faults itself, once, instead of after every shader
   renderer.debug.checkShaderErrors = false;
+  // the shaders write finished screen colours themselves; one setting for mirror and screen also means one program for both
+  renderer.outputColorSpace = THREE.LinearSRGBColorSpace;
   renderer.autoClear = false;
   renderer.info.autoReset = false;
   const multisampled = (context.getContextAttributes()?.antialias ?? false) && context.getParameter(context.SAMPLES) > 1;
@@ -126,9 +141,7 @@ export async function createRiver(canvas: HTMLCanvasElement, { month, still, sig
   /* ---------- the scene, built in steps so that the page stays responsive ---------- */
   const shared = createShared();
   const scene = new THREE.Scene();
-  const noise = drawNoise(renderer);
-  await pause();
-  const waves = drawWaves(renderer);
+  const [noise, waves] = await Promise.all([drawNoise(renderer), drawWaves(renderer)]);
   cleanUp.push(() => noise.dispose(), () => waves.dispose());
   shared.uNoise.value = noise.texture;
   await pause();
@@ -222,8 +235,7 @@ export async function createRiver(canvas: HTMLCanvasElement, { month, still, sig
     mirror.setSize(Math.max(2, Math.round(w * 0.6)), Math.max(2, Math.round(h * 0.6)));
     const aspect = width / height;
     upright = 1 - Math.min(1, Math.max(0, (aspect - 0.5) / 0.7));
-    // wide enough to show both banks on a desk screen, never so wide that a phone picture looks bent
-    camera.fov = Math.min(54, Math.max(40, THREE.MathUtils.radToDeg(2 * Math.atan(0.56 / aspect))));
+    camera.fov = viewAngle(aspect);
     camera.aspect = aspect;
     camera.setViewOffset(width, height, 0, (0.5 - horizon) * height, width, height);
   };
@@ -370,8 +382,8 @@ export async function createRiver(canvas: HTMLCanvasElement, { month, still, sig
   };
 
   /**
-   * Has the graphics card translate every shader, one after the other with a breath in between, so that the page keeps
-   * answering. False when the visitor has left or the card refuses one of them.
+   * Hands every shader to the graphics card at once and waits without holding up the page: the card translates them side
+   * by side. False when the visitor has left or the card refuses one of them.
    */
   async function prepareShaders() {
     advance(0);
@@ -380,14 +392,17 @@ export async function createRiver(canvas: HTMLCanvasElement, { month, still, sig
     scene.traverse((o) => {
       if (o instanceof THREE.Mesh) meshes.push(o);
     });
+    const ready: Array<Promise<unknown>> = [];
     for (const mesh of meshes) {
       const material = mesh.material as THREE.Material;
       if (done.has(material)) continue;
       done.add(material);
-      renderer.compile(mesh, camera);
+      ready.push(renderer.compileAsync(mesh, camera, scene));
       await pause();
       if (signal.aborted || lost) return false;
     }
+    await Promise.all(ready);
+    if (signal.aborted || lost) return false;
     const programs = (renderer.info.programs ?? []).map((p) => (p as unknown as { program: WebGLProgram }).program);
     return programs.every((p) => context!.getProgramParameter(p, context!.LINK_STATUS));
   }
@@ -408,7 +423,7 @@ export async function createRiver(canvas: HTMLCanvasElement, { month, still, sig
       if (w < 2 || h < 2) return;
       width = w;
       height = h;
-      horizon = Math.min(0.64, Math.max(0.3, line));
+      horizon = keepHorizon(line);
       sky.words.set(front.lowWidth / 2, front.width / 2, 1 - Math.min(front.bottom, horizon - 0.03), 1 - horizon);
       applySize();
       // on an upright screen: stand as high and put the boat as far away as it takes to see all of it below the button

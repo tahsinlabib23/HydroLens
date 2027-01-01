@@ -106,7 +106,7 @@ void main(){
   gl_FragColor=vec4(a,b)*.5+.5;
 }`;
 
-function drawOnce(renderer: THREE.WebGLRenderer, fragmentShader: string): THREE.WebGLRenderTarget {
+async function drawOnce(renderer: THREE.WebGLRenderer, fragmentShader: string): Promise<THREE.WebGLRenderTarget> {
   const target = new THREE.WebGLRenderTarget(512, 512, {
     wrapS: THREE.RepeatWrapping,
     wrapT: THREE.RepeatWrapping,
@@ -119,8 +119,10 @@ function drawOnce(renderer: THREE.WebGLRenderer, fragmentShader: string): THREE.
   const quad = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), material);
   quad.frustumCulled = false;
   const scene = new THREE.Scene().add(quad);
+  const camera = new THREE.Camera();
+  await renderer.compileAsync(scene, camera);
   renderer.setRenderTarget(target);
-  renderer.render(scene, new THREE.Camera());
+  renderer.render(scene, camera);
   renderer.setRenderTarget(null);
   quad.geometry.dispose();
   material.dispose();
