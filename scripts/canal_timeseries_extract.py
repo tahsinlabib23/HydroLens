@@ -117,7 +117,16 @@ def read_points(href, lons, lats):
             return out
         except Exception:  # transient HTTP / token errors
             _time.sleep(2 + 3 * attempt)
-    return [np.nan] * len(lons)
+    return None  # could not be read: not the same as no data there
+
+
+def read_all(pool, jobs, lons, lats):
+    """read_points for every (item, band). Stops when over a tenth fail: half-read answers are saved as if complete."""
+    vals = list(pool.map(lambda j: read_points(j[0].assets[j[1]].href, lons, lats), jobs))
+    failed = sum(v is None for v in vals)
+    if failed > len(vals) / 10:
+        raise RuntimeError(f"{failed} of {len(vals)} image reads failed; nothing saved, run again")
+    return [[np.nan] * len(lons) if v is None else v for v in vals]
 
 
 def search(cat, coll, bbox, start, end, query=None):
@@ -152,7 +161,7 @@ def read_window(cat, pool, pts, start, end):
     res = {p[4]: {"s2": [], "s1": []} for p in pts}
     s2 = search(cat, "sentinel-2-l2a", bbox, start, end, {"eo:cloud_cover": {"lt": 70}})
     jobs = [(it, band) for it in s2 for band in S2_BANDS if band in it.assets]
-    vals = list(pool.map(lambda j: read_points(j[0].assets[j[1]].href, lons, lats), jobs))
+    vals = read_all(pool, jobs, lons, lats)
     got = defaultdict(dict)
     for (it, band), v in zip(jobs, vals):
         got[it.id][band] = v
@@ -173,7 +182,7 @@ def read_window(cat, pool, pts, start, end):
                                     round((s11 - n8) / (s11 + n8), 4)])
     s1 = search(cat, "sentinel-1-rtc", bbox, start, end)
     jobs = [(it, band) for it in s1 for band in ("vv", "vh") if band in it.assets]
-    vals = list(pool.map(lambda j: read_points(j[0].assets[j[1]].href, lons, lats), jobs))
+    vals = read_all(pool, jobs, lons, lats)
     got = defaultdict(dict)
     for (it, band), v in zip(jobs, vals):
         got[it.id][band] = v
@@ -191,7 +200,7 @@ def read_window(cat, pool, pts, start, end):
 
 def main() -> None:
     OUT.mkdir(parents=True, exist_ok=True)
-    groups = defaultdict(list)
+    groups, failed = defaultdict(list), []
     for p in labelled_points():
         groups[(p[0], p[1], p[2], p[3])].append(p)
     cat = Client.open(STAC)
@@ -205,12 +214,19 @@ def main() -> None:
             if not pts:
                 continue
             t0 = _time.time()
-            res = {**existing, **site_year(cat, pool, pts)}
+            try:
+                res = {**existing, **site_year(cat, pool, pts)}
+            except Exception as exc:  # noqa: BLE001 - keep what is saved and carry on with the next site
+                failed.append(f"{site} {yk}")
+                print(f"[{n + 1}/{len(groups)}] {site[:26]} {yk}: FAILED {exc}", flush=True)
+                continue
             meta = {"site": site, "year": yk, "before": b.isoformat(), "after": a.isoformat(), "s2_offset_corrected": True}
             path.write_text(json.dumps({"meta": meta, "points": res}), encoding="utf-8")
             n2 = sum(len(v["s2"]) for v in res.values()) / max(len(res), 1)
             n1 = sum(len(v["s1"]) for v in res.values()) / max(len(res), 1)
             print(f"[{n + 1}/{len(groups)}] {site[:26]} {yk}: {len(pts)} pts, {n2:.0f} clear S2 / {n1:.0f} S1 obs per point, {_time.time() - t0:.0f}s", flush=True)
+    if failed:
+        raise SystemExit(f"{len(failed)} group(s) failed; run again to retry: {', '.join(failed)}")
 
 
 if __name__ == "__main__":

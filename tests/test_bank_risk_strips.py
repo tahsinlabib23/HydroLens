@@ -57,6 +57,11 @@ def test_seed_lines_find_outer_banks_and_char_edges():
     assert bre.outer_edge(prof, np.arange(prof.size) * 10.0)[0] == "measured"
 
 
+def test_banks_have_their_real_side():
+    assert [brs.real_side(b, True) for b in ("west", "east", "char_w", "char_e")] == ["north", "south", "char_n", "char_s"]
+    assert brs.real_side("west", False) == "west"
+
+
 def test_risk_levels_match_shared_thresholds():
     assert bf.risk_level(0.05) == "low" and bf.risk_level(0.15) == "moderate"
     assert bf.risk_level(0.3) == "high" and bf.risk_level(0.5) == "very_high"

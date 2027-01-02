@@ -14,29 +14,28 @@ import zipfile
 from datetime import date, datetime, timedelta, timezone
 from functools import lru_cache
 from pathlib import Path
-from urllib.parse import urlencode
 from typing import Any, Literal
-from uuid import uuid4
+from uuid import NAMESPACE_URL, uuid4, uuid5
 
 import httpx
 from fastapi import BackgroundTasks, Depends, FastAPI, Header, HTTPException, Query, Request
 from fastapi.responses import FileResponse, Response
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy import select
 from shapely.geometry import Point, shape
 
 from . import settings
-from . import admin_context, bangla_names, bank_shift, bamis_rainfall, barc_crop_suitability, basemap, canal_fill_forecast, chirps_rainfall, crop_calendars, event_spectral_history, imerg_rainfall, ivr_prompts, ml_classifier, nisar, nisar_context, observed_water, osm_context, osm_topology, osm_wetland_context, soilgrids, surface_water, terrain, water_history, water_persistence
+from . import admin_context, bangla_names, bank_shift, bamis_rainfall, barc_crop_suitability, basemap, canal_fill_forecast, cases, chirps_rainfall, crop_calendars, event_spectral_history, imerg_rainfall, ivr_prompts, ml_classifier, nisar, nisar_context, observed_water, osm_context, osm_topology, osm_wetland_context, soilgrids, surface_water, terrain, water_history, water_persistence
 from .controllers import register_controllers
-from .analysis import run_analysis_and_persist
+from .analysis import job_error, run_analysis_and_persist
 from .spectral_history import build_spectral_history
-from .catalog import COLLECTIONS, get_item, provider_status as catalog_status, search_scenes
-from .database import (ANALYSIS_FACTS, TRAINING_AOI_SOURCE, analyses, baselines, engine, field_measurements, init_db, jobs, microzones, now_iso, observations,
+from .catalog import COLLECTIONS, MAX_SCENES, get_item, picture_url, provider_status as catalog_status, search_scenes
+from .database import (ANALYSIS_FACTS, TRAINING_AOI_SOURCE, UNLISTED, analyses, baselines, engine, field_measurements, init_db, jobs, microzones, now_iso, observations,
                        regions, row_dict, scenes, create_job, update_job)
 from .geo import allowed_upload_region, region_geometry, validate_geojson_baseline
 from .land_units import estimated_land_units
 from .reporting import build_analysis_pdf
-from . import rbac, security, sms, telephony
+from . import rbac, sar_fusion, security, sms, telephony
 from .weather import forecast_for_region, provider_status as weather_provider_status
 
 
@@ -65,6 +64,10 @@ def startup() -> None:
         threading.Thread(target=canal_fill_forecast.keep_ready, args=(list_regions,), name="canal-forecasts", daemon=True).start()
 
 
+_INTERRUPTED = {"state": "failed", "progress": 100, "error": "Interrupted by an app restart.",
+                "message": "Stopped: the app restarted while this was running. Start it again."}
+
+
 def _fail_interrupted_local_jobs() -> None:
     """Jobs run in this process's threads die with it. Left as queued/running they would be reused forever by the
     "already running" checks (CHIRPS, IMERG, spectral and feature history), so mark them failed at startup.
@@ -73,8 +76,12 @@ def _fail_interrupted_local_jobs() -> None:
     with engine.begin() as connection:
         connection.execute(jobs.update().where(
             jobs.c.state.in_(["queued", "running"]), jobs.c.kind.not_in(keep)
-        ).values(state="failed", progress=100, message="Stopped: the app restarted while this was running. Start it again.",
-                 error="Interrupted by an app restart.", updated_at=now_iso()))
+        ).values(**_INTERRUPTED, updated_at=now_iso()))
+        if "analysis" in keep:  # map scans share this kind but always run in this process; only they store a resolved_mode
+            for row in connection.execute(select(jobs.c.id, jobs.c.result_json).where(
+                    jobs.c.state.in_(["queued", "running"]), jobs.c.kind == "analysis")).all():
+                if (row.result_json or {}).get("resolved_mode"):
+                    connection.execute(jobs.update().where(jobs.c.id == row.id).values(**_INTERRUPTED, updated_at=now_iso()))
 
 
 def get_region(region_id: str) -> dict[str, Any]:
@@ -100,6 +107,7 @@ def public_region(region: dict[str, Any]) -> dict[str, Any]:
     if caution:
         public["caution"], public["caution_bn"] = caution
     public["map_zoom"] = region.get("map_zoom", 14 if region["module"] == "canalwatch" else 12)
+    public["has_bank_history"] = bank_shift.has_history(region["id"])
     return public
 
 
@@ -264,6 +272,7 @@ def health() -> dict[str, Any]:
         database = f"error: {type(exc).__name__}"
     return {"status": "ok" if database == "ok" else "degraded", "database": database,
             "version": app.version, "time": datetime.now(timezone.utc).isoformat(),
+            "privacy_contact": settings.PRIVACY_CONTACT or None, "report_keep_months": settings.REPORT_KEEP_MONTHS,
             "runtime_capabilities": {
                 "radar_pair_min_separation_hours": 24,
                 "analysis_list_order": "acquisition_datetime",
@@ -290,9 +299,8 @@ def get_providers() -> dict[str, Any]:
 def list_regions(include_training: bool = False) -> list[dict[str, Any]]:
     with engine.connect() as connection:
         rows = connection.execute(select(regions).order_by(regions.c.label)).all()
-    out = [row_dict(row) for row in rows]
-    if not include_training:
-        out = [r for r in out if r.get("aoi_source") != TRAINING_AOI_SOURCE]
+    hidden = UNLISTED - ({TRAINING_AOI_SOURCE} if include_training else set())
+    out = [r for r in map(row_dict, rows) if r["aoi_source"] not in hidden]
     return [public_region(r) for r in out]
 
 
@@ -448,7 +456,7 @@ def _run_chirps_cache_job(job_id: str, region_id: str, start: date, end: date) -
 
     def report_progress(current: int, total: int, day_label: str) -> None:
         progress = 5 + int(90 * current / max(total, 1))
-        update_job(job_id, progress=progress,
+        update_job(job_id, state="running", progress=progress,
                    message=f"Read {current}/{total} CHIRPS dates through {day_label}")
 
     try:
@@ -569,7 +577,7 @@ class BankShiftProfileRequest(BaseModel):
 def bank_shift_reference(region_id: str, payload: BankShiftTransectRequest) -> dict[str, Any]:
     region = get_region(region_id)
     if region.get("module") != "charlife":
-        raise HTTPException(422, "Historical bank transects are available only for Sariakandi and Kazipur.")
+        raise HTTPException(422, "Riverbank measurements are only for river places, not canals.")
     try:
         return bank_shift.measure_region_transect(region_id, region, payload.coordinates, payload.name)
     except FileNotFoundError as exc:
@@ -582,7 +590,7 @@ def bank_shift_reference(region_id: str, payload: BankShiftTransectRequest) -> d
 def bank_shift_profile_reference(region_id: str, payload: BankShiftProfileRequest) -> dict[str, Any]:
     region = get_region(region_id)
     if region.get("module") != "charlife":
-        raise HTTPException(422, "Historical bank profiles are available only for Sariakandi and Kazipur.")
+        raise HTTPException(422, "Riverbank measurements are only for river places, not canals.")
     try:
         return bank_shift.measure_bankline_profile(
             region_id, region, payload.coordinates, payload.land_side, payload.name
@@ -641,7 +649,7 @@ def _run_feature_spectral_history_job(job_id: str, analysis_id: str, region_id: 
     except Exception as exc:
         logger.exception("Candidate spectral-history job %s failed", job_id)
         update_job(job_id, state="failed", progress=100, message="Candidate spectral history failed",
-                   error=f"{type(exc).__name__}: {str(exc)[:800]}")
+                   error=job_error(exc))
 
 
 @app.post("/api/v1/analyses/{analysis_id}/feature-spectral-history", status_code=202, dependencies=[Depends(security.scan_limit)])
@@ -712,7 +720,7 @@ def _run_spectral_history_job(job_id: str, region_id: str, region: dict[str, Any
     except Exception as exc:
         logger.exception("Spectral history job %s failed", job_id)
         update_job(job_id, state="failed", progress=100, message="Monthly optical history failed",
-                   error=f"{type(exc).__name__}: {str(exc)[:800]}")
+                   error=job_error(exc))
 
 
 class SpectralHistoryRequest(BaseModel):
@@ -965,10 +973,25 @@ def download_nisar_harmony_file(region_id: str, filename: str) -> FileResponse:
     return FileResponse(path, media_type="image/tiff", filename=path.name)
 
 
+@app.get("/api/v1/scenes/suggested-pair")
+def suggested_pair(region_id: str, collection: Literal["sentinel-2-l2a", "sentinel-1-rtc"], start: date, end: date,
+                   max_cloud: float = Query(default=45, ge=0, le=100)) -> dict[str, Any]:
+    """Two pictures worth comparing: the same season a year apart, and both really showing the place."""
+    region = get_region(region_id)
+    if start > end:
+        raise HTTPException(422, "The scene start date must be on or before its end date.")
+    try:
+        pair = sar_fusion.suggest_pair(region, collection, start, end, max_cloud)
+    except Exception as exc:
+        logger.exception("Picture suggestion failed for %s", region_id)
+        raise HTTPException(502, f"Public satellite catalog search failed: {type(exc).__name__}.") from exc
+    return {"before": pair[0] if pair else None, "after": pair[1] if pair else None}
+
+
 @app.get("/api/v1/scenes")
 def scene_search(region_id: str = "sariakandi", collection: str = "sentinel-2",
                  start: date = Query(default=date(2024, 1, 1)), end: date = Query(default_factory=date.today),
-                 limit: int = Query(default=20, ge=1, le=100), max_cloud: float = Query(default=80, ge=0, le=100)) -> dict[str, Any]:
+                 limit: int = Query(default=20, ge=1, le=MAX_SCENES), max_cloud: float = Query(default=80, ge=0, le=100)) -> dict[str, Any]:
     region = get_region(region_id)
     try:
         found = search_scenes(region, collection, start, end, limit, max_cloud)
@@ -997,53 +1020,41 @@ def scene_search(region_id: str = "sariakandi", collection: str = "sentinel-2",
             "notice": "Catalog scenes are candidates. Review dates, cloud cover, footprint, and image quality before analysis."}
 
 
+@lru_cache(maxsize=64)  # a scene never changes; about 0.4 MB each. Failures are not kept.
+def _scene_picture(collection: str, item_id: str) -> tuple[bytes, str]:
+    url = picture_url(collection, item_id)
+    for attempt in (1, 2):
+        try:
+            reply = httpx.get(url, timeout=30, follow_redirects=True)
+            reply.raise_for_status()
+            break
+        except httpx.HTTPError as exc:
+            refused = isinstance(exc, httpx.HTTPStatusError) and exc.response.status_code < 500
+            if refused or attempt == 2:
+                raise
+    media_type = reply.headers.get("content-type", "").split(";")[0]
+    if not media_type.startswith("image/"):
+        raise ValueError("The catalogue's reply is not a picture.")
+    return reply.content, media_type.replace("image/jpg", "image/jpeg")
+
+
 @app.get("/api/v1/scenes/{collection}/{item_id}/preview")
 def scene_preview(collection: str, item_id: str) -> Response:
     try:
-        item = get_item(collection, item_id, sign_assets=True)
-        previews = {key: item.assets[key].href for key in ("rendered_preview", "thumbnail") if item.assets.get(key) is not None}
-        if not previews and item.assets.get("visual") is not None:
-            # some new scenes are listed without a preview link; the catalogue still draws one from the colour image
-            previews["visual"] = ("https://planetarycomputer.microsoft.com/api/data/v1/item/preview.png?" + urlencode(
-                {"collection": item.collection_id, "item": item.id, "assets": "visual", "asset_bidx": "visual|1,2,3", "nodata": 0}))
-        if not previews:
-            raise HTTPException(404, "This catalog item has no rendered preview asset.")
-        last_error: Exception | None = None
-        for asset_key, href in previews.items():
-            try:
-                chunks = []
-                total = 0
-                with httpx.stream("GET", href, timeout=45, follow_redirects=True) as upstream:
-                    upstream.raise_for_status()
-                    media_type = upstream.headers.get("content-type", "image/jpeg").split(";")[0]
-                    if not media_type.startswith("image/"):
-                        raise HTTPException(502, "Catalog preview returned a non-image response.")
-                    for chunk in upstream.iter_bytes(64 * 1024):
-                        total += len(chunk)
-                        if total > 20 * 1024 * 1024:
-                            raise HTTPException(413, "Catalog preview exceeds the 20 MB limit.")
-                        chunks.append(chunk)
-                return Response(b"".join(chunks), media_type=media_type,
-                                headers={"Cache-Control": "public, max-age=3600"})
-            except Exception as exc:
-                last_error = exc
-                # Avoid logging signed asset URLs or provider exception text.
-                logger.warning("Preview asset %s failed for %s/%s (%s)", asset_key, collection, item_id,
-                               type(exc).__name__)
-        if isinstance(last_error, HTTPException) and last_error.status_code == 413:
-            raise last_error
-        raise HTTPException(502, f"Catalog preview image is unavailable ({type(last_error).__name__ if last_error else 'unknown error'}).") from last_error
-    except HTTPException:
-        raise
+        content, media_type = _scene_picture(collection, item_id)
     except Exception as exc:
-        logger.warning("Preview lookup failed for %s/%s (%s)", collection, item_id, type(exc).__name__)
+        logger.warning("Preview failed for %s/%s (%s)", collection, item_id, type(exc).__name__)
+        if isinstance(exc, httpx.HTTPStatusError) and exc.response.status_code == 404:
+            raise HTTPException(404, "This satellite scene was not found.") from exc
         raise HTTPException(502, f"Catalog preview is unavailable: {type(exc).__name__}.") from exc
+    return Response(content, media_type=media_type, headers={"Cache-Control": "public, max-age=604800"})
 
 
 @app.get("/api/v1/weather/{region_id}")
 def weather(region_id: str) -> dict[str, Any]:
+    region = get_region(region_id)
     try:
-        return forecast_for_region(get_region(region_id))
+        return forecast_for_region(region)
     except Exception as exc:
         logger.exception("Weather request failed")
         raise HTTPException(502, f"Weather provider request failed: {type(exc).__name__}.") from exc
@@ -1071,14 +1082,14 @@ def _bangladesh_acquisition_date(value: datetime | None) -> date | None:
 
 
 def _run_analysis_job(job_id: str, analysis_id: str, request_data: dict[str, Any], region: dict[str, Any]) -> None:
-    update_job(job_id, state="running", progress=8, message="Reading selected satellite scenes")
+    update_job(job_id, state="running", progress=8, message="Downloading satellite pictures…")
     try:
         outcome = run_analysis_and_persist(analysis_id, region["id"], region, request_data)
-        update_job(job_id, state="complete", progress=100, message="Screening complete; results need field review",
+        update_job(job_id, state="complete", progress=100, message="Check finished",
                    result={"analysis_id": analysis_id, "summary": outcome["result"].get("metrics", {})})
     except Exception as exc:
         logger.exception("Analysis job %s failed", job_id)
-        update_job(job_id, state="failed", progress=100, message="Analysis failed", error=f"{type(exc).__name__}: {str(exc)[:1200]}")
+        update_job(job_id, state="failed", progress=100, message="Check failed", error=job_error(exc))
 
 
 @app.post("/api/v1/analyses", status_code=202, dependencies=[Depends(security.scan_limit)])
@@ -1134,7 +1145,7 @@ def create_analysis(payload: AnalysisRequest, background_tasks: BackgroundTasks)
     stamp = now_iso()
     with engine.begin() as connection:
         connection.execute(jobs.insert().values(id=job_id, kind="analysis", region_id=region["id"],
-            state="queued", progress=0, message="Queued for processing", request_json=request_data,
+            state="queued", progress=0, message="Waiting to start", request_json=request_data,
             result_json={"analysis_id": analysis_id}, error=None, created_at=stamp, updated_at=stamp))
     if settings.CELERY_BROKER_URL:
         try:
@@ -1164,6 +1175,8 @@ def list_analyses(region_id: str | None = None, limit: int = Query(default=50, g
     statement = select(*ANALYSIS_FACTS)
     if region_id:
         statement = statement.where(analyses.c.region_id == region_id)
+    else:  # a visitor's scan waiting for approval is found only by its own place id
+        statement = statement.where(analyses.c.region_id.not_in(select(regions.c.id).where(regions.c.aoi_source.in_(UNLISTED))))
     with engine.connect() as connection:
         rows = connection.execute(statement).all()
     rows.sort(key=analysis_recency_key, reverse=True)
@@ -1310,13 +1323,15 @@ def _with_analysis_area_units(result_json: dict[str, Any] | None) -> dict[str, A
     return result
 
 
-def _screened_candidate_locations(geojson: dict[str, Any] | None, limit_per_class: int = 5) -> dict[str, Any]:
+def _screened_candidate_locations(geojson: dict[str, Any] | None, limit_per_class: int = 5, *, module: str | None = None) -> dict[str, Any]:
     """Summarize the largest screening support polygons for human field review."""
     class_info = {
         "possible_water_to_land_change": ("Water-to-land change", "candidate_parent"),
         "possible_bare_or_built_fill": ("Bare/built spectral support", "candidate_subclass"),
         "possible_vegetation_or_sediment_blockage": ("Vegetation/sediment support", "candidate_subclass"),
     }
+    if module == "charlife":  # beside a river, new water can be land the river took
+        class_info["possible_new_water_extent"] = ("Land-to-water change", "candidate_parent")
     grouped: dict[str, list[dict[str, Any]]] = {key: [] for key in class_info}
     for feature in (geojson or {}).get("features", []):
         if not isinstance(feature, dict):
@@ -1339,8 +1354,10 @@ def _screened_candidate_locations(geojson: dict[str, Any] | None, limit_per_clas
         west, south, east, north = geometry.bounds
         if not all(math.isfinite(value) for value in (west, south, east, north)):
             continue
+        inside = geometry.representative_point()  # the middle of the box can lie outside a curved shape
         grouped[class_name].append({
             "class": class_name,
+            "point": [round(inside.y, 6), round(inside.x, 6)],
             "area_m2": round(area_m2, 2),
             "source_pixel_count": int(properties.get("source_pixel_count", 0) or 0),
             "bbox_wgs84": [round(west, 6), round(south, 6), round(east, 6), round(north, 6)],
@@ -1372,7 +1389,7 @@ def analysis_detail(analysis_id: str) -> dict[str, Any]:
     result["nisar_diagnostic"] = _analysis_nisar_diagnostic(row, result)
     result["water_history_context"] = water_history.summarize_region_history(row["region_id"])
     result["water_persistence_context"] = water_persistence.summarize_region(row["region_id"])
-    result["screened_candidate_locations"] = _screened_candidate_locations(row.get("geojson"))
+    result["screened_candidate_locations"] = _screened_candidate_locations(row.get("geojson"), module=row["module"])
     result["crop_context"] = crop_calendars.references_for_region(row["region_id"])
     return {"id": row["id"], "region_id": row["region_id"], "module": row["module"],
             "mode": row["mode"], "created_at": row["created_at"], "result": result}
@@ -1950,7 +1967,7 @@ def analysis_report_context(row: dict[str, Any], region: dict[str, Any]) -> dict
     result["nisar_diagnostic"] = _analysis_nisar_diagnostic(row, result)
     result["water_history_context"] = water_history.summarize_region_history(row["region_id"])
     result["water_persistence_context"] = water_persistence.summarize_region(row["region_id"])
-    result["screened_candidate_locations"] = _screened_candidate_locations(row.get("geojson"))
+    result["screened_candidate_locations"] = _screened_candidate_locations(row.get("geojson"), module=row["module"])
     result["crop_context"] = crop_calendars.references_for_region(row["region_id"])
     try:
         result["field_validation_context"] = analysis_field_validation(row["id"], 5)
@@ -2049,7 +2066,7 @@ def list_baselines(region_id: str) -> dict[str, Any]:
 @app.post("/api/v1/regions/{region_id}/legal-baselines", status_code=201)
 async def upload_baseline(region_id: str, request: Request,
                           actor: dict[str, Any] = Depends(rbac.needs("agency_admin"))) -> dict[str, Any]:
-    get_region(region_id)
+    region = get_region(region_id)
     body = await request.body()
     if len(body) > settings.MAX_GEOJSON_BYTES:
         raise HTTPException(413, "GeoJSON upload exceeds the configured size limit.")
@@ -2059,11 +2076,12 @@ async def upload_baseline(region_id: str, request: Request,
     except (json.JSONDecodeError, ValueError, TypeError) as exc:
         raise HTTPException(422, str(exc)) from exc
     for feature in features:
-        if not allowed_upload_region(region_id, feature):
+        if not allowed_upload_region(region, feature):
             raise HTTPException(422, "Every baseline polygon must intersect the pilot area's approximate review envelope.")
-    source_name = str((payload.get("properties") or {}).get("source_name", "User supplied"))[:240]
-    source_survey = str((payload.get("properties") or {}).get("source_survey", "unknown"))[:24]
-    label = str((payload.get("properties") or {}).get("label", "Imported reference baseline"))[:200]
+    about = payload.get("properties") if isinstance(payload.get("properties"), dict) else {}
+    source_name = str(about.get("source_name", "User supplied"))[:240]
+    source_survey = str(about.get("source_survey", "unknown"))[:24]
+    label = str(about.get("label", "Imported reference baseline"))[:200]
     record_id = str(uuid4())
     geometry_json = {"type": "FeatureCollection", "features": features}
     with engine.begin() as connection:
@@ -2172,7 +2190,7 @@ def locate_microzone(region_id: str, payload: MicrozoneCoordinate) -> dict[str, 
 @app.post("/api/v1/regions/{region_id}/microzones", status_code=201)
 async def upload_microzones(region_id: str, request: Request,
                             actor: dict[str, Any] = Depends(rbac.needs("upazila_reviewer"))) -> dict[str, Any]:
-    get_region(region_id)
+    region = get_region(region_id)
     body = await request.body()
     if len(body) > settings.MAX_GEOJSON_BYTES:
         raise HTTPException(413, "GeoJSON upload exceeds the configured size limit.")
@@ -2204,9 +2222,9 @@ async def upload_microzones(region_id: str, request: Request,
     if source_date and len(source_date) > 32:
         raise HTTPException(422, "Source date or vintage must be no longer than 32 characters.")
     zone_codes: set[str] = set()
-    pilot_envelope = region_geometry(settings.REGIONS[region_id]).buffer(0.05)
+    pilot_envelope = region_geometry(region).buffer(0.05)
     for feature in features:
-        if not allowed_upload_region(region_id, feature):
+        if not allowed_upload_region(region, feature):
             raise HTTPException(422, "Every microzone polygon must intersect the pilot area's approximate review envelope.")
         if not pilot_envelope.covers(shape(feature["geometry"])):
             raise HTTPException(422, "Every microzone polygon must fit inside the pilot area's buffered review envelope.")
@@ -2245,13 +2263,25 @@ async def upload_microzones(region_id: str, request: Request,
             "notice": "Microzones were saved as operator-supplied, unverified reference data; no cadastral or legal status is implied."}
 
 
+# Shown to everyone before an official checks the report, so only these fixed types, never the sender's own words
+ReportType = Literal[
+    "bank_erosion", "bare_fill", "built_surface", "vegetation_covered_waterway", "flood_condition", "open_water",
+    "seasonal_waterway", "unchanged_reference", "other",  # the old page
+    "bank_or_channel_change", "blockage_or_dumping", "flooding",  # phone reports
+]
+
+
 class ObservationInput(BaseModel):
+    model_config = ConfigDict(str_strip_whitespace=True)  # before the length checks, so spaces alone are not a report
+
     reporter: str = Field(default="Anonymous", max_length=120)
-    category: str = Field(min_length=2, max_length=80)
+    category: ReportType
     note: str = Field(min_length=2, max_length=1000)
     observed_at: str | None = Field(default=None, max_length=40)
     accuracy_m: float | None = Field(default=None, gt=0, le=100000)
     geometry: dict[str, Any] | None = None
+    # a secret made by the sender, so that a report sent twice on a bad connection is stored once
+    send_key: str | None = Field(default=None, pattern="^[A-Za-z0-9_-]{32,64}$")
 
 
 FIELD_VALIDATION_CLASSES = {
@@ -2288,7 +2318,10 @@ def parse_observation_timestamp(value: Any, *, required: bool = False) -> str:
         raise HTTPException(422, "Observation time must be an ISO 8601 timestamp with a timezone.") from exc
     if parsed_time.tzinfo is None or parsed_time.utcoffset() is None:
         raise HTTPException(422, "Observation time must include its timezone offset.")
-    observation_utc = parsed_time.astimezone(timezone.utc)
+    try:
+        observation_utc = parsed_time.astimezone(timezone.utc)
+    except OverflowError as exc:  # year 1 or 9999
+        raise HTTPException(422, "Observation time must be an ISO 8601 timestamp with a timezone.") from exc
     if observation_utc > datetime.now(timezone.utc) + timedelta(minutes=5):
         raise HTTPException(422, "Observation time cannot be in the future.")
     return observation_utc.isoformat()
@@ -2376,16 +2409,29 @@ def list_observations(region_id: str = "sariakandi", limit: int = Query(default=
         query = query.where(observations.c.status.in_(["pending_review", "field_verified"]))
     with engine.connect() as connection:
         rows = connection.execute(query.order_by(observations.c.created_at.desc()).limit(limit)).all()
-    out = []
+    out, steps = [], cases.steps_by_report([row.id for row in rows])
     for row in rows:
         item = row_dict(row)
         del item["photo_key_hash"]
+        item["progress"] = cases.progress(item, steps.get(item["id"]))
         if not official:
             del item["reporter"]
             if item["status"] != "field_verified":
                 item.update(note=None, photo_path=None)
         out.append(item)
     return out
+
+
+@app.get("/api/v1/observations/progress")
+def report_progress(code: str = Query(pattern="^[0-9A-Fa-f]{8}$")) -> dict[str, Any]:
+    """What became of a report, for the person who has its code. No note, photo, name or spot."""
+    with engine.connect() as connection:
+        rows = connection.execute(select(observations.c.id, observations.c.category, observations.c.status, observations.c.created_at)
+                                  .where(observations.c.id.like(f"{code.lower()}%"))).all()
+    if len(rows) != 1:
+        raise HTTPException(404, "unknown_report")
+    return {"category": rows[0].category, "sent_on": rows[0].created_at[:10],
+            "progress": cases.progress({"status": rows[0].status}, cases.steps_by_report([rows[0].id]).get(rows[0].id))}
 
 
 @app.get("/api/v1/observations/geojson")
@@ -2453,17 +2499,24 @@ def create_observation(region_id: str, payload: ObservationInput) -> dict[str, A
     if payload.accuracy_m is not None and geometry is None:
         raise HTTPException(422, "GPS accuracy can only be recorded with an observation location.")
     if geometry is not None:
+        if len(json.dumps(geometry)) > 20_000:  # every visitor downloads the shapes of a place's reports
+            raise HTTPException(422, "The drawn shape has too many points.")
         geometry = normalize_observation_geometry(geometry, region)
         if payload.accuracy_m is not None and geometry.get("type") != "Point":
             raise HTTPException(422, "GPS accuracy can only be recorded for a Point observation.")
     observed_at = parse_observation_timestamp(payload.observed_at)
-    item = {"id": str(uuid4()), "region_id": region_id,
-            "reporter": payload.reporter.strip() or "Anonymous", "category": payload.category.strip(),
+    photo_key = payload.send_key or secrets.token_urlsafe(24)
+    report_id = str(uuid5(NAMESPACE_URL, f"hydrolens-report:{photo_key}")) if payload.send_key else str(uuid4())
+    with engine.connect() as connection:
+        sent = connection.execute(select(observations).where(observations.c.id == report_id)).first()
+    if sent is not None:  # only the sender knows the key
+        return {**{k: v for k, v in row_dict(sent).items() if k != "photo_key_hash"}, "photo_key": photo_key}
+    item = {"id": report_id, "region_id": region_id,
+            "reporter": payload.reporter.strip() or "Anonymous", "category": payload.category,
             "note": payload.note.strip(), "observed_at": observed_at, "accuracy_m": payload.accuracy_m,
             "geometry_json": geometry, "status": "pending_review",
             "source": "web_form", "microzone_code": None, "microzone_label": None,
             "microzone_source": None, "created_at": now_iso()}
-    photo_key = secrets.token_urlsafe(24)
     microzone_match_status = "point_location_required"
     with engine.begin() as connection:
         if geometry and geometry.get("type") == "Point":
@@ -2925,7 +2978,7 @@ async def telephony_observation(region_id: str, request: Request,
             connection.execute(observations.insert().values(**item))
     from twilio.twiml.voice_response import VoiceResponse
     response = VoiceResponse()
-    telephony.append_prompt(response, "report_acknowledged")
+    telephony.append_prompt(response, "report_acknowledged" if category else "invalid_choice")
     return Response(str(response), media_type="application/xml")
 
 

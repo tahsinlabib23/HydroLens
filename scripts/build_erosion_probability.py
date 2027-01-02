@@ -121,7 +121,7 @@ def main() -> None:
             s
             for name, _, _ in sites
             if name not in PREDICT_ONLY
-            for s in jp.samples(data[name][2], range(1992, 2027))
+            for s in jp.samples(data[name][2], range(1992, max(data[name][2]) + 1))
             if s[1].shape[0] > 192 and s[1].shape[1] > 192
         ]
         print(f"production DeepUNet training sequences ({len(sites)} reaches): {len(train_set)}", flush=True)

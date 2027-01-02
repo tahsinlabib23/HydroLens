@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { ChevronDown, FileDown, MapPin } from 'lucide-react';
 import { api } from '../../api/client';
+import { say } from '../../i18n/localise';
 import { bdDateTime } from '../../utils/format';
 
 export const CASE_STEPS: Record<string, { label: string; cls: string }> = {
@@ -26,11 +27,13 @@ interface CaseCardProps {
   item: Case;
   agencies: string[];
   onChange: (caseId: string, payload: Record<string, string>) => Promise<boolean>;
+  showPlace?: boolean;
 }
 
-export function CaseCard({ item, agencies, onChange }: CaseCardProps) {
+export function CaseCard({ item, agencies, onChange, showPlace }: CaseCardProps) {
   const [open, setOpen] = useState(false);
   const [events, setEvents] = useState<Case[] | null>(null);
+  const [report, setReport] = useState<Case | null>(null); // the citizen report it was opened from
   const [failed, setFailed] = useState(false);
   const [officer, setOfficer] = useState<string>(item.assigned_officer || '');
   const [agency, setAgency] = useState<string>(item.assigned_agency);
@@ -47,7 +50,7 @@ export function CaseCard({ item, agencies, onChange }: CaseCardProps) {
     setFailed(false);
     api
       .getOpsCase(item.id)
-      .then((c) => { if (live) setEvents(c.events); })
+      .then((c) => { if (live) { setEvents(c.events); setReport(c.report); } })
       .catch(() => { if (live) setFailed(true); });
     return () => { live = false; };
   }, [open, item.id, item.updated_at]);
@@ -74,7 +77,13 @@ export function CaseCard({ item, agencies, onChange }: CaseCardProps) {
       <div className="flex flex-wrap items-center gap-1.5">
         <strong className="text-slate-900 break-words min-w-0">{item.title}</strong>
         <span className={`px-2 py-0.5 rounded-full text-2xs font-bold border ${step.cls}`}>{step.label}</span>
+        {item.days_open >= 7 && (
+          <span className={`px-2 py-0.5 rounded-full text-2xs font-bold border ${item.days_open >= 14 ? 'bg-red-600 text-white border-red-700' : 'bg-amber-100 text-amber-900 border-amber-300'}`}>
+            {say(`Open for ${item.days_open} days`, `${item.days_open} দিন ধরে খোলা`)}
+          </span>
+        )}
       </div>
+      {showPlace && <div className="text-slate-700">{[say(item.label, item.label_bn || item.label), say(item.district, item.district_bn || item.district)].join(', ')}</div>}
       <div className="text-slate-600">
         <span>{item.assigned_agency}</span>
         {item.assigned_officer ? <span> · {item.assigned_officer}</span> : <span> · <em className="not-italic">No officer yet</em></span>}
@@ -113,6 +122,12 @@ export function CaseCard({ item, agencies, onChange }: CaseCardProps) {
 
       {open && (
         <div className="pt-2 border-t border-slate-200 space-y-3">
+          {report && (
+            <p className="text-slate-700">
+              {say('From citizen report', 'নাগরিক রিপোর্ট থেকে')} <code>{report.code}</code>
+              {report.has_photo && <> · <a href={`/api/v1/observations/${encodeURIComponent(item.observation_id)}/photo`} target="_blank" rel="noreferrer" className="font-bold text-brand-700 underline">{say('See the photo', 'ছবি দেখুন')}</a></>}
+            </p>
+          )}
           {!closed && (
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
               <label className="font-semibold text-slate-700">

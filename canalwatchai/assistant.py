@@ -25,6 +25,7 @@ from sqlalchemy import select
 
 from . import limits, settings
 from .bangla_names import to_bangla
+from .dates import picture_day
 
 logger = logging.getLogger("canalwatchai.assistant")
 HOST = "https://aiplatform.googleapis.com/v1"
@@ -32,7 +33,7 @@ MAX_ROUNDS = 4  # model calls that may use tools, then one last call that must a
 MAX_HISTORY, MAX_CHARS = 8, 1500
 PER_MINUTE = 8
 VISITOR_PER_DAY = 30  # so one visitor cannot use up the whole site's questions
-SECTIONS = ("overview", "review", "hydrology", "community", "ops")
+SECTIONS = ("overview", "area", "review", "hydrology", "community", "ops")
 
 SYSTEM = """You are the HydroLens assistant, inside a website that watches Bangladesh's rivers, canals and ponds by satellite.
 Users are ordinary people, NGOs and government officers.
@@ -55,6 +56,8 @@ Rules:
 
 Facts about HydroLens:
 - Scan any place: on the Map page press "Scan Anywhere" / "যেকোনো জায়গা দেখুন", then click a river or canal.
+- Who sees a scan: a scan made on the map is shown only in the browser that made it, and stays off the public list until an official approves it.
+  Scans made by logged-in reviewers are listed at once. This is separate from citizen reports.
 - PDF and map files: choose a place, then "Download Reports" / "রিপোর্ট ডাউনলোড" in the menu. "Print summary" / "সারাংশ প্রিন্ট" at the top makes one page.
 - Language: the "বাংলা" / "English" button at the top. Asking a question needs no account.
 - Pictures: free Sentinel-2 satellite photos (10 m detail) and Sentinel-1 radar. Canals narrower than about 30 m are hard to see.
@@ -70,7 +73,7 @@ Facts about HydroLens:
   village. Upazilas named: {cegis}.
 
 Sections of the site. Tell the user the page name, never the code:
-overview = "Map" / "মানচিত্র"; review = "Before & After Images" / "আগে ও পরের ছবি"; hydrology = "River Banks & Rain" / "নদীতীর ও বৃষ্টি";
+overview = "Map" / "মানচিত্র"; area = "Find My Area" / "আমার এলাকা" (search a union, print check sheets); review = "Before & After Images" / "আগে ও পরের ছবি"; hydrology = "River Banks & Rain" / "নদীতীর ও বৃষ্টি";
 community = "Citizen Reports" / "নাগরিক রিপোর্ট" (send a report with a photo and location; no account needed; everyone sees the type, place and date at once, the note and photo only after an official checks them, the name never); ops = "Official Follow-up" / "সরকারি পদক্ষেপ" (cases; only officials with an account, given by an admin, can log in).
 "Privacy" / "গোপনীয়তা" at the bottom of every page says what happens to people's information.
 On the map: red = water no longer seen; blue = new water; purple = ponds that may have lost water.
@@ -91,9 +94,11 @@ TOOLS = [
           query={"type": "STRING", "description": "Part of a place, river, district or upazila name. Leave out to list all."}),
     _tool("latest_check", "Latest saved satellite comparison: picture dates, water lost and new water in hectares. With a place id: that place. Without: every place and the totals, for comparing places.",
           place_id=_PLACE),
+    _tool("people_nearby", "Homes and other buildings, people (estimate), schools, clinics, roads and embankments within 150 m of the changes in a place's latest satellite comparison, and its check priority.",
+          ("place_id",), place_id=_PLACE),
     _tool("pond_warnings", "Ponds and wetlands that may have been filled or covered. With a place id: the strongest ones there. Without: the count per place.",
           place_id=_PLACE),
-    _tool("riverbank_risk", "Chance that the riverbank moves back more than 50 m in the next year. With a place id: its worst stretches. Without: all river stretches compared.",
+    _tool("riverbank_risk", "Chance that the riverbank moves back more than 50 m in the next year. With a place id: its worst stretches. Without: all river stretches compared, and where to go first because many people live near a high-risk bank.",
           place_id=_PLACE),
     _tool("weather", "Current weather and rain expected in the next 24 hours at a place.", ("place_id",), place_id=_PLACE),
     _tool("open_in_app", "Show a place on the map, or open a section, for the user. Use it when they ask to see or open something.",
@@ -243,8 +248,8 @@ def latest_check(place_id: str = "") -> dict[str, Any]:
 
     caution = settings.REGION_CAUTIONS.get(place_id)
     before, after = ha("water_area_before"), ha("water_area_after")
-    return {"place": place["name"], "before_picture": str((r.get("before") or {}).get("datetime"))[:10],
-            "after_picture": str((r.get("after") or {}).get("datetime"))[:10],
+    return {"place": place["name"], "before_picture": picture_day(r.get("before"), "not known"),
+            "after_picture": picture_day(r.get("after"), "not known"),
             "water_no_longer_seen_ha": ha("water_to_land_change"), "new_water_ha": ha("new_water_extent"),
             "water_before_ha": before, "water_after_ha": after,
             "total_water_change_percent": round(100 * (after - before) / before, 1) if before and after is not None else None,
@@ -252,6 +257,30 @@ def latest_check(place_id: str = "") -> dict[str, Any]:
             "area_note": "These figures are for the whole map area around the place, including nearby rivers and ponds, not only the canal or river named.",
             "note": "Water can also disappear because of the season, plants or a lower river. Needs a check on the ground.",
             **({"caution": caution[0] if isinstance(caution, (tuple, list)) else caution} if caution else {})}
+
+
+def people_nearby(place_id: str) -> dict[str, Any]:
+    from . import exposure
+    from .database import ANALYSIS_FACTS, analyses, engine
+    from .main import analysis_recency_key, get_region
+    place = _place(place_id)
+    with engine.connect() as conn:
+        rows = conn.execute(select(*ANALYSIS_FACTS).where(analyses.c.region_id == place_id)).all()
+        if not rows:
+            return {"place": place["name"], "note": "No satellite comparison is saved for this place."}
+        newest = max(rows, key=analysis_recency_key)
+        shapes = conn.execute(select(analyses.c.geojson).where(analyses.c.id == newest.id)).scalar()
+    near = exposure.compute_analysis_exposure(shapes, get_region(place_id)["bbox"])["hotspot_corridor"]
+    if not near["available"]:
+        return {"place": place["name"], "note": "Building data is not installed, so nothing could be counted."}
+    result = newest.result_json or {}
+    return {"place": place["name"], "before_picture": picture_day(result.get("before"), "not known"),
+            "after_picture": picture_day(result.get("after"), "not known"),
+            "counted_where": "the whole watched area, because no change was found" if near.get("fallback_to_aoi") else "within 150 m of the changes",
+            **{k: near[k] for k in ("buildings", "estimated_residents", "schools", "hospitals_clinics", "road_km", "embankments")},
+            "check_priority": near["risk_tier"],
+            "note": "People come from a 2026 population map (an estimate). The rest is from OpenStreetMap, which misses many "
+                    "buildings in villages. These are near a change, not damaged."}
 
 
 def pond_warnings(place_id: str = "") -> dict[str, Any]:
@@ -283,7 +312,7 @@ def pond_warnings(place_id: str = "") -> dict[str, Any]:
             "strongest": top, "note": note}
 
 
-_BANKS = {"char_w": "west side of a river island (char)", "char_e": "east side of a river island (char)"}
+_BANKS = {f"char_{s[0]}": f"{s} side of a river island (char)" for s in ("north", "south", "east", "west")}
 
 
 def _middle(site: str) -> tuple[float, float] | None:
@@ -296,8 +325,24 @@ def _middle(site: str) -> tuple[float, float] | None:
     return round(near[1], 2), round(near[0], 2)
 
 
+def _about(n: float | None) -> int | None:
+    """People are estimates: the same rounding as peopleRange.ts, so the chat and the map say the same."""
+    if n is None:
+        return None
+    step = 10 if n < 100 else 50 if n < 1000 else 100
+    return int(n / step + 0.5) * step
+
+
+def _near(p: dict[str, Any]) -> dict[str, Any]:
+    most = p.get("people_high")
+    return {"buildings_close_by": p.get("buildings_in_band"), "people_close_by_from": _about(p.get("people_low")),
+            "people_close_by_to": max(10, _about(most)) if most else _about(most)}  # a few people are not nobody
+
+
 def riverbank_risk(place_id: str = "") -> dict[str, Any]:
     note = "Chance of losing more than 50 m of bank within the next year. An estimate, not a certainty, and not an evacuation order."
+    homes_note = ("Buildings were found on older satellite pictures, so some may be gone. People are a range between two estimates. "
+                  "They live near the danger; never call them expected deaths.")
     by_site: dict[str, list[dict[str, Any]]] = {}
     for f in _risk():
         by_site.setdefault(f["properties"]["site"], []).append(f)
@@ -307,16 +352,21 @@ def riverbank_risk(place_id: str = "") -> dict[str, Any]:
         for r in rows:
             r["very_high_percent"] = round(100 * r["very_high"] / r["bank_pieces"])
         rows.sort(key=lambda r: -r["very_high"] / r["bank_pieces"])
-        return {"stretches_worst_first": rows, "ranking": "By very_high_percent, because the stretches differ in length. Keep this order.", "note": note}
+        first = sorted((f for f in _risk() if f["properties"].get("visit_rank")), key=lambda f: f["properties"]["visit_rank"])
+        return {"where_to_go_first": [{"place_id": f["properties"]["site"], "river_stretch": f["properties"]["reach"],
+                                       "lat": round(f["geometry"]["coordinates"][0][1], 5), "lon": round(f["geometry"]["coordinates"][0][0], 5),
+                                       "chance_percent": f["properties"]["p_retreat_gt50m_pct"], **_near(f["properties"])} for f in first[:5]],
+                "where_to_go_first_means": "High-risk banks ordered by erosion chance times people close by.", "homes_note": homes_note,
+                "stretches_worst_first": rows, "ranking": "By very_high_percent, because the stretches differ in length. Keep this order.", "note": note}
     place = _place(place_id)
     if place_id not in by_site:
         return {"place": place["name"], "note": "There is no riverbank forecast for this place."}
     fs = sorted(by_site[place_id], key=lambda f: -f["properties"]["p_retreat_gt50m_pct"])
     worst = [{"lat": round(f["geometry"]["coordinates"][0][1], 5), "lon": round(f["geometry"]["coordinates"][0][0], 5), "bank": _BANKS.get(f["properties"]["bank"], f["properties"]["bank"]),
-              "chance_percent": f["properties"]["p_retreat_gt50m_pct"], "buildings_close_by": f["properties"].get("buildings_in_band")} for f in fs[:3]]
+              "chance_percent": f["properties"]["p_retreat_gt50m_pct"], **_near(f["properties"])} for f in fs[:3]]
     levels = Counter(f["properties"]["level"] for f in fs)
     return {"place": place["name"], "bank_pieces": len(fs), "bank_pieces_by_level": dict(levels), "very_high_percent": round(100 * levels["very_high"] / len(fs)),
-            "buildings_close_to_all_these_banks": sum(f["properties"].get("buildings_in_band") or 0 for f in fs), "worst": worst,
+            "buildings_close_to_all_these_banks": sum(f["properties"].get("buildings_in_band") or 0 for f in fs), "worst": worst, "homes_note": homes_note,
             "last_year_of_data": fs[0]["properties"].get("last_year"), "note": note}
 
 
@@ -347,7 +397,7 @@ def open_in_app(place_id: str = "", section: str = "") -> dict[str, Any]:
     return {"done": True, "_action": action}
 
 
-FUNCTIONS = {f.__name__: f for f in (find_places, latest_check, pond_warnings, riverbank_risk, weather, open_in_app)}
+FUNCTIONS = {f.__name__: f for f in (find_places, latest_check, people_nearby, pond_warnings, riverbank_risk, weather, open_in_app)}
 
 
 def run_tool(name: str, args: Any) -> dict[str, Any]:
@@ -482,7 +532,9 @@ def chat(message: str, history: list[dict[str, str]] | None = None, lang: str = 
     contents: list[dict[str, Any]] = [{"role": h["role"], "parts": [{"text": h["text"][:MAX_CHARS]}]} for h in turns]
     contents.append({"role": "user", "parts": [{"text": message[:MAX_CHARS]}]})
     places = _places()
-    viewing = f"The user is looking at {places[place_id]['name']} (place id {place_id})." if place_id in places else "The user is looking at the whole country."
+    viewing = f"The user is looking at {places[place_id]['name']} (place id {place_id})." if place_id in places else (
+        "The user is looking at a place they scanned that is not on the public list; you have no data about it." if place_id
+        else "The user is looking at the whole country.")
     system = SYSTEM.format(language="Bangla" if lang == "bn" else "the language of the question (English or Bangla)", today=_today(), viewing=viewing, cegis=", ".join(_cegis()) or "not loaded")
     body: dict[str, Any] = {"systemInstruction": {"parts": [{"text": system}]}, "contents": contents,
                             "tools": [{"functionDeclarations": TOOLS}], "generationConfig": _generation()}

@@ -4,7 +4,7 @@ from __future__ import annotations
 from fastapi import APIRouter, HTTPException
 from sqlalchemy import select
 
-from .. import canal_fill_forecast, erosion_2d, forecast_log, settings
+from .. import canal_fill_forecast, erosion_2d, forecast_log, place_summary, settings
 from ..database import engine, regions, row_dict
 
 router = APIRouter(tags=["forecasts"])
@@ -51,6 +51,12 @@ def get_pond_loss(region_id: str):
     if not path.is_file():
         return {"type": "FeatureCollection", "features": [], "meta": {"site": region_id, "status": "not_built"}}
     return json.loads(path.read_text(encoding="utf-8"))
+
+
+@router.get("/api/v1/places/{region_id}/summary")
+def get_place_summary(region_id: str):
+    """Facts for the plain-language answer at the top of a place."""
+    return place_summary.place_summary(_resolve_region(region_id))
 
 
 @router.get("/api/v1/forecasts/erosion-2d/{region_id}")

@@ -11,7 +11,11 @@ import type {
   SearchRegionResult,
 } from '../../types/canalwatch';
 import { escapeHTML, featureBboxCenter, featureInsidePoint, liveFeatureRole } from '../../utils/format';
+import { areaLike, inTen, lengthLike } from '../../utils/everyday';
+import { speak, stopSpeaking } from '../../utils/speech';
+import { useSimple } from '../../utils/viewMode';
 import { bankRiskReasonsHTML } from './bankRiskReasons.ts';
+import { peopleRange } from './peopleRange.ts';
 import { createLeafletMap } from './leafletMap';
 import { chosenMapEngine } from './mapEngine.ts';
 
@@ -32,6 +36,24 @@ const CHANGE_CLASS: Record<string, { en: string; bn: string }> = {
   possible_high_vv_structure_backscatter_change: { en: 'Strong radar echo (possible structure)', bn: 'শক্তিশালী রাডার প্রতিফলন (সম্ভাব্য কাঠামো)' },
   high_vv_structure_change: { en: 'Strong radar echo (possible structure)', bn: 'শক্তিশালী রাডার প্রতিফলন (সম্ভাব্য কাঠামো)' },
 };
+const REPORT_TYPE: Record<string, [string, string]> = {
+  bank_erosion: ['Bank breaking', 'নদী ভাঙছে'],
+  bare_fill: ['Soil or fill dumped', 'খাল ভরাট / মাটি'],
+  built_surface: ['Wall or building', 'দেয়াল / ঘর'],
+  vegetation_covered_waterway: ['Blocked by plants', 'কচুরিপানা / বন্ধ'],
+  flood_condition: ['Water rising or flood', 'পানি বাড়ছে / বন্যা'],
+  open_water: ['Water normal', 'পানি স্বাভাবিক'],
+  seasonal_waterway: ['Seasonal canal', 'মৌসুমি খাল'],
+  unchanged_reference: ['No change', 'কোনো পরিবর্তন নেই'],
+  bank_or_channel_change: ['Bank or river change', 'তীর বা নদীর পরিবর্তন'],
+  blockage_or_dumping: ['Blocked or dumped on', 'খাল বন্ধ বা মাটি ফেলা'],
+  flooding: ['Flood', 'বন্যা'],
+  other: ['Other', 'অন্যান্য'],
+};
+const reportType = (lang: string, type: string) => pick(lang, ...(REPORT_TYPE[type] || REPORT_TYPE.other));
+const reportStatus = (lang: string, status: string) =>
+  status === 'field_verified' ? pick(lang, 'Checked by an official', 'কর্মকর্তা যাচাই করেছেন')
+    : status === 'pending_review' ? pick(lang, 'Not checked yet', 'এখনো যাচাই হয়নি') : pick(lang, 'Not accepted', 'গ্রহণ করা হয়নি');
 const changeClass = (lang: string, cls: unknown, fallbackEn: string, fallbackBn: string) => {
   const c = String(cls || '');
   const hit = CHANGE_CLASS[c];
@@ -130,6 +152,12 @@ export const BangladeshMap = forwardRef<BangladeshMapHandle, BangladeshMapProps>
   const obsPinGroupRef = useRef<CanalWatchDrawGroup | null>(null);
   const scanBoxGroupRef = useRef<CanalWatchDrawGroup | null>(null);
 
+  // Where the map should be now; the late start-up step below asks it again instead of always showing the whole country
+  const showTargetRef = useRef<(animate: boolean) => void>(() => undefined);
+  const simple = useSimple();
+  const langRef = useRef(lang);
+  const listenRef = useRef<HTMLButtonElement | null>(null);
+
   const onPilotSelectRef = useRef(onPilotSelect);
   onPilotSelectRef.current = onPilotSelect;
   const onMapClickRef = useRef(onMapClick);
@@ -178,6 +206,35 @@ export const BangladeshMap = forwardRef<BangladeshMapHandle, BangladeshMapProps>
     };
     map.on('click', handleClick);
 
+    // A Listen button on every map box: reads the box without its small print
+    const box = el.querySelector('.cw-map-popup');
+    const listen = document.createElement('button');
+    listen.type = 'button';
+    listen.className = 'cw-map-popup-listen';
+    box?.appendChild(listen);
+    listenRef.current = listen;
+    let reading = false;
+    const label = () => { listen.textContent = langRef.current === 'bn' ? (reading ? '■ থামান' : '🔊 শুনুন') : reading ? '■ Stop' : '🔊 Listen'; };
+    label();
+    const handleListen = async (e: MouseEvent) => {
+      const target = e.target as HTMLElement | null;
+      if (reading && (target === listen || target?.closest?.('.cw-map-popup-close'))) { stopSpeaking(); return; }
+      if (target !== listen) return;
+      const copy = box!.querySelector('.cw-map-popup-body')!.cloneNode(true) as HTMLElement;
+      copy.querySelectorAll('button, small, a').forEach((x) => x.remove());
+      copy.querySelectorAll('br').forEach((x) => x.replaceWith('. '));
+      copy.querySelectorAll('li, ul').forEach((x) => x.append('. '));
+      reading = true;
+      label();
+      const done = () => { reading = false; label(); };
+      const result = await speak(copy.textContent || '', langRef.current, done);
+      if (result !== 'ok') {
+        done();
+        listen.textContent = langRef.current === 'bn' ? 'এই যন্ত্রে বাংলা কণ্ঠ নেই' : 'No voice on this device';
+      }
+    };
+    el.addEventListener('click', handleListen, true);
+
     const handleDomClick = (e: MouseEvent) => {
       const btn = (e.target as HTMLElement | null)?.closest?.('.feature-history-trigger') as HTMLElement | null;
       if (!btn || !onCandidateHistoryRef.current) return;
@@ -193,13 +250,15 @@ export const BangladeshMap = forwardRef<BangladeshMapHandle, BangladeshMapProps>
 
     const t = window.setTimeout(() => {
       map.invalidateSize();
-      map.fitBangladesh(false);
+      showTargetRef.current(false);
     }, 100);
 
     return () => {
       labelsCancelled = true;
       window.clearTimeout(t);
       el.removeEventListener('click', handleDomClick);
+      el.removeEventListener('click', handleListen, true);
+      listen.remove();
       map.off('click', handleClick);
     };
   }, []);
@@ -207,6 +266,8 @@ export const BangladeshMap = forwardRef<BangladeshMapHandle, BangladeshMapProps>
   // Sync map label language (en / bn)
   useEffect(() => {
     mapRef.current?.setLanguage?.(lang);
+    langRef.current = lang;
+    if (listenRef.current) listenRef.current.textContent = lang === 'bn' ? '🔊 শুনুন' : '🔊 Listen';
   }, [lang]);
 
   // Toggle drawing cursor & double-click zoom
@@ -245,19 +306,22 @@ export const BangladeshMap = forwardRef<BangladeshMapHandle, BangladeshMapProps>
   }, [regions, activeRegion, lang]);
 
   // Sync camera mode
-  useEffect(() => {
+  showTargetRef.current = (animate) => {
     const map = mapRef.current;
     if (!map) return;
     if (mapViewMode === 'bangladesh') {
       // a searched place stays in view; otherwise show the whole country
       if (viewedPlace) map.focusRegionResult(viewedPlace);
-      else map.fitBangladesh(true);
+      else map.fitBangladesh(animate);
     } else if (activeRegion) {
       map.setView(
         activeRegion.center,
         Number(activeRegion.map_zoom) || (activeRegion.module === 'canalwatch' ? 14 : 12)
       );
     }
+  };
+  useEffect(() => {
+    showTargetRef.current(true);
   }, [mapViewMode, activeRegion?.id, viewedPlace]); // by id: changing language must not move the map
 
   // Sync reference layers
@@ -379,6 +443,7 @@ export const BangladeshMap = forwardRef<BangladeshMapHandle, BangladeshMapProps>
         tooltip: (f: any) => {
           const p = f.properties || {};
           const pct = num(lang, p.p_retreat_gt50m_pct ?? '?');
+          if (simple) return `${pick(lang, p.reach || 'River bank', p.reach_bn || p.reach || 'নদীর পাড়')} · ${pick(lang, 'erosion risk', 'ভাঙনের ঝুঁকি')}: ${riskLabel[p.level] || p.level}`;
           return pick(lang,
             `${p.reach || 'River bank'}${p.kind === 'char' ? ' · char edge' : ''} · ${pct}% chance of >50 m retreat next year`,
             `${p.reach_bn || p.reach || 'নদীর পাড়'}${p.kind === 'char' ? ' · চরের কিনারা' : ''} · আগামী বছর ৫০ মিটারের বেশি ভাঙনের সম্ভাবনা ${pct}%`);
@@ -386,11 +451,19 @@ export const BangladeshMap = forwardRef<BangladeshMapHandle, BangladeshMapProps>
         popup: (f: any) => {
           const p = f.properties || {};
           const bn = lang === 'bn';
-          const bankName = ({ east: 'পূর্ব', west: 'পশ্চিম' } as Record<string, string>)[p.bank] || String(p.bank || '');
+          const bankName = ({ north: 'উত্তর', south: 'দক্ষিণ', east: 'পূর্ব', west: 'পশ্চিম' } as Record<string, string>)[p.bank] || String(p.bank || '');
           const kind = p.kind === 'char'
             ? pick(lang, 'char edge', 'চরের কিনারা')
             : bn ? `${bankName} পাড়` : `${p.bank || ''} bank`;
           const auc = p.river === 'teesta' ? pick(lang, '0.70 (weak)', '০.৭০ (দুর্বল)') : num(lang, '0.82');
+          if (simple) {
+            const odds = inTen(p.p_retreat_gt50m_pct, lang);
+            return `<strong>${escapeHTML(pick(lang, p.reach || 'River bank', p.reach_bn || p.reach || 'নদীর পাড়'))} · ${escapeHTML(kind)}</strong><br>` +
+              `${pick(lang, 'Erosion risk', 'ভাঙনের ঝুঁকি')}: <strong>${escapeHTML(riskLabel[p.level] || p.level)}</strong><br>` +
+              pick(lang, `Of banks like this, ${odds} lose more than 50 m of land in a year (${lengthLike(50)}).`, `এমন ${odds} পাড়ে এক বছরে ৫০ মিটারের বেশি জমি ভাঙে (${lengthLike(50, 'bn')})।`) + '<br>' +
+              `${pick(lang, 'Near the danger', 'বিপদের কাছে')}: ${peopleRange(p.people_low, p.people_high, lang)}<br>` +
+              `<strong>${pick(lang, 'What to do: check it on site.', 'কী করবেন: মাঠে গিয়ে দেখুন।')}</strong>`;
+          }
           if (bn) {
             return (
               `<strong>${escapeHTML(p.reach_bn || p.reach || 'নদীর পাড়')} · ${escapeHTML(kind)}</strong>` +
@@ -399,7 +472,8 @@ export const BangladeshMap = forwardRef<BangladeshMapHandle, BangladeshMapProps>
               (p.osm_protection_m != null ? `<small>মানচিত্রে চিহ্নিত সুরক্ষা কাজ (ওএসএম গ্রোয়েন / রিভেটমেন্ট / হার্ড পয়েন্ট) ${num(lang, p.osm_protection_m)} মিটার দূরে।</small><br>` : '') +
               `পরিদর্শনের অগ্রাধিকার: <strong>${escapeHTML(riskLabel[p.level] || p.level)}</strong> · মাঠে যাচাই করুন<br>` +
               bankRiskReasonsHTML(p, lang) +
-              `বাছাই এলাকায়: <strong>${num(lang, p.buildings_in_band)}</strong>টি ভবন, প্রায় ${num(lang, p.residents_in_band)} জন বাসিন্দা, ${num(lang, p.schools_in_band)}টি স্কুল<br>` +
+              `বিপদের কাছে: <strong>${num(lang, p.buildings_in_band ?? '?')}</strong>টি ভবন, ${peopleRange(p.people_low, p.people_high, lang)}, ${num(lang, p.schools_in_band ?? '?')}টি স্কুল<br>` +
+              `<small>আনুমানিক হিসাব; পুরনো স্যাটেলাইট ছবি থেকে গোনা, কিছু ভবন এখন আর নাও থাকতে পারে।</small><br>` +
               `<small>গত ৩ বছরে সবচেয়ে বেশি ভাঙন: ${num(lang, p.max_3yr_retreat_m)} মিটার · ইউ-নেট: ${num(lang, Math.round((p.unet_strip_probability ?? 0) * 100))}% · শেষ ছবি ${num(lang, p.last_year)} · যাচাই এইউসি ${auc} · শুধু প্রাথমিক বাছাই</small>`
             );
           }
@@ -410,7 +484,8 @@ export const BangladeshMap = forwardRef<BangladeshMapHandle, BangladeshMapProps>
             (p.osm_protection_m != null ? `<small>Mapped protection work (OSM groyne / revetment / hard point) ${p.osm_protection_m} m away.</small><br>` : '') +
             `Inspection priority: <strong>${escapeHTML(riskLabel[p.level] || p.level)}</strong> · verify on site<br>` +
             bankRiskReasonsHTML(p, lang) +
-            `In the screening area: <strong>${p.buildings_in_band}</strong> buildings, ~${p.residents_in_band} residents, ${p.schools_in_band} schools<br>` +
+            `Near the danger: <strong>${p.buildings_in_band ?? '?'}</strong> buildings, ${peopleRange(p.people_low, p.people_high)}, ${p.schools_in_band ?? '?'} schools<br>` +
+            `<small>Estimates, counted from older satellite pictures; some buildings may be gone.</small><br>` +
             `<small>Largest retreat in last 3 years: ${p.max_3yr_retreat_m} m · U-Net: ${Math.round((p.unet_strip_probability ?? 0) * 100)}% · last image ${p.last_year} · held-out AUC ${auc} · screening only</small>`
           );
         },
@@ -639,7 +714,7 @@ export const BangladeshMap = forwardRef<BangladeshMapHandle, BangladeshMapProps>
     } else {
       map.removeLayer('microzones');
     }
-  }, [osmWaterways, osmWetlands, realErosion, cegisHotspots, cegis2026, erosionProb, bankRisk, canalFillRisk, pondLoss, adminBoundaries, microzones, activeModule, lang]);
+  }, [osmWaterways, osmWetlands, realErosion, cegisHotspots, cegis2026, erosionProb, bankRisk, canalFillRisk, pondLoss, adminBoundaries, microzones, activeModule, lang, simple]);
 
   // River as seen in the open check, in place of the street map's older river
   useEffect(() => {
@@ -673,11 +748,12 @@ export const BangladeshMap = forwardRef<BangladeshMapHandle, BangladeshMapProps>
         selectable && analysisId && Number.isInteger(idx)
           ? `<br><button type="button" class="feature-history-trigger" data-event-analysis-id="${escapeHTML(
             analysisId
-          )}" data-event-feature-index="${idx}">${pick(lang, 'Plot 24-month spectral history', '২৪ মাসের স্যাটেলাইট ইতিহাস দেখুন')}</button>`
+          )}" data-event-feature-index="${idx}">${simple ? pick(lang, 'Water over 2 years', '২ বছরে পানি') : pick(lang, 'Plot 24-month spectral history', '২৪ মাসের স্যাটেলাইট ইতিহাস দেখুন')}</button>`
           : '';
       const title = changeClass(lang, feature.properties?.class, 'Change candidate', 'পরিবর্তনের সম্ভাবনা');
       return `<strong>${escapeHTML(title)}</strong><br>` +
-        `${pick(lang, 'Preliminary screen · pending field verification', 'প্রাথমিক বাছাই · মাঠে যাচাই বাকি')}${action}`;
+        (areaLike(feature.properties?.area_hectares, lang) ? `${pick(lang, 'Size', 'আয়তন')}: ${areaLike(feature.properties.area_hectares, lang)}<br>` : '') +
+        `${simple ? pick(lang, 'Seen by satellite. Check on the ground.', 'স্যাটেলাইটে দেখা। মাঠে যাচাই করুন।') : pick(lang, 'Preliminary screen · pending field verification', 'প্রাথমিক বাছাই · মাঠে যাচাই বাকি')}${action}`;
     };
 
     map.setLayer('water-loss', indexed, {
@@ -793,7 +869,7 @@ export const BangladeshMap = forwardRef<BangladeshMapHandle, BangladeshMapProps>
         ? `<div style="margin-top:6px"><a href="/api/v1/observations/${encodeURIComponent(obs.id)}/photo" target="_blank" rel="noreferrer"><img src="/api/v1/observations/${encodeURIComponent(obs.id)}/photo" alt="Field photo" style="max-width:220px;max-height:140px;border-radius:6px;border:1px solid #cbd5e1;object-fit:cover;display:block"/></a></div>`
         : '';
       const anon = pick(lang, 'Anonymous', 'নাম প্রকাশে অনিচ্ছুক');
-      const popup = `<strong>${escapeHTML(obs.reporter || anon)}</strong> · <span style="color:#0e5f4d">${escapeHTML(obs.category.replaceAll('_', ' '))}</span><br><small>${escapeHTML(obs.status.replaceAll('_', ' '))}</small><br>${escapeHTML(obs.note ?? pick(lang, 'Waiting for an official to check it.', 'কর্মকর্তা এখনো দেখেননি।'))}${photoHtml}`;
+      const popup = `<strong>${escapeHTML(obs.reporter || anon)}</strong> · <span style="color:#0e5f4d">${escapeHTML(reportType(lang, obs.category))}</span><br><small>${escapeHTML(reportStatus(lang, obs.status))}</small><br>${escapeHTML(obs.note ?? pick(lang, 'Waiting for an official to check it.', 'কর্মকর্তা এখনো দেখেননি।'))}${photoHtml}`;
       g.addMarker(
         lat,
         lng,
@@ -847,7 +923,7 @@ export const BangladeshMap = forwardRef<BangladeshMapHandle, BangladeshMapProps>
         g.addPolyline(
           coords.map(([lng, lat]) => [lat, lng]),
           { color: '#d36a4e', weight: 3, dashArray: '7 5' },
-          'Bank-shift transect'
+          pick(lang, 'Your line across the bank', 'তীরের আড়াআড়ি আপনার রেখা')
         );
         g.addMarker(coords[1][1], coords[1][0], { radius: 5, color: '#fff', weight: 2, fillColor: '#d36a4e', fillOpacity: 1 }, pick(lang, 'Land-side end', 'মাটির দিক'));
       }
@@ -872,14 +948,14 @@ export const BangladeshMap = forwardRef<BangladeshMapHandle, BangladeshMapProps>
       if (!g) return;
       g.clearLayers();
       if (coord) {
-        g.addMarker(coord[1], coord[0], { radius: 6, color: '#fff', weight: 2, fillColor: '#b94c54', fillOpacity: 1 }, 'Hypothetical obstruction point');
+        g.addMarker(coord[1], coord[0], { radius: 6, color: '#fff', weight: 2, fillColor: '#b94c54', fillOpacity: 1 }, pick(lang, 'Imagined blockage', 'কল্পিত বাধা'));
       }
       const seg = result?.nearest_mapped_segment?.coordinates_wgs84;
       if (Array.isArray(seg) && seg.length === 2) {
         g.addPolyline(
           seg.map(([lng, lat]: [number, number]) => [lat, lng]),
           { color: '#a84158', weight: 5, opacity: 0.95 },
-          'Hypothetical removed OSM segment'
+          pick(lang, 'Canal part cut off in this test', 'এই পরীক্ষায় বন্ধ ধরা খালের অংশ')
         );
       }
     },

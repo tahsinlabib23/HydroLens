@@ -1,10 +1,12 @@
 """CanalWatch optical/SAR multi-class ML change classifier (pure NumPy)."""
 from __future__ import annotations
 
+import hashlib
 import json
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
+from uuid import uuid4
 
 import numpy as np
 import rasterio
@@ -90,6 +92,22 @@ def _softmax(logits: np.ndarray) -> np.ndarray:
     shifted = logits - np.max(logits, axis=-1, keepdims=True)
     exps = np.exp(shifted)
     return exps / np.sum(exps, axis=-1, keepdims=True)
+
+
+def _photo_clear(src, band_index: dict[str, int]) -> np.ndarray:
+    """Where both photos were clear. In a check with radar, valid_pair_mask is also set under cloud, where the photo's
+    colours are the cloud's; the water-fraction band is empty (-9999) there."""
+    if "subpixel_water_fraction_loss" not in band_index:
+        return np.ones((src.height, src.width), dtype=bool)
+    fraction = src.read(band_index["subpixel_water_fraction_loss"])
+    return np.isfinite(fraction) & (fraction > -9000)
+
+
+def _input_stamp(region_id: str, raster_path: Path) -> str:
+    """Changes when a model or the picture changes, so an old saved answer is not reused."""
+    files = [raster_path, model_path(region_id), *sorted(MODELS_DIR.glob("unet_*.pt"))]
+    text = "|".join(f"{f.name}:{f.stat().st_mtime_ns}" for f in files if f.is_file())
+    return hashlib.sha1(f"clear-photos-only|{text}".encode()).hexdigest()[:10]
 
 
 def load_model(region_id: str) -> dict[str, Any]:
@@ -279,6 +297,7 @@ def _extract_feature_cube(raster_path: Path) -> tuple[np.ndarray, np.ndarray, di
 
         valid = (
             valid_mask
+            & _photo_clear(src, band_index)
             & np.isfinite(before_mndwi)
             & np.isfinite(after_mndwi)
             & np.isfinite(after_ndvi)
@@ -659,7 +678,7 @@ def _predict_with_unet(raster_path: Path, region_id: str, ckpt_path: Path) -> tu
             after_bsi = rd("after_bsi", np.nan)
             sp_loss = rd("subpixel_water_fraction_loss", 0.0)
             sp_ndbi = rd("subpixel_ndbi_change", 0.0)
-            valid = valid_mask & np.isfinite(before_mndwi) & np.isfinite(after_mndwi) & np.isfinite(after_ndvi) & np.isfinite(after_ndbi) & np.isfinite(after_bsi)
+            valid = valid_mask & _photo_clear(src, band_idx) & np.isfinite(before_mndwi) & np.isfinite(after_mndwi) & np.isfinite(after_ndvi) & np.isfinite(after_ndbi) & np.isfinite(after_bsi)
             clean = lambda a: np.where(np.isfinite(a), a, 0.0).astype(np.float32)
             stack = np.stack([
                 clean(before_mndwi), clean(after_mndwi), clean(after_mndwi - before_mndwi),
@@ -863,7 +882,7 @@ def predict_analysis(
         if unet_ckpt in (UNET_ESA_CKPT, UNET_ESA_V2_CKPT) and UNET_ESA_CKPT.is_file() and UNET_ESA_V2_CKPT.is_file():
             mtimes = [int(UNET_ESA_CKPT.stat().st_mtime), int(UNET_ESA_V2_CKPT.stat().st_mtime)]
         ckpt_sig = f"{unet_ckpt.stem}_{'_'.join(map(str, mtimes))}"
-    cache_file = ML_CACHE_DIR / f"{analysis_id}_{engine}_{ckpt_sig}_{min_probability:.2f}_{max_features}.json"
+    cache_file = ML_CACHE_DIR / f"{analysis_id}_{engine}_{ckpt_sig}_{min_probability:.2f}_{max_features}_{_input_stamp(region_id, raster_path)}.json"
     if cache_file.is_file():
         try:
             cached_payload = json.loads(cache_file.read_text(encoding="utf-8"))
@@ -979,11 +998,14 @@ def predict_analysis(
             )
         ),
     }
-    try:
-        ML_CACHE_DIR.mkdir(parents=True, exist_ok=True)
-        cache_file.write_text(json.dumps(payload), encoding="utf-8")
-    except OSError:
-        pass
+    if used_unet or unet_ckpt is None:  # a stand-in answer after a U-Net failure is not kept
+        try:
+            ML_CACHE_DIR.mkdir(parents=True, exist_ok=True)
+            part = cache_file.with_suffix(f".{uuid4().hex[:8]}.part")
+            part.write_text(json.dumps(payload), encoding="utf-8")
+            part.replace(cache_file)
+        except OSError:
+            pass
     return payload
 
 

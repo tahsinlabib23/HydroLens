@@ -1,6 +1,10 @@
+import { useEffect, useState } from 'react';
 import { Download, FileArchive, FileJson, FileText, Layers, X } from 'lucide-react';
 import type { AnalysisSummary, RegionItem } from '../../types/canalwatch';
+import { api, type AreaPage } from '../../api/client';
+import { AreaDownloads } from '../area/AreaDownloads';
 import { say } from '../../i18n/localise';
+import { useSimple } from '../../utils/viewMode';
 import { useDialogFocus } from '../../hooks/useDialogFocus';
 import { dhakaIsoDate, formatHectares } from '../../utils/format';
 
@@ -10,16 +14,27 @@ interface EvidenceModalProps {
   analysis: AnalysisSummary | null;
   onClose: () => void;
   onExportGeoJson: () => void;
+  onOpenData: () => void;
 }
 
-export function EvidenceModal({ open, region, analysis, onClose, onExportGeoJson }: EvidenceModalProps) {
+export function EvidenceModal({ open, region, analysis, onClose, onExportGeoJson, onOpenData }: EvidenceModalProps) {
   const boxRef = useDialogFocus<HTMLDivElement>(open, onClose);
+  const simple = useSimple();
+  const [area, setArea] = useState<AreaPage | null>(null);
+  const placeId = region?.id;
+  useEffect(() => {
+    setArea(null);
+    if (!open || !placeId) return;
+    let cancelled = false;
+    api.getArea(`place:${placeId}`).then((a) => { if (!cancelled) setArea(a); }).catch(() => {});
+    return () => { cancelled = true; };
+  }, [open, placeId]);
   if (!open) return null;
 
   return (
     <div className="fixed inset-0 z-50 bg-slate-950/50 grid place-items-center p-4" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
       <div ref={boxRef} tabIndex={-1} role="dialog" aria-modal="true" aria-labelledby="evidence-title"
-        className="bg-white rounded-2xl border border-slate-200 shadow-2xl max-w-lg w-full overflow-hidden focus:outline-none">
+        className="bg-white rounded-2xl border border-slate-200 shadow-2xl max-w-lg w-full max-h-[92dvh] overflow-y-auto focus:outline-none">
         <div className="px-5 py-4 border-b border-slate-100 flex items-center justify-between">
           <div>
             <h2 id="evidence-title" className="text-lg font-bold text-ink">Download reports</h2>
@@ -94,7 +109,7 @@ export function EvidenceModal({ open, region, analysis, onClose, onExportGeoJson
                 <FileJson className="w-4 h-4 shrink-0 text-brand-600" />
                 <span>
                   <span className="block text-sm font-bold leading-tight">Map shapes</span>
-                  <span className="block text-xs text-slate-600">GeoJSON file for QGIS or Google Earth</span>
+                  <span className="block text-xs text-slate-600">{simple ? 'File for map programs' : 'GeoJSON file for QGIS or Google Earth'}</span>
                 </span>
               </button>
               <a
@@ -104,7 +119,7 @@ export function EvidenceModal({ open, region, analysis, onClose, onExportGeoJson
                 <Layers className="w-4 h-4 shrink-0 text-cyan-700" />
                 <span>
                   <span className="block text-sm font-bold leading-tight">Satellite image</span>
-                  <span className="block text-xs text-slate-600">GeoTIFF file for GIS experts</span>
+                  <span className="block text-xs text-slate-600">{simple ? 'Large file for map experts' : 'GeoTIFF file for GIS experts'}</span>
                 </span>
               </a>
               <a
@@ -124,6 +139,15 @@ export function EvidenceModal({ open, region, analysis, onClose, onExportGeoJson
               Choose a place with a satellite check first. · <span lang="bn">আগে একটি এলাকা বাছুন।</span>
             </div>
           )}
+          {area && (area.banks || area.ponds) && (
+            <div className="space-y-2">
+              <h3 className="text-base font-bold text-ink">{say('For field visits and meetings', 'মাঠে দেখা ও সভার জন্য')}</h3>
+              <AreaDownloads area={area} lang={say('en', 'bn') as 'en' | 'bn'} />
+            </div>
+          )}
+          <button type="button" onClick={onOpenData} className="w-full min-h-[44px] px-3.5 rounded-xl border border-brand-600 text-brand-700 text-sm font-semibold hover:bg-brand-50">
+            {say('Open data and addresses for map programs', 'উন্মুক্ত তথ্য ও মানচিত্রের প্রোগ্রামের ঠিকানা')}
+          </button>
         </div>
       </div>
     </div>

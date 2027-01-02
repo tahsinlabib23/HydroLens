@@ -1,6 +1,6 @@
 # CanalWatchAI project status
 
-Updated 2026-12-01.
+Updated 2026-12-01. This is a dated log: entries describe the project on their date. The flood work was removed in December 2026; files named in those entries are now under [archive/flood](archive/flood/README.md).
 
 - CHIRPS v3 rainfall integration (2026-12-01): added a dashboard date-range panel, cached-read API, and admin-gated importer for the public CHIRPS v3 Final daily RNL COGs. It uses HTTP range reads to extract only small windows around the five pilot centers and stores compact daily summaries; no global imagery is downloaded and no Google Earth Engine account is required. October 2026 was cached for all five pilots (31/31 dates each; zero unavailable dates). The app reports 0.05° nominal grid, 3×3 context, date coverage, source attribution, and the CHIRPS daily-disaggregation caveat. This is historical rainfall context only and is not yet used to train or validate a forecast because matched local flood/gauge observations are still missing.
 

@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import math
+import re
 from typing import Any
 
 import httpx
@@ -11,31 +12,31 @@ from . import settings
 TEMPLATES: dict[str, dict[str, str]] = {
     "screening_review": {
         "bn": (
-            "CanalWatchAI প্রাথমিক পর্যবেক্ষণ ({region}): স্যাটেলাইট চিত্রে পরিবর্তনের "
+            "HydroLens প্রাথমিক পর্যবেক্ষণ ({region}): স্যাটেলাইট চিত্রে পরিবর্তনের "
             "সম্ভাব্য চিহ্ন পাওয়া গেছে{zone_part}। এটি চূড়ান্ত সতর্কতা নয়; অনুগ্রহ করে মাঠ পর্যায়ে যাচাই করুন।"
         ),
         "en": (
-            "CanalWatchAI preliminary screen ({region}): satellite comparison flagged "
+            "HydroLens preliminary screen ({region}): satellite comparison flagged "
             "candidate surface change{zone_part}. Not an official warning; please verify in the field."
         ),
     },
     "bank_watch": {
         "bn": (
-            "CanalWatchAI নদীতীর তথ্য ({region}): ঐতিহাসিক ও সাম্প্রতিক চিত্রে পাড়ের পরিবর্তন "
+            "HydroLens নদীতীর তথ্য ({region}): ঐতিহাসিক ও সাম্প্রতিক চিত্রে পাড়ের পরিবর্তন "
             "পর্যালোচনার জন্য চিহ্নিত হয়েছে{zone_part}। সরকারি সতর্কতার জন্য FFWC/BWDB দেখুন।"
         ),
         "en": (
-            "CanalWatchAI bankline notice ({region}): historical/recent imagery flagged for "
+            "HydroLens bankline notice ({region}): historical/recent imagery flagged for "
             "bank review{zone_part}. Check official FFWC/BWDB bulletins for flood warnings."
         ),
     },
     "field_verification": {
         "bn": (
-            "CanalWatchAI মাঠ যাচাই অনুরোধ ({region}): অনুগ্রহ করে সম্ভাব্য স্থানটি{zone_part} "
+            "HydroLens মাঠ যাচাই অনুরোধ ({region}): অনুগ্রহ করে সম্ভাব্য স্থানটি{zone_part} "
             "সরেজমিনে দেখে ছবি ও সময়সহ পর্যবেক্ষণ জমা দিন।"
         ),
         "en": (
-            "CanalWatchAI field-check request ({region}): please inspect the flagged site{zone_part} "
+            "HydroLens field-check request ({region}): please inspect the flagged site{zone_part} "
             "and submit a timestamped observation for review."
         ),
     },
@@ -81,6 +82,8 @@ def _sms_segments(text: str) -> tuple[str, int]:
 
 def render_preview(
     region_label: str,
+    region_label_bn: str | None = None,
+    *,
     template_id: str = "screening_review",
     language: str = "bn",
     zone_code: str | None = None,
@@ -90,7 +93,11 @@ def render_preview(
     lang = "en" if language == "en" else "bn"
     zone_clean = (zone_code or "").strip()
     zone_part = f" ({zone_clean})" if zone_clean else ""
-    body = tmpl[lang].format(region=region_label, zone_part=zone_part)
+    if lang == "bn":
+        region = region_label_bn or region_label
+    else:  # one "·" or long dash would turn the whole English SMS into Unicode, which costs about twice as many parts
+        region = re.sub(r"[·–—]", "-", region_label)
+    body = tmpl[lang].format(region=region, zone_part=zone_part)
     note_clean = (custom_note or "").strip()
     if note_clean:
         body = f"{body} {note_clean}"

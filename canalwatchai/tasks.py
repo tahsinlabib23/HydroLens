@@ -6,7 +6,7 @@ import os
 from celery import Celery
 
 from . import settings
-from .analysis import run_analysis_and_persist
+from .analysis import job_error, run_analysis_and_persist
 from .database import update_job
 
 
@@ -20,15 +20,15 @@ celery_app.conf.update(task_acks_late=True, worker_prefetch_multiplier=1,
 
 @celery_app.task(name="canalwatchai.run_analysis", acks_late=True)
 def run_analysis_task(job_id: str, analysis_id: str, request_data: dict, region: dict) -> dict:
-    update_job(job_id, state="running", progress=8, message="Reading selected satellite scenes")
+    update_job(job_id, state="running", progress=8, message="Downloading satellite pictures…")
     try:
         outcome = run_analysis_and_persist(analysis_id, region["id"], region, request_data)
         update_job(job_id, state="complete", progress=100,
-                   message="Screening complete; results need field review",
+                   message="Check finished",
                    result={"analysis_id": analysis_id, "summary": outcome["result"].get("metrics", {})})
         return {"analysis_id": analysis_id, "state": "complete"}
     except Exception as exc:
         logger.exception("Analysis job %s failed", job_id)
-        update_job(job_id, state="failed", progress=100, message="Analysis failed",
-                   error=f"{type(exc).__name__}: {str(exc)[:1200]}")
+        update_job(job_id, state="failed", progress=100, message="Check failed",
+                   error=job_error(exc))
         raise

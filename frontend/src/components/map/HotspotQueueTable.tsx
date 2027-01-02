@@ -1,5 +1,7 @@
 import { useMemo, useState } from 'react';
 import { ArrowUpDown, Crosshair, LineChart } from 'lucide-react';
+import { areaLike } from '../../utils/everyday';
+import { useSimple } from '../../utils/viewMode';
 import type { ModuleId } from '../../types/canalwatch';
 import { featureBboxCenter, featureInsidePoint, liveFeatureRole } from '../../utils/format';
 import { UI_TEXT, type UiLang } from '../../utils/i18n';
@@ -75,6 +77,7 @@ export function HotspotQueueTable({
     return list.slice(0, 12).map((row, i) => ({ ...row, ...featureInsidePoint(geojson.features[row.featureIndex]), rank: i + 1 }));
   }, [geojson, sortDesc, filterKind]);
 
+  const simple = useSimple();
   if (!geojson?.features?.length) return null;
 
   const canalMode = activeModule === 'canalwatch';
@@ -123,12 +126,12 @@ export function HotspotQueueTable({
               <th scope="col" className="py-2.5 px-3 font-semibold">{tt('What changed', 'কী বদলেছে')}</th>
               <th scope="col" className="py-2.5 px-3 font-semibold" aria-sort={sortDesc ? 'descending' : 'ascending'}>{tt('Size (hectares)', 'আয়তন (হেক্টর)')}</th>
               <th scope="col" className="py-2.5 px-3 font-semibold">{tt('Size in decimal / katha', 'শতাংশ / কাঠা')}</th>
-              <th scope="col" className="py-2.5 px-3 font-semibold">{tt('Location (GPS)', 'অবস্থান (জিপিএস)')}</th>
+              {!simple && <th scope="col" className="py-2.5 px-3 font-semibold">{tt('Location (GPS)', 'অবস্থান (জিপিএস)')}</th>}
               <th scope="col" className="py-2.5 px-4 font-semibold text-right">{tt('Actions', 'কাজ')}</th>
             </tr>
           </thead>
           <tbody className="divide-y divide-slate-100">
-            {rows.map((row) => {
+            {(simple ? rows.slice(0, 5) : rows).map((row) => {
               const isLoss = row.cls === 'possible_water_to_land_change';
               return (
                 <tr key={row.featureIndex} className="hover:bg-brand-50/50 transition">
@@ -151,15 +154,16 @@ export function HotspotQueueTable({
                   </td>
                   <td className="py-2.5 px-3 font-bold text-slate-900 tabular-nums">
                     {row.areaHa != null ? `${row.areaHa >= 10 ? row.areaHa.toFixed(1) : row.areaHa.toFixed(2)} ha` : '—'}
+                    <span className="block text-sm font-normal text-slate-700">{areaLike(row.areaHa, lang)}</span>
                   </td>
                   <td className="py-2.5 px-3 text-slate-600 tabular-nums">
                     {row.areaDecimal != null
                       ? `${row.areaDecimal.toFixed(0)} dec · ${row.areaKatha?.toFixed(0)} katha`
                       : '—'}
                   </td>
-                  <td className="py-2.5 px-3 font-mono text-xs text-slate-500">
+                  {!simple && <td className="py-2.5 px-3 font-mono text-xs text-slate-500">
                     {row.lat.toFixed(4)}°N, {row.lng.toFixed(4)}°E
-                  </td>
+                  </td>}
                   <td className="py-2.5 px-4 text-right space-x-1.5 whitespace-nowrap">
                     <button
                       type="button"

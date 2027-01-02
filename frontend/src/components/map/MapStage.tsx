@@ -24,6 +24,9 @@ import type {
 } from '../../types/canalwatch';
 import { dhakaIsoDate, formatHectares, pictureDate, strongPondWarnings, toBnDigits } from '../../utils/format';
 import { chosenMapEngine } from './mapEngine.ts';
+import { inTen } from '../../utils/everyday';
+import { SIMPLE_LAYERS, useSimple } from '../../utils/viewMode';
+import { peopleRange } from './peopleRange.ts';
 import { UI_TEXT, type UiLang } from '../../utils/i18n';
 import { BangladeshMap, type BangladeshMapHandle, type MapDrawMode } from './BangladeshMap';
 
@@ -145,6 +148,10 @@ export function MapStage({
   const [layersOpen, setLayersOpen] = useState(false);
   const [playing, setPlaying] = useState(false);
   const [showWeakPonds, setShowWeakPonds] = useState(false);
+  const visitFirst = useMemo(
+    () => (bankRisk?.features || []).filter((f) => f.properties?.visit_rank).sort((a, b) => a.properties!.visit_rank - b.properties!.visit_rank),
+    [bankRisk]
+  );
   const ponds = useMemo(() => strongPondWarnings(pondLoss), [pondLoss]);
 
   const orderedAnalyses = [...analyses].sort((a, b) =>
@@ -185,6 +192,7 @@ export function MapStage({
   };
 
   const t = UI_TEXT[lang];
+  const simple = useSimple();
   const bnMode = lang === 'bn';
   const tt = (en: string, bn: string) => (bnMode ? bn : en);
   const canalMode = activeModule === 'canalwatch';
@@ -195,6 +203,47 @@ export function MapStage({
   const seenPercent = typeof seen === 'number' ? Math.round(seen) : null;
 
   const pondsWithWaterBack = (pondLoss?.features || []).filter((f: any) => f.properties?.recheck_status === 'water_back').length;
+
+  // Count only warnings still open, as the answer card does; the ones where water came back are named apart
+  const backIn = (weak: boolean) => (pondLoss?.features || []).filter((f: any) => f.properties?.recheck_status === 'water_back' && (f.properties?.tier === 'possible') === weak).length;
+  const weakBack = backIn(true);
+  const strongOpen = ponds.strong - backIn(false);
+  const weakOpen = ponds.weaker - weakBack;
+  const backNote = weakBack > 0 ? tt(` (+${weakBack} where water came back)`, ` (+${toBnDigits(weakBack)}টিতে পানি ফিরেছে)`) : '';
+
+  const legend = (
+        <>
+          <span className="inline-flex items-center gap-1.5">
+            <i className="inline-block w-3 h-1 rounded bg-[#2c7e96]" />
+            {t.rivers}
+          </span>
+          <span className="inline-flex items-center gap-1.5">
+            <i className="inline-block w-3 h-[3px] rounded bg-[#188ea3]" />
+            {t.canals}
+          </span>
+          <span className="inline-flex items-center gap-1.5">
+            <i className="inline-block w-3 h-2.5 rounded-sm bg-[#69b8bf] border border-[#267885]" />
+            {t.wetland}
+          </span>
+          <span className="inline-flex items-center gap-1.5">
+            <i className="inline-block w-3 h-2.5 rounded-sm bg-[#eb5a46]/60 border border-[#c93e2e]" />
+            {canalMode ? t.suspectedFill : t.exposedChar}
+          </span>
+          <span className="inline-flex items-center gap-1.5">
+            <i className="inline-block w-3 h-2.5 rounded-sm bg-[#22b8cf]/50 border border-[#0e7490]" />
+            {canalMode ? t.newWaterExtent : t.newWaterCut}
+          </span>
+          {selectedAnalysis && chosenMapEngine(window.location.search) === 'leaflet' && (
+            <span className="inline-flex items-center gap-1.5">
+              <i
+                className="inline-block w-3 h-2.5 rounded-sm border border-slate-400"
+                style={{ background: 'repeating-linear-gradient(135deg, #a3aaa6 0 2px, #dcdfdc 2px 5px)' }}
+              />
+              {tt('Not compared (no image or cloud)', 'তুলনা হয়নি (ছবি নেই বা মেঘ)')}
+            </span>
+          )}
+        </>
+  );
 
   return (
     <div className="bg-white border border-emerald-950/10 rounded-2xl shadow-sm overflow-hidden flex flex-col">
@@ -273,7 +322,7 @@ export function MapStage({
 
           <button
             type="button"
-            onClick={() => onSetMapViewMode('bangladesh')}
+            onClick={() => (mapViewMode === 'bangladesh' ? mapRef.current?.fitBangladesh(true) : onSetMapViewMode('bangladesh'))}
             className={`h-10 px-3 rounded-xl border text-sm font-semibold inline-flex items-center gap-1.5 transition ${
               mapViewMode === 'bangladesh'
                 ? 'border-brand-600 bg-brand-50 text-brand-700'
@@ -286,7 +335,7 @@ export function MapStage({
 
           <button
             type="button"
-            onClick={() => onSetMapViewMode('pilot')}
+            onClick={() => (mapViewMode === 'pilot' ? mapRef.current?.focusPilot() : onSetMapViewMode('pilot'))}
             className={`h-10 px-3 rounded-xl border text-sm font-semibold inline-flex items-center gap-1.5 transition ${
               mapViewMode === 'pilot'
                 ? 'border-brand-600 bg-brand-50 text-brand-700'
@@ -362,6 +411,7 @@ export function MapStage({
       {/* Canvas Map Stage */}
       <div
         className="relative h-[440px] sm:h-[500px] lg:h-[560px] bg-[#cfe1e4]"
+        id="place-map"
         role="region"
         aria-label={bnMode
           ? `মানচিত্র: ${mapViewMode === 'bangladesh' ? 'পুরো বাংলাদেশ' : activeRegion?.label || 'বাংলাদেশ'}। সরাতে জুম বোতাম, এলাকা তালিকা বা খোঁজার ঘর ব্যবহার করুন।`
@@ -400,8 +450,8 @@ viewedPlace={viewedPlace}
         />
 
         {/* Top status badge */}
-        <div className="absolute top-3 left-3 z-10 inline-flex items-center gap-2 px-3 py-1.5 rounded-full bg-white/95 border border-emerald-950/15 shadow-sm text-xs font-semibold text-slate-800 pointer-events-none">
-          <span className="w-2 h-2 rounded-full bg-brand-600" />
+        <div className={`absolute top-3 left-3 z-10 max-w-[calc(100%-80px)] ${mapViewMode === 'pilot' ? 'hidden sm:inline-flex' : 'inline-flex'} items-center gap-2 px-3 py-1.5 rounded-full bg-white/95 border border-emerald-950/15 shadow-sm text-xs font-semibold text-slate-800 pointer-events-none`}>
+          <span className="w-2 h-2 rounded-full bg-brand-600 shrink-0" />
           <span>
             {mapViewMode === 'bangladesh'
               ? tt('Whole country: choose a pin to open a place', 'সারা দেশ: কোনো এলাকা খুলতে পিন বাছুন')
@@ -410,18 +460,18 @@ viewedPlace={viewedPlace}
         </div>
 
         {/* Date & Area Comparison Banner (Pilot View) */}
-        <div className="absolute top-12 left-3 z-10 flex flex-col items-start gap-1.5 max-w-[calc(100%-110px)] pointer-events-none">
+        <div className="absolute top-3 sm:top-14 left-3 z-10 flex flex-col items-start gap-1.5 max-w-[calc(100%-110px)] pointer-events-none">
         {mapViewMode === 'pilot' && selectedAnalysis && (
-          <div className="inline-flex flex-wrap items-center gap-x-2.5 gap-y-1 px-3 py-1.5 rounded-lg bg-white/95 border border-emerald-950/15 shadow-sm text-xs font-semibold pointer-events-none">
+          <div className="hidden sm:inline-flex flex-wrap items-center gap-x-2.5 gap-y-1 px-3 py-1.5 rounded-lg bg-white/95 border border-emerald-950/15 shadow-sm text-xs font-semibold pointer-events-none">
             <span className="text-slate-900">
               {dhakaIsoDate(selectedAnalysis.before?.datetime)} → {dhakaIsoDate(selectedAnalysis.after?.datetime)}
             </span>
             <span className="text-slate-300">·</span>
-            <span className="text-[#b93829]">
+            <span className="text-red-800">
               {canalMode ? tt('Water no longer seen', 'পানি আর দেখা যায়নি') : tt('New sandbar', 'নতুন চর')}: {formatHectares(lossHa)}
             </span>
             <span className="text-slate-300">·</span>
-            <span className="text-[#0e7490]">
+            <span className="text-cyan-800">
               {canalMode ? tt('New water', 'নতুন পানি') : tt('Land became water', 'মাটি থেকে পানি')}: {formatHectares(gainHa)}
             </span>
             {seenPercent !== null && seenPercent < 90 && (
@@ -438,19 +488,19 @@ viewedPlace={viewedPlace}
         {mapViewMode === 'pilot' && canalMode && ponds.weaker > 0 && (
           <div className="inline-flex flex-wrap items-center gap-x-2.5 gap-y-1 pl-3 pr-1.5 py-1 rounded-lg bg-white/95 border border-emerald-950/15 shadow-sm text-xs font-semibold text-slate-900">
             <span>
-              {ponds.strong > 0
-                ? tt(`Strong pond warnings: ${ponds.strong}`, `পুকুরের জোরালো সতর্কতা: ${toBnDigits(ponds.strong)}টি`)
+              {strongOpen > 0
+                ? tt(`Strong pond warnings: ${strongOpen}`, `পুকুরের জোরালো সতর্কতা: ${toBnDigits(strongOpen)}টি`)
                 : tt('No strong pond warnings here', 'এখানে পুকুরের জোরালো সতর্কতা নেই')}
             </span>
             <button
               type="button"
               aria-pressed={showWeakPonds}
               onClick={() => setShowWeakPonds((v) => !v)}
-              className="pointer-events-auto h-8 px-2.5 rounded-md border border-purple-700/40 bg-purple-50 text-purple-900 hover:bg-purple-100"
+              className="pointer-events-auto min-h-8 py-1 px-2.5 text-left rounded-md border border-purple-700/40 bg-purple-50 text-purple-900 hover:bg-purple-100"
             >
               {showWeakPonds
-                ? tt(`Hide ${ponds.weaker} weaker`, `দুর্বল ${toBnDigits(ponds.weaker)}টি লুকান`)
-                : tt(`Show ${ponds.weaker} weaker`, `দুর্বল ${toBnDigits(ponds.weaker)}টি দেখান`)}
+                ? tt(`Hide ${weakOpen} weaker${backNote}`, `দুর্বল ${toBnDigits(weakOpen)}টি লুকান${backNote}`)
+                : tt(`Show ${weakOpen} weaker${backNote}`, `দুর্বল ${toBnDigits(weakOpen)}টি দেখান${backNote}`)}
             </button>
           </div>
         )}
@@ -526,7 +576,7 @@ viewedPlace={viewedPlace}
           <div id="map-layers-panel" className="absolute top-14 right-3 z-30 w-80 max-w-[calc(100%-24px)] max-h-[80%] overflow-y-auto p-4 rounded-xl bg-white border border-surface-line shadow-xl">
             <div className="text-sm font-bold text-ink mb-2">{tt('Show on the map', 'মানচিত্রে দেখান')}</div>
             <div className="space-y-0.5">
-              {ALL_LAYER_LABELS.map((item) => (
+              {ALL_LAYER_LABELS.filter((l) => !simple || SIMPLE_LAYERS.includes(l.key)).map((item) => (
                 <label key={item.key} className="flex items-center gap-2.5 min-h-[36px] px-1 rounded-lg text-sm text-ink-soft cursor-pointer hover:bg-surface-sunk">
                   <input
                     type="checkbox"
@@ -582,13 +632,49 @@ viewedPlace={viewedPlace}
                     <span>{t}</span>
                   </div>
                 ))}
-                <div>
+                {simple && <div>{tt('Solid lines are river banks, dashed lines are edges of sandbars. Visit the red and orange ones first.', 'পূর্ণ রেখা নদীর পাড়, ভাঙা রেখা চরের কিনারা। লাল ও কমলাগুলো আগে দেখুন।')}</div>}
+                {!simple && <div>
                   {bankRisk
                     ? tt(`${bankRisk.features.length} bank segments (250 m) across ${Object.keys((bankRisk as any).metadata?.sites || {}).length} reaches. `,
                       `${Object.keys((bankRisk as any).metadata?.sites || {}).length}টি নদী-অংশে ${bankRisk.features.length}টি পাড়-অংশ (২৫০ মিটার)। `)
                     : tt('Layer not available. ', 'স্তরটি পাওয়া যায়নি। ')}
                   {tt("Combines the 2D U-Net, recent retreats and how much each bank usually moves. On held-out reaches: AUC 0.82, calibrated from 2% to 55% (base rate 21%). Banks that have stopped moving (protected or stable) are no longer flagged for erosion they had years ago. Solid lines are outer banks (braided ones included), dashed lines are char edges; the Teesta's score is weaker (AUC 0.70). Inspect high-priority segments first. Colors do not predict distance.",
                     '২ডি ইউ-নেট, সাম্প্রতিক ভাঙন এবং প্রতিটি পাড় সাধারণত কতটা সরে, তা মিলিয়ে তৈরি। যাচাই নদী-অংশে: এইউসি ০.৮২, সম্ভাবনা ২% থেকে ৫৫% (গড় হার ২১%)। যেসব পাড় সরা বন্ধ করেছে (সুরক্ষিত বা স্থির), সেগুলো বহু বছর আগের ভাঙনের জন্য আর চিহ্নিত হয় না। পূর্ণ রেখা বাইরের পাড় (বিনুনি নদীসহ), ভাঙা রেখা চরের কিনারা; তিস্তার স্কোর দুর্বল (এইউসি ০.৭০)। উচ্চ অগ্রাধিকারের অংশ আগে পরিদর্শন করুন। রং দিয়ে দূরত্ব বোঝায় না।')}
+                </div>}
+                {visitFirst.length > 0 && (
+                  <div className="pt-1.5 border-t border-slate-200 space-y-1">
+                    <div className="font-bold text-slate-700">{tt('Where to go first', 'আগে কোথায় যাবেন')}</div>
+                    <div>{tt('High-risk banks with the most people near them: erosion chance times people. Tap one to see it.', 'উচ্চ ঝুঁকির যেসব পাড়ের কাছে বেশি মানুষ থাকে: ভাঙনের সম্ভাবনা গুণ মানুষ। দেখতে চাপুন।')}</div>
+                    <ol className="space-y-1">
+                      {visitFirst.map((f) => {
+                        const p: any = f.properties;
+                        const [a, b] = (f.geometry as GeoJSON.LineString).coordinates;
+                        return (
+                          <li key={p.visit_rank}>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setLayersOpen(false);  // it would cover the place
+                                mapRef.current?.flyToPoint((a[1] + b[1]) / 2, (a[0] + b[0]) / 2, 15);
+                              }}
+                              className="w-full text-left px-2 py-1.5 rounded-md bg-white border border-slate-200 hover:border-brand-600"
+                            >
+                              <span className="font-semibold text-slate-800">
+                                {bnMode ? `${toBnDigits(p.visit_rank)}. ${p.reach_bn || p.reach}` : `${p.visit_rank}. ${p.reach}`}
+                                {p.kind === 'char' ? tt(' (sandbar edge)', ' (চরের কিনারা)') : ''}
+                              </span>
+                              <br />
+                              {simple ? inTen(p.p_retreat_gt50m_pct, lang) : tt(`${Math.round(p.p_retreat_gt50m_pct)}% chance`, `সম্ভাবনা ${toBnDigits(Math.round(p.p_retreat_gt50m_pct))}%`)} · {peopleRange(p.people_low, p.people_high, lang)}
+                            </button>
+                          </li>
+                        );
+                      })}
+                    </ol>
+                  </div>
+                )}
+                <div>
+                  {tt('Buildings: Google Open Buildings, Microsoft and OpenStreetMap contributors, combined by VIDA (ODbL). People: WorldPop 2026 (CC BY 4.0). Estimates; check on site.',
+                    'ভবন: Google Open Buildings, Microsoft ও OpenStreetMap অবদানকারীরা, একত্র করেছে VIDA (ODbL)। মানুষ: WorldPop ২০২৬ (CC BY 4.0)। আনুমানিক হিসাব; মাঠে যাচাই করুন।')}
                 </div>
               </div>
             )}
@@ -686,11 +772,11 @@ viewedPlace={viewedPlace}
               <p className="mt-2.5 text-xs leading-relaxed text-slate-600">
                 {osmWetlands
                   ? osmWetlands.features.length > 0
-                    ? tt(`${osmWetlands.features.length} contributor-mapped wetland polygon(s) loaded for this pilot; reference only, not an official boundary.`,
+                    ? tt(`${osmWetlands.features.length} wetlands drawn by map volunteers here; for reference only, not an official boundary.`,
                       `এই এলাকার জন্য স্বেচ্ছাসেবকদের আঁকা ${osmWetlands.features.length}টি জলাভূমি দেখানো হচ্ছে; শুধু তথ্যের জন্য, সরকারি সীমানা নয়।`)
-                    : tt('No mapped wetland polygons in this pilot window. This does not prove wetlands are absent.',
+                    : tt('No wetlands are drawn on the map here. There may still be some.',
                       'এই এলাকায় মানচিত্রে কোনো জলাভূমি আঁকা নেই। এর মানে এই নয় যে এখানে জলাভূমি নেই।')
-                  : tt('OSM wetland reference is unavailable for this pilot window.', 'এই এলাকার ওএসএম জলাভূমির তথ্য পাওয়া যায়নি।')}
+                  : tt('The wetland map could not be loaded for this place.', 'এই এলাকার ওএসএম জলাভূমির তথ্য পাওয়া যায়নি।')}
               </p>
             )}
             <p className="mt-2.5 text-xs leading-relaxed text-slate-600">
@@ -699,39 +785,12 @@ viewedPlace={viewedPlace}
           </div>
         )}
 
-        {/* Dynamic Live Legend */}
-        <div className="absolute left-3 bottom-14 z-10 flex flex-wrap items-center gap-x-3 gap-y-1 px-3 py-1.5 rounded-lg bg-white/95 border border-emerald-950/15 shadow-sm text-xs font-semibold text-slate-700 pointer-events-none">
-          <span className="inline-flex items-center gap-1.5">
-            <i className="inline-block w-3 h-1 rounded bg-[#2c7e96]" />
-            {t.rivers}
-          </span>
-          <span className="inline-flex items-center gap-1.5">
-            <i className="inline-block w-3 h-[3px] rounded bg-[#188ea3]" />
-            {t.canals}
-          </span>
-          <span className="inline-flex items-center gap-1.5">
-            <i className="inline-block w-3 h-2.5 rounded-sm bg-[#69b8bf] border border-[#267885]" />
-            {t.wetland}
-          </span>
-          <span className="inline-flex items-center gap-1.5">
-            <i className="inline-block w-3 h-2.5 rounded-sm bg-[#eb5a46]/60 border border-[#c93e2e]" />
-            {canalMode ? t.suspectedFill : t.exposedChar}
-          </span>
-          <span className="inline-flex items-center gap-1.5">
-            <i className="inline-block w-3 h-2.5 rounded-sm bg-[#22b8cf]/50 border border-[#0e7490]" />
-            {canalMode ? t.newWaterExtent : t.newWaterCut}
-          </span>
-          {selectedAnalysis && chosenMapEngine(window.location.search) === 'leaflet' && (
-            <span className="inline-flex items-center gap-1.5">
-              <i
-                className="inline-block w-3 h-2.5 rounded-sm border border-slate-400"
-                style={{ background: 'repeating-linear-gradient(135deg, #a3aaa6 0 2px, #dcdfdc 2px 5px)' }}
-              />
-              {tt('Not compared (no image or cloud)', 'তুলনা হয়নি (ছবি নেই বা মেঘ)')}
-            </span>
-          )}
+        {/* Dynamic Live Legend; on phones it would cover the map, so it stands below */}
+        <div className="absolute left-3 bottom-14 z-10 hidden sm:flex flex-wrap items-center gap-x-3 gap-y-1 px-3 py-1.5 rounded-lg bg-white/95 border border-emerald-950/15 shadow-sm text-xs font-semibold text-slate-700 pointer-events-none">
+          {legend}
         </div>
       </div>
+      <div className="sm:hidden flex flex-wrap items-center gap-x-3 gap-y-1 px-4 py-2 border-t border-emerald-950/10 text-xs font-semibold text-slate-700">{legend}</div>
 
       {/* Saved-Analysis Timeline & Quick Layer Chips */}
       <div className="px-4 py-3 bg-slate-50/90 border-t border-emerald-950/10 space-y-2.5">
@@ -790,14 +849,14 @@ viewedPlace={viewedPlace}
                   const target = orderedAnalyses[Number(e.target.value)];
                   if (target) onSelectAnalysisId(target.id);
                 }}
-                className="w-full accent-brand-600 h-1.5 bg-slate-200 rounded-lg cursor-pointer"
+                className="w-full accent-brand-600 h-6 cursor-pointer"
               />
             </div>
           </div>
         )}
 
         <div className="flex flex-wrap items-center gap-1.5">
-          {QUICK_CHIPS.map((chip) => {
+          {QUICK_CHIPS.filter((c) => !simple || SIMPLE_LAYERS.includes(c.key)).map((chip) => {
             const active = Boolean(visibleLayers[chip.key]);
             return (
               <button
@@ -815,7 +874,7 @@ viewedPlace={viewedPlace}
             );
           })}
 
-          <button
+          {!simple && <button
             type="button"
             disabled={!selectedAnalysis || mlRunning}
             onClick={onRunMlClassifier}
@@ -823,10 +882,10 @@ viewedPlace={viewedPlace}
           >
             <Sparkles className="w-3.5 h-3.5" />
             {mlRunning ? t.runningMl : t.runMl}
-          </button>
+          </button>}
         </div>
 
-        {mlStatusNote && (
+        {!simple && mlStatusNote && (
           <div className="text-xs px-3 py-1.5 rounded-lg bg-violet-50 border border-violet-200 text-violet-900">
             {mlStatusNote}
           </div>

@@ -12,6 +12,8 @@ import httpx
 
 from . import settings
 
+BANGLADESH_TIMEZONE = timezone(timedelta(hours=6))
+
 _CACHE_TTL = timedelta(minutes=15)
 _STALE_IF_ERROR = timedelta(hours=3)
 _CACHE: dict[tuple[float, float], tuple[datetime, dict[str, Any]]] = {}
@@ -93,6 +95,14 @@ def _met_cache_ttl_seconds(response: httpx.Response, now: datetime) -> int:
     return max(1, min(candidates)) if candidates else 3600
 
 
+def _not_past(entry: dict[str, Any], now: datetime) -> bool:
+    """Keep the hour we are in and everything after it; an entry covers up to 12 hours."""
+    try:
+        return datetime.fromisoformat(str(entry["time"]).replace("Z", "+00:00")) > now - timedelta(hours=1)
+    except (KeyError, TypeError, ValueError):
+        return False
+
+
 def _met_norway_forecast(region: dict[str, Any], now: datetime,
                          cached_data: dict[str, Any] | None) -> dict[str, Any]:
     if not settings.MET_WEATHER_USER_AGENT:
@@ -101,21 +111,19 @@ def _met_norway_forecast(region: dict[str, Any], now: datetime,
     headers = {"User-Agent": settings.MET_WEATHER_USER_AGENT}
     if cached_data and cached_data.get("provider") == "MET Norway Locationforecast (ECMWF global model)":
         last_modified = cached_data.get("_last_modified")
-        if last_modified:
+        if last_modified and cached_data.get("_forecast"):
             headers["If-Modified-Since"] = str(last_modified)
     response = httpx.get(settings.MET_WEATHER_URL,
                          params={"lat": f"{float(latitude):.4f}", "lon": f"{float(longitude):.4f}"},
                          headers=headers, timeout=25)
-    if response.status_code == 304 and cached_data:
-        data = dict(cached_data)
-        data["retrieved_at"] = now.isoformat()
-        data["_cache_ttl_seconds"] = _met_cache_ttl_seconds(response, now)
-        data["_last_modified"] = response.headers.get("Last-Modified", data.get("_last_modified"))
-        return data
-    response.raise_for_status()
-    payload = response.json()
-    properties = payload.get("properties") or {}
-    series = properties.get("timeseries") or []
+    last_modified = response.headers.get("Last-Modified")
+    if response.status_code == 304 and cached_data:  # same forecast, but "the next 24 hours" have moved on
+        properties = cached_data["_forecast"]
+        last_modified = last_modified or cached_data.get("_last_modified")
+    else:
+        response.raise_for_status()
+        properties = response.json().get("properties") or {}
+    series = [e for e in properties.get("timeseries") or [] if _not_past(e, now)]
     if not series:
         raise ValueError("MET Norway returned no forecast time series.")
 
@@ -176,7 +184,8 @@ def _met_norway_forecast(region: dict[str, Any], now: datetime,
         "precipitation_periods": periods,
         "notice": "Backup global model guidance from MET Norway (ECMWF, about 9 km; updated four times daily). Rainfall is a model-derived 24-hour aggregation, not an official FFWC/BMD warning.",
         "_cache_ttl_seconds": _met_cache_ttl_seconds(response, now),
-        "_last_modified": response.headers.get("Last-Modified"),
+        "_last_modified": last_modified,
+        "_forecast": {"meta": properties.get("meta"), "timeseries": series[:60]},
     }
     return data
 
@@ -241,10 +250,16 @@ def forecast_for_region(region: dict[str, Any]) -> dict[str, Any]:
                 return _with_cache_metadata(cached_data, cached_at, "stale", now)
             raise primary_error
         hourly = payload.get("hourly", {})
-        values = hourly.get("precipitation", [])
-        next_24_hours = [value for value in values[:24] if value is not None]
-        probabilities = hourly.get("precipitation_probability", [])
-        max_probability = max((value for value in probabilities[:24] if value is not None), default=None)
+        # the list starts at midnight, and each value is the rain of the hour that ends at its time
+        now_local = now.astimezone(BANGLADESH_TIMEZONE).strftime("%Y-%m-%dT%H:%M")
+        ahead = [i for i, hour in enumerate(hourly.get("time", [])) if hour > now_local][:24]
+
+        def next_day(name: str) -> list[float]:
+            values = hourly.get(name, [])
+            return [values[i] for i in ahead if i < len(values) and values[i] is not None]
+
+        next_24_hours = next_day("precipitation")
+        max_probability = max(next_day("precipitation_probability"), default=None)
         data = {
             "provider": "Open-Meteo",
             "retrieved_at": now.isoformat(),

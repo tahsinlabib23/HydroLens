@@ -21,13 +21,19 @@ import {
   ShieldCheck,
   Trash2,
   Users,
-  Volume2,
   Waves,
 } from 'lucide-react';
-import { api } from '../../api/client';
 import { useCan, useUser } from '../../utils/session';
+import { ListenButton } from '../common/ListenButton';
 import { say } from '../../i18n/localise';
-import type { ObservationItem, RegionItem, SMSPreviewResponse } from '../../types/canalwatch';
+import { api, isOffline } from '../../api/client';
+import { ReportLookup } from './ReportLookup';
+import { errorText } from '../../utils/errors';
+import { latinDigits, splitSpot, spotInBangladesh } from '../../utils/numbers';
+import { forget, keepForLater, newKey, rememberReport, useWaitingReports, type WaitingReport } from '../../utils/outbox';
+import { smallerPhoto } from '../../utils/photo';
+import { REPORT_STEPS } from '../../utils/reportProgress';
+import type { CaseDraft, ObservationItem, RegionItem, SMSPreviewResponse } from '../../types/canalwatch';
 
 interface CommunityPanelProps {
   region: RegionItem | null;
@@ -36,6 +42,7 @@ interface CommunityPanelProps {
   onClearMicrozoneDraw: () => void;
   onMicrozonesSaved: () => void;
   onObservationsChanged?: () => void;
+  onOpenCase: (draft: CaseDraft) => void;
 }
 
 const DRAFT_KEY = 'hydrolens_report_draft';
@@ -62,9 +69,9 @@ const REPORT_TYPES = [
   },
   {
     id: 'built_surface',
-    bn: 'অবৈধ দেয়াল / ঘর',
-    en: 'Illegal Wall / Structure',
-    defaultNote: 'খালে বা তীরে অবৈধ স্থাপনা · Illegal wall or structure reported.',
+    bn: 'পাড়ে বা খালে দেয়াল / ঘর',
+    en: 'Wall or Building on Bank / Canal',
+    defaultNote: 'খালে বা পাড়ে দেয়াল বা ঘর দেখা গেছে · Wall or building on the bank or canal reported.',
     icon: Building,
     activeBg: 'bg-orange-50 border-orange-500 ring-2 ring-orange-400/50',
     iconBg: 'bg-orange-100 text-orange-800',
@@ -112,6 +119,7 @@ export function CommunityPanel({
   onClearMicrozoneDraw,
   onMicrozonesSaved,
   onObservationsChanged,
+  onOpenCase,
 }: CommunityPanelProps) {
   const [observations, setObservations] = useState<ObservationItem[]>([]);
   // The draft survives leaving this section or changing place (kept in this browser only).
@@ -140,6 +148,11 @@ export function CommunityPanel({
   const [obsStatus, setObsStatus] = useState<{ ok: boolean; text: string } | null>(null);
   const [pendingPhotoId, setPendingPhotoId] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
+  const waiting = useWaitingReports();
+  const [code, setCode] = useState<string | null>(null); // of the report just sent
+  // the report being sent, with its secret key: trying again after a lost answer does not store it twice
+  const outgoing = useRef<Omit<WaitingReport, 'photo' | 'savedAt'> | null>(null);
+  const sendingRef = useRef(false); // set at once; the state above only after the next redraw
 
   // Bangla Voice Input (Web Speech API)
   const [listening, setListening] = useState(false);
@@ -173,6 +186,7 @@ export function CommunityPanel({
     loadObservations();
     setSmsPreview(null);
   }, [region?.id, user?.id]);
+  useEffect(() => setObservations([]), [region?.id]); // not the earlier place's reports under the new name
 
   const hasDraft = !!(category || note.trim() || lat || lng || reporter.trim());
   useEffect(() => {
@@ -198,6 +212,17 @@ export function CommunityPanel({
     setPhotoFile(null);
     setDraftRegionId(null);
   };
+  // the photo is made smaller as soon as it is chosen; only the last one chosen counts
+  const photoSeq = useRef(0);
+  const [photoBusy, setPhotoBusy] = useState(false);
+  const choosePhoto = async (file: File | null) => {
+    const seq = ++photoSeq.current;
+    setPhotoBusy(!!file);
+    const ready = file && (await smallerPhoto(file));
+    if (seq !== photoSeq.current) return;
+    setPhotoFile(ready);
+    setPhotoBusy(false);
+  };
   const draftForOtherPlace = hasDraft && !!draftRegionId && !!region && draftRegionId !== region.id;
 
   useEffect(() => {
@@ -209,20 +234,6 @@ export function CommunityPanel({
     setPhotoPreviewUrl(url);
     return () => URL.revokeObjectURL(url);
   }, [photoFile]);
-
-  const speakBanglaGuide = () => {
-    if (!('speechSynthesis' in window)) {
-      setVoiceHint('Audio guidance is not supported in this browser.');
-      return;
-    }
-    window.speechSynthesis.cancel();
-    const u = new SpeechSynthesisUtterance(
-      'নদীভাঙন বা খাল ভরাট জানাতে: এক, নিচের ছবির বাটনে চাপ দিন। দুই, ছবি তুলুন এবং লোকেশন বাটনে চাপ দিন। তিন, মুখে বলুন অথবা সবুজ পাঠান বাটনে চাপ দিন।'
-    );
-    u.lang = 'bn-BD';
-    u.rate = 0.9;
-    window.speechSynthesis.speak(u);
-  };
 
   const toggleVoiceInput = () => {
     if (listening && recognitionRef.current) {
@@ -278,13 +289,19 @@ export function CommunityPanel({
           text: `লোকেশন যুক্ত হয়েছে · Location saved (±${Math.round(pos.coords.accuracy)} m)`,
         });
       },
-      () => setObsStatus({ ok: false, text: 'Please allow location access in your browser.' })
+      (err) => setObsStatus({
+        ok: false,
+        text: err.code === 1
+          ? 'Please allow location access in your browser.'
+          : say('Your location could not be found. Try again outdoors, or write the numbers yourself.', 'আপনার অবস্থান পাওয়া যায়নি। খোলা জায়গায় আবার চেষ্টা করুন, অথবা নিজে সংখ্যা লিখুন।'),
+      }),
+      { enableHighAccuracy: true, timeout: 20000, maximumAge: 60000 }
     );
   };
 
   const handleSubmitObservation = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!region || submitting) return;
+    if (!region || sendingRef.current) return;
     if (!category && !pendingPhotoId) {
       setObsStatus({ ok: false, text: 'প্রথমে বাছুন আপনি কী দেখছেন · First choose what you see (step 1).' });
       return;
@@ -293,29 +310,60 @@ export function CommunityPanel({
       setObsStatus({ ok: false, text: 'এই খসড়া অন্য এলাকার। নিচে নিশ্চিত করুন · This draft was started for another place. Confirm below.' });
       return;
     }
+    const spot = lat || lng ? spotInBangladesh(lat, lng) : null;
+    if ((lat || lng) && !spot && !pendingPhotoId) {
+      setObsStatus({ ok: false, text: errorText('spot_outside') });
+      return;
+    }
+    sendingRef.current = true;
     setSubmitting(true);
     setObsStatus(null);
+    setCode(null);
+    let photoProblem = '';
     const selectedType = REPORT_TYPES.find((t) => t.id === category) || REPORT_TYPES[REPORT_TYPES.length - 1];
     const finalNote = note.trim() || selectedType.defaultNote;
     try {
-      const geometry =
-        lat && lng ? { type: 'Point', coordinates: [Number(lng), Number(lat)] } : null;
-      const retryId = await saveObservation(pendingPhotoId, () => api.createObservation(region.id, {
-        reporter: reporter.trim() || 'স্থানীয় নাগরিক · Local Citizen',
-        category,
-        note: finalNote,
-        geometry,
-        // needed to match the report to satellite images of the right date, and to trust its location
-        observed_at: observedAtIso(seenDate),
-        ...(geometry && accuracyM != null ? { accuracy_m: accuracyM } : {}),
-      }), photoFile, api.uploadObservationPhoto);
+      const geometry = spot ? { type: 'Point', coordinates: [spot[1], spot[0]] } : null;
+      if (!pendingPhotoId) {
+        const payload = {
+          reporter: reporter.trim() || 'স্থানীয় নাগরিক · Local Citizen',
+          category,
+          note: finalNote,
+          geometry,
+          // needed to match the report to satellite images of the right date, and to trust its location
+          observed_at: observedAtIso(seenDate),
+          ...(geometry && accuracyM != null ? { accuracy_m: accuracyM } : {}),
+        };
+        const said = ({ observed_at, ...rest }: Record<string, any>) => JSON.stringify([rest, String(observed_at).slice(0, 10)]);
+        const before = outgoing.current;
+        if (!before || before.regionId !== region.id || said(before.payload) !== said(payload)) {
+          outgoing.current = { key: newKey(), regionId: region.id, regionLabel: region.label, payload };
+        }
+      }
+      const report = outgoing.current!;
+      let sentId = pendingPhotoId;
+      const retryId = await saveObservation(pendingPhotoId, async () => {
+        const saved = await api.createObservation(report.regionId, { ...report.payload, send_key: report.key });
+        sentId = saved.id;
+        return saved;
+      }, photoFile, api.uploadObservationPhoto, (reason) => { photoProblem = reason; }, isOffline);
+      if (sentId) setCode(rememberReport(sentId));
       setPendingPhotoId(retryId);
       if (retryId) {
-        setObsStatus({ ok: false, text: 'রিপোর্ট জমা হয়েছে। শুধু ছবিটি আবার পাঠান। · Report saved. Retry the photo or finish without it.' });
+        // the report itself is stored: only the photo is left, so the draft must not come back later
+        const photo = photoFile;
+        clearDraft();
+        setPhotoFile(photo);
+        setObsStatus({
+          ok: false,
+          text: say('Your report is saved, but the photo was not. Send it again, choose another photo, or finish without it.',
+            'রিপোর্ট জমা হয়েছে, কিন্তু ছবিটি যায়নি। আবার পাঠান, অন্য ছবি বাছুন, অথবা ছবি ছাড়াই শেষ করুন।') + (photoProblem ? ` (${photoProblem})` : ''),
+        });
         loadObservations();
         onObservationsChanged?.();
         return;
       }
+      outgoing.current = null;
       clearDraft();
       setObsStatus({
         ok: true,
@@ -324,8 +372,22 @@ export function CommunityPanel({
       loadObservations();
       onObservationsChanged?.();
     } catch (err: any) {
+      if (isOffline(err) && outgoing.current) {
+        try {
+          await keepForLater({ ...outgoing.current, photo: photoFile, savedAt: new Date().toISOString() });
+          outgoing.current = null;
+          setPendingPhotoId(null);
+          clearDraft();
+          setObsStatus({ ok: true, text: say('No connection now. Your report is kept on this device and goes out by itself when you open this site with a connection.',
+            'এখন সংযোগ নেই। রিপোর্টটি এই যন্ত্রে রাখা আছে। সংযোগ থাকা অবস্থায় এই সাইট খুললে নিজে থেকেই চলে যাবে।') });
+          return;
+        } catch { /* this browser cannot keep it: the form stays filled in */ }
+        setObsStatus({ ok: false, text: say('No connection. Your report is still here: try again when you have signal.', 'সংযোগ নেই। রিপোর্টটি এখানেই আছে: সিগন্যাল পেলে আবার পাঠান।') });
+        return;
+      }
       setObsStatus({ ok: false, text: err.message || 'Could not send report. Please try again.' });
     } finally {
+      sendingRef.current = false;
       setSubmitting(false);
     }
   };
@@ -384,7 +446,8 @@ export function CommunityPanel({
   };
 
   const smsText = smsPreview?.body || smsPreview?.message || '';
-  const hasGps = Boolean(lat && lng);
+  const typedSpot = spotInBangladesh(lat, lng);
+  const hasGps = Boolean(typedSpot);
 
   return (
     <div className="space-y-5">
@@ -403,14 +466,14 @@ export function CommunityPanel({
             </p>
           </div>
         </div>
-        <button
-          type="button"
-          onClick={speakBanglaGuide}
-          className="px-4 py-2.5 rounded-xl bg-emerald-700 text-white text-xs font-extrabold hover:bg-emerald-800 inline-flex items-center gap-2 shadow-sm"
-        >
-          <Volume2 className="w-4 h-4" />
-          শুনুন · Listen (Bangla Guide)
-        </button>
+        <ListenButton
+          lang={say('en', 'bn') as 'en' | 'bn'}
+          about={say('how to send a report', 'কীভাবে রিপোর্ট পাঠাবেন')}
+          text={say(
+            'To report erosion or canal filling: one, press the picture button below. Two, take a photo and press the location button. Three, speak, or press the green send button.',
+            'নদীভাঙন বা খাল ভরাট জানাতে: এক, নিচের ছবির বাটনে চাপ দিন। দুই, ছবি তুলুন এবং লোকেশন বাটনে চাপ দিন। তিন, মুখে বলুন অথবা সবুজ পাঠান বাটনে চাপ দিন।'
+          )}
+        />
       </div>
 
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-5 items-start">
@@ -480,14 +543,14 @@ export function CommunityPanel({
                 <span className="min-w-0">
                   <span className="block text-xs font-extrabold text-slate-900">ছবি তুলুন</span>
                   <span className="block text-xs text-slate-600 truncate">
-                    {photoFile ? photoFile.name : 'Take or Pick Photo'}
+                    {photoBusy ? say('Preparing the photo…', 'ছবি তৈরি হচ্ছে…') : photoFile ? photoFile.name : 'Take or Pick Photo'}
                   </span>
                 </span>
                 <input
                   type="file"
                   accept="image/*"
                   capture="environment"
-                  onChange={(e) => setPhotoFile(e.target.files?.[0] || null)}
+                  onChange={(e) => { choosePhoto(e.target.files?.[0] || null); e.target.value = ''; }}
                   className="hidden"
                 />
               </label>
@@ -532,7 +595,7 @@ export function CommunityPanel({
                 </div>
                 <button
                   type="button"
-                  onClick={() => setPhotoFile(null)}
+                  onClick={() => choosePhoto(null)}
                   className="p-2 rounded-lg text-red-600 hover:bg-red-50"
                   aria-label="Remove photo"
                 >
@@ -547,11 +610,13 @@ export function CommunityPanel({
               </summary>
               <div className="mt-2 flex gap-2">
                 <input
-                  type="number"
-                  step="any"
+                  type="text"
+                  inputMode="decimal"
                   value={lat}
                   onChange={(e) => {
-                    setLat(e.target.value);
+                    const both = splitSpot(e.target.value); // both numbers pasted at once
+                    setLat(both ? both[0] : latinDigits(e.target.value));
+                    if (both) setLng(both[1]);
                     setAccuracyM(null);
                   }}
                   placeholder="Latitude"
@@ -559,11 +624,11 @@ export function CommunityPanel({
                   className="h-10 min-w-0 flex-1 px-2.5 rounded-lg border border-slate-200 text-sm text-slate-900"
                 />
                 <input
-                  type="number"
-                  step="any"
+                  type="text"
+                  inputMode="decimal"
                   value={lng}
                   onChange={(e) => {
-                    setLng(e.target.value);
+                    setLng(latinDigits(e.target.value));
                     setAccuracyM(null);
                   }}
                   placeholder="Longitude"
@@ -661,21 +726,29 @@ export function CommunityPanel({
               <div className="text-xs px-3.5 py-2.5 rounded-xl border border-slate-200 bg-slate-50 text-slate-800 space-y-0.5">
                 <div className="font-bold">পাঠানোর আগে দেখুন · Before you send</div>
                 <div>{REPORT_TYPES.find((t) => t.id === category)?.bn}{say(` · ${REPORT_TYPES.find((t) => t.id === category)?.en}`, '')} — {region?.label}</div>
-                <div>অবস্থান · Location: {lat && lng ? `${Number(lat).toFixed(5)}, ${Number(lng).toFixed(5)}${accuracyM != null ? ` (±${accuracyM} m)` : say(' (নির্ভুলতা অজানা · accuracy unknown)', ' (নির্ভুলতা অজানা)')}` : 'দেওয়া হয়নি · not given'}</div>
+                <div>অবস্থান · Location: {typedSpot ? `${typedSpot[0].toFixed(5)}, ${typedSpot[1].toFixed(5)}${accuracyM != null ? ` (±${accuracyM} m)` : say(' (নির্ভুলতা অজানা · accuracy unknown)', ' (নির্ভুলতা অজানা)')}` : lat || lng ? say('the numbers are not a spot in Bangladesh', 'সংখ্যা দুটি বাংলাদেশের কোনো জায়গা নয়') : 'দেওয়া হয়নি · not given'}</div>
                 <div>দেখার তারিখ · Date seen: {seenDate}</div>
                 <div>ছবি · Photo: {photoFile ? photoFile.name : 'নেই · none'}</div>
                 <div>সবাই দেখবে: ধরন, অবস্থান ও তারিখ। কর্মকর্তা দেখার পরে লেখা ও ছবি। আপনার নাম শুধু কর্মকর্তারা দেখবেন।{say(' · Shown to everyone: type, location and date. The note and photo after an official checks them. Only officials see your name.', '')}</div>
               </div>
             )}
+            {pendingPhotoId && (
+              <label className="block text-xs font-semibold text-slate-700">
+                {say('Choose another photo', 'অন্য ছবি বাছুন')}
+                <input type="file" accept="image/*" disabled={submitting} className="mt-1 block w-full text-xs"
+                  onChange={(e) => { if (e.target.files?.[0]) choosePhoto(e.target.files[0]); }} />
+              </label>
+            )}
             {pendingPhotoId && <button type="button" disabled={submitting} className="text-sm underline"
               onClick={() => {
                 setPendingPhotoId(null);
+                outgoing.current = null;
                 clearDraft();
                 setObsStatus({ ok: true, text: 'রিপোর্ট জমা হয়েছে · Report saved without photo.' });
               }}>ছবি ছাড়াই শেষ করুন · Finish without photo</button>}
             <button
               type="submit"
-              disabled={submitting || (!category && !pendingPhotoId)}
+              disabled={submitting || photoBusy || (pendingPhotoId ? !photoFile : !category)}
               className="w-full py-3.5 px-4 rounded-2xl bg-emerald-700 text-white text-sm font-extrabold hover:bg-emerald-800 disabled:opacity-50 inline-flex items-center justify-center gap-2 shadow-md transition"
             >
               <Send className="w-4 h-4" />
@@ -691,6 +764,7 @@ export function CommunityPanel({
                 }`}
               >
                 {obsStatus.text}
+                {code && <div className="mt-1 text-sm">{say('Your report code:', 'আপনার রিপোর্টের কোড:')} <code className="select-all">{code}</code></div>}
               </div>
             )}
           </div>
@@ -698,6 +772,29 @@ export function CommunityPanel({
 
         {/* RIGHT COLUMN: Visual Recent Reports Feed + SMS Alert + Collapsed Operator Tools */}
         <div className="space-y-5">
+          {waiting.length > 0 && (
+            <div className="bg-amber-50 border border-amber-300 rounded-2xl p-4 space-y-2 text-sm text-amber-950">
+              <h3 className="font-bold">{say(`Waiting to be sent (${waiting.length})`, `পাঠানোর অপেক্ষায় (${waiting.length})`)}</h3>
+              <ul className="space-y-2">
+                {waiting.map((w) => {
+                  const kind = REPORT_TYPES.find((r) => r.id === w.payload.category);
+                  return (
+                    <li key={w.key} className="flex items-center gap-2">
+                      <span className="flex-1 min-w-0">
+                        {kind && say(kind.en, kind.bn)} — {w.regionLabel}{w.photo ? say(' · with photo', ' · ছবিসহ') : ''}
+                        {w.problem && <span className="block text-red-800">{w.problem}</span>}
+                      </span>
+                      <button type="button" onClick={() => forget(w.key).catch(() => {})} className="min-h-[44px] px-3 rounded-lg border border-amber-700/40 bg-white font-semibold">
+                        {say('Delete', 'মুছুন')}
+                      </button>
+                    </li>
+                  );
+                })}
+              </ul>
+              <p>{say('They are only on this device until they are sent.', 'পাঠানো না হওয়া পর্যন্ত এগুলো শুধু এই যন্ত্রে আছে।')}</p>
+            </div>
+          )}
+          <ReportLookup sent={code} />
           {/* Visual Community Reports Feed */}
           <div className="bg-white border border-emerald-950/10 rounded-2xl p-5 shadow-sm space-y-3">
             <div className="flex items-center justify-between gap-2">
@@ -736,13 +833,9 @@ export function CommunityPanel({
                           </div>
                         </div>
                         <span
-                          className={`px-2 py-0.5 rounded-full text-2xs font-bold shrink-0 ${
-                            verified
-                              ? 'bg-emerald-100 text-emerald-800 border border-emerald-200'
-                              : 'bg-amber-50 text-amber-800 border border-amber-200'
-                          }`}
+                          className={`px-2 py-0.5 rounded-full text-2xs font-bold shrink-0 border ${(REPORT_STEPS[obs.progress || ''] || REPORT_STEPS.received).cls}`}
                         >
-                          {verified ? 'যাচাইকৃত · Verified' : obs.status === 'pending_review' ? 'অপেক্ষমাণ · Pending' : 'লুকানো · Hidden'}
+                          {say(...(REPORT_STEPS[obs.progress || ''] || REPORT_STEPS.received).text)}
                         </span>
                       </div>
 
@@ -771,7 +864,20 @@ export function CommunityPanel({
                           {obs.geometry_json ? 'GPS attached' : 'Area report'}
                         </span>
                         {canReview && (
-                          <span className="flex gap-1">
+                          <span className="flex flex-wrap justify-end gap-1">
+                            {obs.progress === 'verified' && <button
+                              type="button"
+                              onClick={() => onOpenCase({
+                                reportId: obs.id,
+                                regionId: obs.region_id,
+                                title: say(`${meta.en}: ${region?.label}`, `${meta.bn}: ${region?.label}`),
+                                notes: obs.note || '',
+                                spot: obs.geometry_json?.type === 'Point' ? `${obs.geometry_json.coordinates[1]}, ${obs.geometry_json.coordinates[0]}` : '',
+                              })}
+                              className="min-h-9 px-2.5 rounded-lg bg-brand-600 text-white font-bold hover:bg-brand-700"
+                            >
+                              {say('Open a case', 'কেস খুলুন')}
+                            </button>}
                             {!verified && <button
                               type="button"
                               onClick={() => handleReview(obs.id, 'field_verified')}

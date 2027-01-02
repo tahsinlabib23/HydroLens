@@ -137,6 +137,7 @@ encroachment_cases = Table(
     Column("latitude", Float, nullable=True),
     Column("longitude", Float, nullable=True),
     Column("notes", Text, nullable=True),
+    Column("observation_id", String(36), nullable=True, unique=True),  # the citizen report it was opened from
     Column("created_by", String(120), nullable=False, default="System"),
     Column("created_at", String(40), nullable=False),
     Column("updated_at", String(40), nullable=False),
@@ -203,6 +204,26 @@ pipeline_runs = Table(
     Column("summary_json", JSON, nullable=True),
     Column("created_at", String(40), nullable=False),
 )
+
+# What people found at a flagged riverbank or pond: canalwatchai/field_checks.py
+field_checks = Table(
+    "field_checks", metadata,
+    Column("id", String(36), primary_key=True),
+    Column("spot_code", String(16), nullable=False),
+    Column("kind", String(8), nullable=False),          # bank | pond
+    Column("site", String(64), nullable=False),
+    Column("union_id", String(24), nullable=True),
+    Column("latitude", Float, nullable=False),
+    Column("longitude", Float, nullable=False),
+    Column("said_json", JSON, nullable=False),          # the warning as it was that day
+    Column("outcome", String(24), nullable=False),
+    Column("note", String(500), nullable=True),
+    Column("checked_on", String(10), nullable=False),
+    Column("actor_name", String(120), nullable=False),
+    Column("actor_username", String(40), nullable=True),
+    Column("created_at", String(40), nullable=False),
+)
+Index("ix_field_checks_spot", field_checks.c.spot_code)
 
 field_measurements = Table(
     "field_measurements", metadata,
@@ -334,7 +355,8 @@ def init_db() -> None:
                 if column_name not in existing_zone_columns:
                     connection.exec_driver_sql(f"ALTER TABLE microzones ADD COLUMN {column_name} {column_type}")
             case_columns = {row[1] for row in connection.exec_driver_sql("PRAGMA table_info(encroachment_cases)")}
-            for column_name, column_type in (("assigned_officer", "VARCHAR(120)"), ("latitude", "FLOAT"), ("longitude", "FLOAT")):
+            for column_name, column_type in (("assigned_officer", "VARCHAR(120)"), ("latitude", "FLOAT"), ("longitude", "FLOAT"),
+                                             ("observation_id", "VARCHAR(36)")):
                 if column_name not in case_columns:
                     connection.exec_driver_sql(f"ALTER TABLE encroachment_cases ADD COLUMN {column_name} {column_type}")
             if "actor_username" not in {row[1] for row in connection.exec_driver_sql("PRAGMA table_info(audit_logs)")}:
@@ -375,12 +397,15 @@ def init_db() -> None:
             connection.exec_driver_sql("ALTER TABLE encroachment_cases ADD COLUMN IF NOT EXISTS assigned_officer VARCHAR(120)")
             connection.exec_driver_sql("ALTER TABLE encroachment_cases ADD COLUMN IF NOT EXISTS latitude DOUBLE PRECISION")
             connection.exec_driver_sql("ALTER TABLE encroachment_cases ADD COLUMN IF NOT EXISTS longitude DOUBLE PRECISION")
+            connection.exec_driver_sql("ALTER TABLE encroachment_cases ADD COLUMN IF NOT EXISTS observation_id VARCHAR(36)")
             connection.exec_driver_sql("ALTER TABLE microzones ADD COLUMN IF NOT EXISTS source_url VARCHAR(500)")
             connection.exec_driver_sql("ALTER TABLE microzones ADD COLUMN IF NOT EXISTS source_license VARCHAR(160)")
             connection.exec_driver_sql("ALTER TABLE microzones ADD COLUMN IF NOT EXISTS source_date VARCHAR(32)")
             connection.exec_driver_sql("CREATE INDEX IF NOT EXISTS ix_regions_geom ON regions USING GIST (geom)")
             connection.exec_driver_sql("CREATE INDEX IF NOT EXISTS ix_baselines_geom ON legal_baselines USING GIST (geom)")
             connection.exec_driver_sql("CREATE INDEX IF NOT EXISTS ix_observations_geom ON observations USING GIST (geom)")
+    with engine.begin() as connection:  # one case per citizen report
+        connection.exec_driver_sql("CREATE UNIQUE INDEX IF NOT EXISTS ux_cases_observation ON encroachment_cases (observation_id)")
     with engine.begin() as connection:  # step names used before December 2026
         for old, new in (("flagged", "open"), ("field_inspected", "field_verified"), ("notice_issued", "field_verified"),
                          ("cleared", "resolved"), ("dismissed", "false_alarm")):
@@ -426,13 +451,17 @@ def row_dict(row) -> dict[str, Any]:
 
 # Regions created only to train/test the canal model (scripts/generate_canal_year_pairs.py --training-sites).
 TRAINING_AOI_SOURCE = "canal_model_training_site"
+# Places added with Scan Anywhere. A visitor's place is not listed for others until an official approves it; a removed
+# one keeps its checks and cases and can be put back.
+SCAN_LISTED, SCAN_WAITING, SCAN_REMOVED = "click_anywhere_nationwide_scan", "visitor_scan", "removed_scan"
+UNLISTED = {TRAINING_AOI_SOURCE, SCAN_WAITING, SCAN_REMOVED}
 
 
 def watched_places() -> dict[str, dict[str, Any]]:
-    """Every place the site shows, by id: the built-in ones and those added by a scan."""
+    """Every place the site lists for everyone, by id: the built-in ones and the approved scans."""
     with engine.connect() as conn:
         rows = [row_dict(r) for r in conn.execute(select(regions).order_by(regions.c.id))]
-    return {r["id"]: r for r in rows if r["aoi_source"] != TRAINING_AOI_SOURCE}
+    return {r["id"]: r for r in rows if r["aoi_source"] not in UNLISTED}
 
 
 def create_job(kind: str, region_id: str, request_json: dict[str, Any]) -> str:

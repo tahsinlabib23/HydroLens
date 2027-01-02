@@ -21,6 +21,7 @@ import argparse
 import json
 import sys
 from datetime import date, datetime, timedelta, timezone
+from functools import lru_cache
 from pathlib import Path
 from typing import Any
 
@@ -31,7 +32,7 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 from canalwatchai import forecast_log as fl, settings  # noqa: E402
-from canalwatchai.database import engine, init_db, regions, row_dict  # noqa: E402
+from canalwatchai.database import UNLISTED, engine, init_db, regions, row_dict  # noqa: E402
 
 OUT = settings.DATA_DIR / "research" / "forecast_log"
 REPORT_MD = ROOT / "docs" / "guides" / "forecast-log-scorecard.md"
@@ -53,7 +54,7 @@ def issue_all() -> int:
     with engine.connect() as conn:
         regs = [row_dict(r) for r in conn.execute(select(regions))]
     for r in regs:
-        if r.get("aoi_source") == "canal_model_training_site":
+        if r.get("aoi_source") in UNLISTED:
             continue
         if r.get("module") == "canalwatch":
             try:
@@ -66,19 +67,25 @@ def issue_all() -> int:
 
 
 # ------------------------------------------------------------------ canal
-def score_canal(row: dict[str, Any], today: date) -> tuple[str, dict[str, Any]] | None:
+@lru_cache(maxsize=None)
+def _history_points(region_id: str) -> list[dict[str, Any]] | None:
+    """The place's saved checks; worked out once per run, not once per logged day. None: the place is gone."""
     from canalwatchai import canal_fill_forecast
+    region = _region(region_id)
+    return (canal_fill_forecast.forecast_region(region).get("history_points") or []) if region else None
+
+
+def score_canal(row: dict[str, Any], today: date) -> tuple[str, dict[str, Any]] | None:
     p = row["payload_json"]
     base = fl.parse_day(p.get("latest_scan_date"))
     if base is None:
         return "unscorable", {"reason": "no scan date stored"}
     if (today - base).days < 270:
         return None
-    region = _region(row["region_id"])
-    if not region:
+    points = _history_points(row["region_id"])
+    if points is None:
         return "unscorable", {"reason": "region no longer exists"}
-    fc = canal_fill_forecast.forecast_region(region)
-    for h in fc.get("history_points") or []:
+    for h in points:
         b = fl.parse_day(h.get("before_date"))
         if b and abs((b - base).days) <= 60 and float(h.get("span_years") or 0) >= 0.75:
             span = float(h["span_years"])
@@ -89,15 +96,33 @@ def score_canal(row: dict[str, Any], today: date) -> tuple[str, dict[str, Any]] 
                 "outcome_analysis_id": h.get("analysis_id"), "outcome_dates": [h.get("before_date"), h.get("date")],
                 "observed_net_loss_ha_yr": round(net_loss_yr, 3), "projected_loss_ha_1yr": projected,
                 "abs_err_ha": round(abs(projected - net_loss_yr), 3) if projected is not None else None,
-                "observed_fill_share_pct": round(100.0 * float(h.get("bare_fill_ha") or 0) / water, 2),
+                "observed_fill_share_pct": round(100.0 * float(h["bare_fill_ha"]) / water, 2) if h.get("bare_fill_ha") is not None else None,
                 "fill_prob_pct": p.get("fill_prob_pct"), "risk_tier": p.get("overall_risk_tier"),
             }
     return None  # no outcome screen yet
 
 
 # ------------------------------------------------------------------ erosion
+def _bank_positions(region: dict[str, Any], coords: list[list[float]]) -> list[tuple[int, date, float]]:
+    """(source order, day, position): first the yearly masks the forecast itself was anchored to."""
+    from canalwatchai import bank_forecast as bf
+    sources = []
+    long_dir = bf._long_mask_dir(region)
+    if long_dir is not None:
+        sources.append(bf._sample_multiyr_sentinel2_masks(region["id"], region, coords, mask_dir=long_dir,
+                                                          files=bf._calibrated_scene_files(long_dir)))
+    if region.get("bank_edge") != "active_belt":  # there the bank is the edge of the sand belt, not of the water
+        sources += [bf._sample_multiyr_sentinel2_masks(region["id"], region, coords),
+                    bf._sample_recent_analyses_along_transect(region["id"], region, coords)]
+    out = []
+    for order, pts in enumerate(sources):
+        for pt in pts:
+            yf = float(pt["year_float"])
+            out.append((order, date(int(yf), 1, 1) + timedelta(days=(yf - int(yf)) * 365.25), float(pt["shoreline_position_m"])))
+    return out
+
+
 def score_erosion(row: dict[str, Any], today: date) -> tuple[str, dict[str, Any]] | None:
-    from canalwatchai import bank_forecast
     p = row["payload_json"]
     period = str(p.get("last_observed_period") or "")
     try:
@@ -110,30 +135,34 @@ def score_erosion(row: dict[str, Any], today: date) -> tuple[str, dict[str, Any]
             return "unscorable", {"reason": f"cannot read last observation period {period!r}"}
     horizons = p.get("horizons") or []
     targets = {h["horizon"]: origin + timedelta(days=round(float(h["horizon_years"]) * 365.25)) for h in horizons}
-    if all(today < t - timedelta(days=45) for t in targets.values()):
+    issued = fl.parse_day(row["issued_on"])
+    ahead = [h for h in horizons if issued is None or targets[h["horizon"]] > issued]  # a day already past is no forecast
+    if not ahead:
+        return "unscorable", {"reason": "every target date was before the forecast was made"}
+    if all(today < targets[h["horizon"]] - timedelta(days=45) for h in ahead):
         return None
     region = _region(row["region_id"])
     if not region:
         return "unscorable", {"reason": "region no longer exists"}
     coords = p["coordinates"]
-    pts = bank_forecast._sample_multiyr_sentinel2_masks(region["id"], region, coords) + \
-        bank_forecast._sample_recent_analyses_along_transect(region["id"], region, coords)
-    dated = []
-    for pt in pts:
-        yf = float(pt["year_float"])
-        d = date(int(yf), 1, 1) + timedelta(days=(yf - int(yf)) * 365.25)
-        dated.append((d, float(pt["shoreline_position_m"])))
+    dated = _bank_positions(region, coords)
+    # an outcome already measured stays as it was: the saved checks it came from may be gone by the next run
+    known = {h["horizon"]: h for h in (row.get("outcome_json") or {}).get("horizons") or [] if h.get("observed_position_m") is not None}
     out, done = [], 0
-    for h in horizons:
+    for h in ahead:
+        if h["horizon"] in known:
+            out.append(known[h["horizon"]])
+            done += 1
+            continue
         t = targets[h["horizon"]]
         tol = 20 if float(h["horizon_years"]) < 0.5 else 45
-        near = [(abs((d - t).days), pos, d) for d, pos in dated if abs((d - t).days) <= tol]
+        near = [(order, abs((d - t).days), pos, d) for order, d, pos in dated if abs((d - t).days) <= tol]
         if not near:
             if today > t + timedelta(days=tol):
                 done += 1
                 out.append({"horizon": h["horizon"], "target_date": t.isoformat(), "observed": None})
             continue
-        _, pos, d = min(near)
+        _, _, pos, d = min(near)
         lo, hi = h["band_90_m"]
         out.append({"horizon": h["horizon"], "target_date": t.isoformat(), "observed_date": d.isoformat(),
                     "observed_position_m": round(pos, 1), "predicted_position_m": h["predicted_position_m"],
@@ -143,7 +172,11 @@ def score_erosion(row: dict[str, Any], today: date) -> tuple[str, dict[str, Any]
         done += 1
     if not out:
         return None
-    return ("scored" if done == len(horizons) else "partial"), {"horizons": out}
+    if done < len(ahead):
+        return "partial", {"horizons": out}
+    if all(h.get("observed_position_m") is None for h in out):
+        return "unscorable", {"reason": "no satellite bank reading near any target date", "horizons": out}
+    return "scored", {"horizons": out}
 
 
 # Flood forecasts were removed in Dec 2026: old "flood" rows are left in the log, unscored.
@@ -178,13 +211,14 @@ def write_report(card: dict[str, Any]) -> None:
     for m, c in card["rows"].items():
         lines.append(f"| {m} | {c['pending']} | {c['partial']} | {c['scored']} | {c['unscorable']} |")
     lines += ["", "## Canal fill", "", f"Scored forecasts: {card['canal_fill']['n']}. "
-              f"Mean error of the 1-year water-loss projection: {card['canal_fill']['mean_abs_err_ha_1yr']} ha."]
+              + (f"Mean error of the 1-year water-loss projection: {card['canal_fill']['mean_abs_err_ha_1yr']} ha."
+                 if card["canal_fill"]["mean_abs_err_ha_1yr"] is not None else "The error is not known yet.")]
     if card["erosion"]:
         lines += ["", "## Erosion", "", "| Horizon | Cases | Error | No-change error | Inside 90% band |", "|---|---|---|---|---|"]
         for hz, s in card["erosion"].items():
             lines.append(f"| {hz} | {s['n']} | {s['mae_m']} m | {s['no_change_mae_m']} m | {s['inside_90_band_pct']}% |")
     else:
-        lines += ["", "## Erosion", "", "No erosion forecasts have reached their target dates yet."]
+        lines += ["", "## Erosion", "", "No logged erosion forecast has a satellite reading of the bank near its target date yet."]
     lines += ["", "Canal and erosion outcomes take months to a year to arrive, so those sections fill in slowly.", ""]
     REPORT_MD.write_text("\n".join(lines), encoding="utf-8")
 
@@ -198,7 +232,10 @@ def main() -> None:
     failures = issue_all() if args.issue else 0
     today = args.today or datetime.now(fl.BANGLADESH_TZ).date()
     for row in fl.rows():
-        if row["status"] not in ("pending", "partial") or row["model"] not in SCORERS:
+        # rows marked scored without any reading (an old fault) are looked at again
+        empty = row["model"] == "erosion" and row["status"] == "scored" and not any(
+            h.get("observed_position_m") is not None for h in (row["outcome_json"] or {}).get("horizons") or [])
+        if (row["status"] not in ("pending", "partial") and not empty) or row["model"] not in SCORERS:
             continue
         try:
             res = SCORERS[row["model"]](row, today)

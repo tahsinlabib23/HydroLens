@@ -24,6 +24,7 @@ Lost admin password: `manage_accounts.py reset NAME`. List of accounts: `manage_
 | Open a case, write a note, mark as field checked | | yes | yes | yes |
 | See names, notes and photos of unchecked reports | | yes | yes | yes |
 | Assign, close and reopen cases; check or hide reports; watch zones; label and measurement imports; rain and NISAR downloads | | | yes | yes |
+| Enter field visits from the check sheets | | yes | yes | yes |
 | Accounts, legal baselines, sending SMS and calls, model training from the page | | | | yes |
 
 The server checks the role on every request (`rbac.needs(...)`). The old shared `API_ADMIN_TOKEN` is no longer used and can be
@@ -37,6 +38,8 @@ deleted from `.env`.
 - Wrong logins: 6 per name from one address, 30 per address and 60 per name from everywhere, per 15 minutes.
 - Changes sent from another website are refused.
 - Every login, account change, case step and report check is recorded with the account in `audit_logs`.
+- Scanned places: a place scanned by a visitor is shown only in their browser, under its automatic name, until a reviewer approves
+  it in Official Follow-up > Scanned places. Only listed places are checked every week. Reviewers can also remove them and put them back.
 - Citizen reports: visitors see type, place and date. Note and photo appear after a reviewer has checked the report; the name never.
   Photos are saved again as plain pictures, without the hidden place and phone details. Only the sender can add the photo, once.
 - Limits (`canalwatchai/security.py`): 10 satellite checks an hour per visitor and 4 at a time for the site, 20 reports an hour
@@ -50,14 +53,18 @@ the endpoint is added to its list on purpose.
 
 ## Before the site goes online
 
-1. Move to PostgreSQL: set `DATABASE_URL`, copy the data, compare the row counts, run the tests. The account code uses only
-   what both databases have, but it has been run only on SQLite so far.
-2. Put a web server with HTTPS in front (Caddy, for example). It must pass on the original `Host` header. Set
+The steps, files and commands are in `going-online.md`. `python scripts/check_online_ready.py https://...` checks most of this list.
+
+1. Move to PostgreSQL with `scripts/copy_database.py`, which compares the row counts. The app and this script have been run only on
+   SQLite so far, so try it on the server before you announce the site.
+2. Put a web server with HTTPS in front (`docker-compose.https.yml` and `Caddyfile` are ready). It must pass on the original `Host` header. Set
    `PUBLIC_BASE_URL=https://...`.
 3. Pass on the visitor's real address. Uvicorn believes `X-Forwarded-For` only from 127.0.0.1; if the web server runs elsewhere
    (in Docker, for example), start uvicorn with `--forwarded-allow-ips` and that server's address only. Otherwise all visitors
    share one limit.
 4. Run one app process. The limits are counted in its memory.
-5. Add a contact for privacy requests to the privacy page (`frontend/src/components/layout/PrivacyDialog.tsx`), and decide how long reports are kept.
+5. Set `PRIVACY_CONTACT` in `.env`: the privacy page shows it. Also decide how long reports are kept: with `REPORT_KEEP_MONTHS=24`,
+   for example, the weekly update removes the name, note and photo of reports older than 24 months (not while a case opened from
+   the report is active). The type, place and date stay. Older database backups still hold the details until you delete them.
 6. Keep a backup on another disk, and ask someone else to test the security.
 7. HydroSHEDS licence resolved for public hosting: HydroRIVERS and HydroBASINS have been removed from `bangladesh-basemap`, `/legacy`, `/api/v1/reference/hydrorivers*`, `/api/v1/reference/hydrobasins*`, and the CEGIS 2026 corridor geometry (now built from OpenStreetMap main-stem rivers, ODbL 1.0, clipped to geoBoundaries ADM3, CC BY 3.0 IGO). Raw local archives under `.data/reference/hydrorivers/` and `.data/reference/hydrobasins/` remain on disk only and are not served.

@@ -20,7 +20,8 @@ from shapely.ops import transform as transform_geometry
 from sqlalchemy import select
 
 from . import exposure, settings
-from .database import analyses, engine, row_dict
+from .database import ANALYSIS_FACTS, analyses, engine, row_dict
+from .dates import picture_day
 
 
 def _safe_dt(raw: str) -> datetime | None:
@@ -44,6 +45,7 @@ def compute_erosion_2d(region: dict[str, Any]) -> dict[str, Any]:
     late_date = None
     season_used = None
     source_basis = None
+    two_pictures = False  # then "land to water" may just be a higher river
 
     if multiyr_json.is_file() and multiyr_dir.is_dir():
         try:
@@ -89,12 +91,13 @@ def compute_erosion_2d(region: dict[str, Any]) -> dict[str, Any]:
     else:
         # Fallback to latest saved analysis raster for Click-Anywhere regions
         with engine.connect() as conn:
-            row = conn.execute(
-                select(analyses)
-                .where(analyses.c.region_id == region_id)
-                .order_by(analyses.c.created_at.desc())
-                .limit(1)
-            ).first()
+            rows = conn.execute(select(*ANALYSIS_FACTS).where(analyses.c.region_id == region_id)).all()
+
+        def order(r) -> tuple:  # about a year between the pictures first, then the newest picture
+            res = r.result_json or {}
+            t0, t1 = (_safe_dt(picture_day(res.get(k)) or "") for k in ("before", "after"))
+            return (bool(t0 and t1 and 300 <= (t1 - t0).days <= 430), t1.timestamp() if t1 else 0.0, r.created_at)
+        row = max(rows, key=order, default=None)
         if row is None:
             return {
                 "status": "needs_analysis",
@@ -107,12 +110,13 @@ def compute_erosion_2d(region: dict[str, Any]) -> dict[str, Any]:
         if not rpath or not rpath.is_file():
             return {"status": "unavailable", "region_id": region_id, "notice": "Analysis raster unavailable."}
         res = rec.get("result_json") or {}
-        early_date = str(((res.get("before") or {}).get("datetime") or "")[:10])
-        late_date = str(((res.get("after") or {}).get("datetime") or "")[:10])
+        early_date = picture_day(res.get("before"))
+        late_date = picture_day(res.get("after"))
         dt0 = _safe_dt(early_date)
         dt1 = _safe_dt(late_date)
         span_years = max(0.25, ((dt1 - dt0).total_seconds() / (365.25 * 86400.0)) if (dt0 and dt1) else 0.5)
         source_basis = "Latest paired Sentinel-2 / SAR change raster"
+        two_pictures = True
         with rasterio.open(rpath) as src:
             desc = list(src.descriptions or [])
             bidx = {name: i + 1 for i, name in enumerate(desc) if name}
@@ -147,13 +151,13 @@ def compute_erosion_2d(region: dict[str, Any]) -> dict[str, Any]:
             pt = g_wgs.representative_point()
             bends.append({
                 "eroded_ha": round(area_ha, 2),
-                "retreat_rate_m_yr": round(retreat_rate, 1),
+                "retreat_rate_m_yr": None if two_pictures else round(retreat_rate, 1),
                 "lat": round(float(pt.y), 5),
                 "lon": round(float(pt.x), 5),
                 "_geom_wgs": g_wgs,
             })
 
-    bends.sort(key=lambda b: (b["eroded_ha"], b["retreat_rate_m_yr"]), reverse=True)
+    bends.sort(key=lambda b: (b["eroded_ha"], b["retreat_rate_m_yr"] or 0.0), reverse=True)
     top_bends: list[dict[str, Any]] = []
     features: list[dict[str, Any]] = []
     for rank, b in enumerate(bends[:5], start=1):
@@ -186,8 +190,12 @@ def compute_erosion_2d(region: dict[str, Any]) -> dict[str, Any]:
         else f"Across {early_date} to {late_date} ({span_years:.1f} yrs), {total_eroded_ha:.1f} ha eroded and {total_accreted_ha:.1f} ha accreted with no >=0.5 ha concentrated bend cut."
     )
 
+    if two_pictures:
+        plain_summary = (f"Between {early_date} and {late_date}, {total_eroded_ha:.1f} ha of land became water and {total_accreted_ha:.1f} ha of water "
+                         "became land. This compares only two pictures, so part of it can be a higher or lower river, not erosion.")
     return {
         "status": "available",
+        "two_pictures_only": two_pictures,
         "region_id": region_id,
         "region_label": region.get("label", region_id),
         "model_mode": "automatic_2d_bank_erosion_v1",

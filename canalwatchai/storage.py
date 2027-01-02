@@ -18,6 +18,6 @@ def storage_status() -> dict[str, Any]:
         "s3_endpoint_configured": bool(s3_endpoint),
         "s3_bucket": s3_bucket or None,
         "local_data_dir": str(settings.DATA_DIR),
-        "redis_configured": bool(os.getenv("REDIS_URL", "").strip()),
+        "redis_configured": bool(settings.CELERY_BROKER_URL),
         "postgis_migrations_ready": True,
     }

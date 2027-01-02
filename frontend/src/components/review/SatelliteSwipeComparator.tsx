@@ -1,3 +1,4 @@
+import { useSimple } from '../../utils/viewMode';
 import { useEffect, useState } from 'react';
 import { CloudOff, MoveHorizontal, Radio, Satellite } from 'lucide-react';
 import type { AnalysisSummary } from '../../types/canalwatch';
@@ -20,6 +21,7 @@ export function SatelliteSwipeComparator({ analysis, regionId }: SatelliteSwipeC
   const hasSarPair = Boolean(sarBefore?.id && sarAfter?.id);
   const hasOpticalPair = Boolean(!isSarOnly && before?.id && after?.id);
 
+  const simple = useSimple();
   const [mode, setMode] = useState<CompareMode>(isSarOnly ? 'sar' : 'optical');
   const [splitPct, setSplitPct] = useState(50);
   const [leftError, setLeftError] = useState(false);
@@ -54,13 +56,13 @@ export function SatelliteSwipeComparator({ analysis, regionId }: SatelliteSwipeC
   if (mode === 'sar' && hasSarPair) {
     leftUrl = sarPreviewUrl(sarBefore.id);
     rightUrl = sarPreviewUrl(sarAfter.id);
-    leftLabel = `SAR BEFORE · ${dhakaIsoDate(sarBefore.datetime)}`;
-    rightLabel = `SAR AFTER · ${dhakaIsoDate(sarAfter.datetime)}`;
+    leftLabel = `${simple ? 'BEFORE' : 'SAR BEFORE'} · ${dhakaIsoDate(sarBefore.datetime)}`;
+    rightLabel = `${simple ? 'AFTER' : 'SAR AFTER'} · ${dhakaIsoDate(sarAfter.datetime)}`;
   } else if (mode === 'optical-vs-sar' && hasOpticalPair && sarAfter?.id) {
     leftUrl = opticalPreviewUrl(after.collection, after.id);
     rightUrl = sarPreviewUrl(sarAfter.id);
-    leftLabel = `OPTICAL · ${dhakaIsoDate(after.datetime)}`;
-    rightLabel = `SAR RADAR · ${dhakaIsoDate(sarAfter.datetime)}`;
+    leftLabel = `${simple ? 'PHOTO' : 'OPTICAL'} · ${dhakaIsoDate(after.datetime)}`;
+    rightLabel = `${simple ? 'RADAR' : 'SAR RADAR'} · ${dhakaIsoDate(sarAfter.datetime)}`;
   } else {
     leftUrl =
       before.collection === 'sentinel-1-rtc'
@@ -93,7 +95,7 @@ export function SatelliteSwipeComparator({ analysis, regionId }: SatelliteSwipeC
             </h3>
             <p className="text-xs text-slate-500">
               {mode === 'optical-vs-sar'
-                ? 'Compare Sentinel-2 optical imagery directly against cloud-penetrating Sentinel-1 C-band radar.'
+                ? simple ? 'Left: normal photo. Right: radar, which sees through cloud.' : 'Compare Sentinel-2 optical imagery directly against cloud-penetrating Sentinel-1 C-band radar.'
                 : `Drag the slider to compare ${leftLabel} against ${rightLabel}.`}
             </p>
           </div>
@@ -109,7 +111,7 @@ export function SatelliteSwipeComparator({ analysis, regionId }: SatelliteSwipeC
                   mode === 'optical' ? 'bg-white text-slate-900 shadow-sm' : 'text-slate-600 hover:text-slate-900'
                 }`}
               >
-                Optical
+                {simple ? 'Photo' : 'Optical'}
               </button>
               <button
                 type="button"
@@ -119,7 +121,7 @@ export function SatelliteSwipeComparator({ analysis, regionId }: SatelliteSwipeC
                 }`}
               >
                 <CloudOff className="w-3 h-3" />
-                SAR Radar
+                {simple ? 'Radar' : 'SAR Radar'}
               </button>
               <button
                 type="button"
@@ -128,11 +130,11 @@ export function SatelliteSwipeComparator({ analysis, regionId }: SatelliteSwipeC
                   mode === 'optical-vs-sar' ? 'bg-brand-600 text-white shadow-sm' : 'text-slate-600 hover:text-slate-900'
                 }`}
               >
-                Optical ↔ SAR
+                {simple ? 'Photo ↔ radar' : 'Optical ↔ SAR'}
               </button>
             </div>
           )}
-          <div className="text-xs font-semibold text-slate-600 tabular-nums">Split: {splitPct}%</div>
+          {!simple && <div className="text-xs font-semibold text-slate-600 tabular-nums">Split: {splitPct}%</div>}
         </div>
       </div>
 
@@ -205,7 +207,7 @@ export function SatelliteSwipeComparator({ analysis, regionId }: SatelliteSwipeC
 
       {showingSar && (
         <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-slate-600 bg-cyan-50/60 border border-cyan-200/70 rounded-lg px-3 py-1.5">
-          <span className="font-bold text-cyan-900">Sentinel-1 Dual-Pol Radar Key (100% Cloud-Penetrating):</span>
+          <span className="font-bold text-cyan-900">{simple ? 'Radar colours:' : 'Sentinel-1 Dual-Pol Radar Key (100% Cloud-Penetrating):'}</span>
           <span className="inline-flex items-center gap-1">
             <i className="w-2.5 h-2.5 rounded-sm bg-blue-600 inline-block" /> Open water / monsoon flood
           </span>

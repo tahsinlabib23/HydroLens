@@ -34,7 +34,7 @@ $installedHash = if (Test-Path -LiteralPath $requirementsStamp) {
 }
 
 $dependenciesAvailable = $false
-& $venvPython -c "import fastapi, uvicorn, earthaccess, harmony, rasterio" 2>$null
+& $venvPython -c "import fastapi, uvicorn, earthaccess, harmony, rasterio, sklearn, joblib, PIL" 2>$null
 if ($LASTEXITCODE -eq 0) { $dependenciesAvailable = $true }
 if (($installedHash -ne $requirementsHash) -or (-not $dependenciesAvailable)) {
     Write-Host "Updating the project's pinned Python dependencies before restarting."

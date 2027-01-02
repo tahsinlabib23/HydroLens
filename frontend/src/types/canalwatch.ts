@@ -1,5 +1,5 @@
 export type ModuleId = 'charlife' | 'canalwatch';
-export type NavTab = 'overview' | 'review' | 'hydrology' | 'community' | 'ops';
+export type NavTab = 'overview' | 'area' | 'review' | 'hydrology' | 'community' | 'ops';
 export type MapViewMode = 'bangladesh' | 'pilot';
 
 export type LayerKey =
@@ -35,6 +35,10 @@ export interface RegionItem {
   center: [number, number];
   map_zoom?: number;
   aoi_notice?: string;
+  /** 'visitor_scan': not listed for others until an official approves it */
+  aoi_source?: string;
+  /** false: no stored riverbank lines, so the bank prediction tool cannot work here */
+  has_bank_history?: boolean;
   /** why results at this place should not be relied on */
   caution?: string;
   caution_bn?: string;
@@ -186,7 +190,12 @@ export interface ObservationItem {
   microzone_label?: string | null;
   photo_path?: string | null;
   geometry_json?: GeoJSON.Geometry | null;
+  /** what became of it: see utils/reportProgress.ts */
+  progress?: string;
 }
+
+/** A case form filled in from a checked citizen report. */
+export interface CaseDraft { reportId: string; regionId: string; title: string; notes: string; spot: string }
 
 export interface SMSPreviewResponse {
   provider?: string;

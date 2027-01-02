@@ -3,6 +3,7 @@ from __future__ import annotations
 from datetime import date, datetime, time, timezone
 from functools import lru_cache
 from typing import Any
+from urllib.parse import urlencode
 from zoneinfo import ZoneInfo
 
 import planetary_computer
@@ -35,13 +36,16 @@ def _resolve_collection(name_or_id: str) -> tuple[str, dict[str, str]]:
     return config["id"], config
 
 
+MAX_SCENES = 300  # over a year where several satellite tracks overlap
+
+
 def search_scenes(region: dict[str, Any], collection_name: str, start: date, end: date,
                   limit: int = 20, max_cloud: float = 80) -> list[dict[str, Any]]:
     collection_id, config = _resolve_collection(collection_name)
     if start > end:
         raise ValueError("The scene start date must be on or before its end date.")
-    if not 1 <= limit <= 100:
-        raise ValueError("Scene search limit must be between 1 and 100.")
+    if not 1 <= limit <= MAX_SCENES:
+        raise ValueError(f"Scene search limit must be between 1 and {MAX_SCENES}.")
     query = None
     if config["kind"] == "optical" and collection_id == "sentinel-2-l2a":
         query = {"eo:cloud_cover": {"lt": max_cloud}}
@@ -82,6 +86,21 @@ def get_item(collection_name: str, item_id: str, *, sign_assets: bool = False) -
     if item is None:
         raise LookupError(f"Scene {item_id} was not found in {collection_id}.")
     return planetary_computer.sign(item) if sign_assets else item
+
+
+# How the catalogue should draw each kind of scene. Asking for the drawing directly saves looking the scene up first, and
+# it works for Landsat, whose scenes are listed without any picture.
+_PICTURE = {
+    "sentinel-2-l2a": {"assets": "visual", "asset_bidx": "visual|1,2,3", "nodata": 0},
+    "landsat-c2-l2": {"assets": ["red", "green", "blue"], "rescale": "7000,16000", "nodata": 0},
+    "sentinel-1-rtc": {"assets": "vv", "rescale": "0,0.4", "nodata": -32768},
+}
+
+
+def picture_url(collection_name: str, item_id: str) -> str:
+    collection_id, _config = _resolve_collection(collection_name)
+    return "https://planetarycomputer.microsoft.com/api/data/v1/item/preview.jpg?" + urlencode(
+        {"collection": collection_id, "item": item_id, **_PICTURE[collection_id], "max_size": 1024}, doseq=True)
 
 
 def provider_status() -> dict[str, Any]:

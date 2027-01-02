@@ -4,7 +4,10 @@ import { ChevronDown, CloudRain, Download, RefreshCw } from 'lucide-react';
 import { api } from '../../api/client';
 import { useCan } from '../../utils/session';
 import { localise } from '../../i18n/localise';
+import { errorText } from '../../utils/errors';
 import type { RegionItem } from '../../types/canalwatch';
+import { useSimple } from '../../utils/viewMode';
+import { ListenButton } from '../common/ListenButton';
 import { InfoTip } from '../common/InfoTip';
 import { ChartTable } from '../common/ChartTable';
 
@@ -64,7 +67,9 @@ export function ChirpsRainfallCard({ region, lang = 'en' }: { region: RegionItem
     }
     let active = true;
     setLoading(true);
+    setSummary(null);
     setError(null);
+    setJobMessage(null);
     api.getChirpsRainfall(region.id)
       .then((data: ChirpsSummary) => {
         if (!active) return;
@@ -90,13 +95,15 @@ export function ChirpsRainfallCard({ region, lang = 'en' }: { region: RegionItem
     setLoading(true);
     setError(null);
     setJobMessage(null);
+    const rid = region.id;
+    const shown = () => regionIdRef.current === rid;
     try {
-      const data = await api.getChirpsRainfall(region.id, startDate, endDate);
-      setSummary(data);
+      const data = await api.getChirpsRainfall(rid, startDate, endDate);
+      if (shown()) setSummary(data);
     } catch (err: any) {
-      setError(err.message || 'Could not load this date range.');
+      if (shown()) setError(err.message || 'Could not load this date range.');
     } finally {
-      setLoading(false);
+      if (shown()) setLoading(false);
     }
   };
 
@@ -125,7 +132,7 @@ export function ChirpsRainfallCard({ region, lang = 'en' }: { region: RegionItem
           return;
         }
         if (status.state === 'failed') {
-          throw new Error(status.error || status.message || 'Rainfall import failed.');
+          throw new Error(errorText(status.error || status.message || 'Rainfall import failed.'));
         }
         await new Promise((resolve) => window.setTimeout(resolve, 1000));
       }
@@ -143,6 +150,7 @@ export function ChirpsRainfallCard({ region, lang = 'en' }: { region: RegionItem
     label: day.date_utc.slice(5),
   }));
   const validRange = isValidRange(startDate, endDate);
+  const simple = useSimple();
 
   return (
     <section className="bg-white border border-emerald-950/10 rounded-2xl p-5 shadow-sm space-y-4">
@@ -154,7 +162,7 @@ export function ChirpsRainfallCard({ region, lang = 'en' }: { region: RegionItem
           <div>
             <h3 className="text-base font-bold text-ink inline-flex items-center gap-1.5">
               {lang === 'bn' ? 'প্রতিদিনের বৃষ্টি (স্যাটেলাইট ও বৃষ্টিমাপক)' : 'Rain each day (satellite and rain gauges)'}
-              <InfoTip text={tt('Daily rain measured from space and checked against rain gauges (CHIRPS v3, about 5 km detail).', 'মহাকাশ থেকে মাপা দৈনিক বৃষ্টি, বৃষ্টিমাপক দিয়ে মেলানো (CHIRPS v3, প্রায় ৫ কিমি)।')} />
+              <InfoTip text={simple ? tt('Daily rain measured from space and checked against rain gauges on the ground.', 'মহাকাশ থেকে মাপা দৈনিক বৃষ্টি, মাটির বৃষ্টিমাপক দিয়ে মেলানো।') : tt('Daily rain measured from space and checked against rain gauges (CHIRPS v3, about 5 km detail).', 'মহাকাশ থেকে মাপা দৈনিক বৃষ্টি, বৃষ্টিমাপক দিয়ে মেলানো (CHIRPS v3, প্রায় ৫ কিমি)।')} />
             </h3>
             <p className="text-xs text-slate-500 mt-0.5">
               {region?.label || tt('Selected site', 'বাছাই করা এলাকা')} · {tt('Daily rainfall near this site.', 'এই এলাকার কাছের দৈনিক বৃষ্টি।')}
@@ -218,6 +226,12 @@ export function ChirpsRainfallCard({ region, lang = 'en' }: { region: RegionItem
               <div className="mt-0.5 text-lg font-extrabold text-slate-900 tabular-nums">{summary.coverage_percent}%</div>
             </div>
           </div>
+          <ListenButton
+            lang={lang === 'bn' ? 'bn' : 'en'}
+            about={tt('rain', 'বৃষ্টি')}
+            text={tt(`Rain from ${startDate} to ${endDate}. ${summary.center_total_mm != null ? `Total: ${summary.center_total_mm.toFixed(0)} millimetres. ` : 'Some days are missing. '}${summary.neighborhood_mean_mm_day != null ? `On average ${summary.neighborhood_mean_mm_day.toFixed(1)} millimetres a day.` : ''}`,
+              `${startDate} থেকে ${endDate} পর্যন্ত বৃষ্টি। ${summary.center_total_mm != null ? `মোট ${summary.center_total_mm.toFixed(0)} মিলিমিটার। ` : 'কিছু দিনের তথ্য নেই। '}${summary.neighborhood_mean_mm_day != null ? `গড়ে দিনে ${summary.neighborhood_mean_mm_day.toFixed(1)} মিলিমিটার।` : ''}`)}
+          />
 
           {chartData.length > 0 ? (
             <div className="h-56 w-full">
@@ -230,8 +244,8 @@ export function ChirpsRainfallCard({ region, lang = 'en' }: { region: RegionItem
                     </linearGradient>
                   </defs>
                   <CartesianGrid strokeDasharray="3 3" stroke="#e2e8f0" />
-                  <XAxis dataKey="label" interval={Math.max(0, Math.floor(chartData.length / 7) - 1)} tickFormatter={localise} tick={{ fontSize: 12 }} />
-                  <YAxis tickFormatter={(v) => String(localise(`${v} mm`))} width={56} tick={{ fontSize: 12 }} />
+                  <XAxis dataKey="label" interval={Math.max(0, Math.floor(chartData.length / 7) - 1)} tickFormatter={localise} tick={{ fontSize: '0.875rem' }} />
+                  <YAxis tickFormatter={(v) => String(localise(`${v} mm`))} width={56} tick={{ fontSize: '0.875rem' }} />
                   <Tooltip
                     labelFormatter={(_, items) => localise(items?.[0]?.payload?.date_utc || '')}
                     formatter={(value: any) => [localise(value == null ? 'No data' : `${Number(value).toFixed(2)} mm/day`), localise('Daily rainfall')]}

@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { Send, X } from 'lucide-react';
+import { ListenButton } from '../common/ListenButton';
 import { api, type AssistantAction } from '../../api/client';
 import { useDialogFocus } from '../../hooks/useDialogFocus';
 
@@ -150,7 +151,7 @@ export function AssistantChat({ lang, placeId, hidden = false, onAction }: Assis
           </div>
         )}
         {turns.map((turn, i) => (
-          <div key={i} className={turn.role === 'user' ? 'flex justify-end' : 'flex'}>
+          <div key={i} className={turn.role === 'user' ? 'flex justify-end' : 'flex flex-col items-start gap-1.5'}>
             <p
               className={`max-w-[88%] px-3 py-2 rounded-xl text-sm leading-relaxed whitespace-pre-line break-words ${
                 turn.role === 'user' ? 'bg-emerald-900 text-white' : turn.failed ? 'bg-amber-50 text-amber-950 border border-amber-200' : 'bg-slate-100'
@@ -159,6 +160,7 @@ export function AssistantChat({ lang, placeId, hidden = false, onAction }: Assis
               <span className="sr-only">{turn.role === 'user' ? tt('You:', 'আপনি:') : tt('Assistant:', 'সহকারী:')} </span>
               {turn.text}
             </p>
+            {turn.role !== 'user' && !turn.failed && <ListenButton lang={/[\u0980-\u09ff]/.test(turn.text) ? 'bn' : 'en'} about={tt('this answer', 'এই উত্তর')} text={turn.text} />}
           </div>
         ))}
         {busy && <p className="text-sm text-slate-600">{tt('Looking it up…', 'খুঁজে দেখা হচ্ছে…')}</p>}

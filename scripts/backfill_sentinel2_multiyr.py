@@ -95,6 +95,7 @@ def backfill_pilot(region_id: str, region: dict[str, Any], *, overwrite: bool = 
     }
     today_str = datetime.now(timezone.utc).date().isoformat()
     added = 0
+    unread: list[str] = []
 
     print(f"[{region_id}] grid={grid['width']}x{grid['height']} | existing={len(records_by_slot)} slots", flush=True)
     for year in YEARS:
@@ -119,6 +120,7 @@ def backfill_pilot(region_id: str, region: dict[str, Any], *, overwrite: bool = 
                 )
             except Exception as exc:
                 print(f"  {year} {season}: STAC search failed ({exc})", flush=True)
+                unread.append(f"{year} {season}")
                 continue
 
             if not items:
@@ -127,6 +129,7 @@ def backfill_pilot(region_id: str, region: dict[str, Any], *, overwrite: bool = 
 
             items.sort(key=lambda it: float(it.properties.get("eo:cloud_cover", 100.0)))
             chosen: dict[str, Any] | None = None
+            errors = 0
             for item in items[:3]:
                 try:
                     stack, _ = analysis._read_optical(item, grid)
@@ -138,6 +141,7 @@ def backfill_pilot(region_id: str, region: dict[str, Any], *, overwrite: bool = 
                     sp_water, _ = processing.subpixel_water_fraction_unmixing(stack)
                 except Exception as exc:
                     print(f"  {year} {season} ({item.id}): read err ({exc})", flush=True)
+                    errors += 1
                     continue
 
                 water = valid & (idx["mndwi"] >= mndwi_thresh)
@@ -184,6 +188,8 @@ def backfill_pilot(region_id: str, region: dict[str, Any], *, overwrite: bool = 
                     f"| water={chosen['water_area_ha']} ha | bare/built={chosen['bare_built_area_ha']} ha",
                     flush=True,
                 )
+            elif errors:
+                unread.append(f"{year} {season}")
             else:
                 print(f"  {year} {season}: skipped (cloud mask cov < 55%)", flush=True)
 
@@ -197,6 +203,8 @@ def backfill_pilot(region_id: str, region: dict[str, Any], *, overwrite: bool = 
     }
     _atomic_write_json(json_path, payload)
     print(f"[{region_id}] saved {len(ordered)} observations (+{added} new) -> {json_path}", flush=True)
+    if unread:  # what was read is saved; a failed read must not pass for "no clear picture"
+        raise RuntimeError(f"{region_id}: could not read {', '.join(unread)}; run again to retry")
     return payload
 
 
@@ -206,8 +214,15 @@ def main() -> None:
     args = parser.parse_args()
 
     OUT_DIR.mkdir(parents=True, exist_ok=True)
+    failed: list[str] = []
     for region_id, region in settings.REGIONS.items():
-        backfill_pilot(region_id, region, overwrite=args.overwrite)
+        try:
+            backfill_pilot(region_id, region, overwrite=args.overwrite)
+        except Exception as exc:  # noqa: BLE001 - carry on with the other places
+            failed.append(region_id)
+            print(f"[{region_id}] FAILED: {exc}", flush=True)
+    if failed:
+        raise SystemExit(f"{len(failed)} place(s) incomplete: {', '.join(failed)}")
 
 
 if __name__ == "__main__":

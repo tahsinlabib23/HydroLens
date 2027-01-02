@@ -4,9 +4,11 @@ export default {
   theme: {
     extend: {
       fontSize: {
-        // smallest size in the app: 12.5px instead of Tailwind's 12px (dense panels stay readable)
-        xs: ['0.8125rem', { lineHeight: '1.25rem' }],
-        '2xs': ['0.75rem', { lineHeight: '1.1rem' }],
+        // Nothing under 14px, normal text 16px. All in rem, so the A+ button enlarges everything.
+        '2xs': ['0.875rem', { lineHeight: '1.25rem' }],
+        xs: ['0.875rem', { lineHeight: '1.3rem' }],
+        sm: ['1rem', { lineHeight: '1.5rem' }],
+        base: ['1.0625rem', { lineHeight: '1.6rem' }],
       },
       colors: {
         ink: { DEFAULT: '#14211c', soft: '#334155', muted: '#526173' },

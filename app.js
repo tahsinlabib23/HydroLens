@@ -2992,11 +2992,13 @@ async function extractNisarGranule(granuleName, regionId, button) {
 async function loadWeather() {
   const output = $('#weather-summary');
   if (!apiMode) return;
+  const siteId = activeSiteId;
   output.textContent = 'Loading weather-model guidance…';
   try {
-    const response = await fetch(`/api/v1/weather/${encodeURIComponent(activeSiteId)}`);
+    const response = await fetch(`/api/v1/weather/${encodeURIComponent(siteId)}`);
     if (!response.ok) throw new Error('Weather guidance is temporarily unavailable.');
     const result = await response.json();
+    if (siteId !== activeSiteId) return;  // another place was opened meanwhile
     const current = result.current || {};
     const rainfall = result.next_24h_precipitation_mm;
     const probability = result.next_24h_max_precipitation_probability_percent;
@@ -3013,6 +3015,7 @@ async function loadWeather() {
       : `Source: <a href="https://open-meteo.com/" target="_blank" rel="noopener noreferrer">Open-Meteo</a>.`;
     output.innerHTML = `<strong>${current.temperature_2m ?? '—'}°C</strong> current model temperature<br>Next 24 h rain: ${rainfall == null ? '—' : `${escapeHTML(rainfall)} mm`} · peak precipitation chance: ${probability == null ? '—' : `${escapeHTML(probability)}%`}<br><span>${escapeHTML(result.notice)} ${freshness}</span><br><small>${attribution}</small>`;
   } catch (error) {
+    if (siteId !== activeSiteId) return;
     output.textContent = error.message;
     try {
       const providersResponse = await fetch('/api/v1/providers');

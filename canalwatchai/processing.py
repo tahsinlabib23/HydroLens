@@ -79,11 +79,6 @@ def subpixel_water_fraction_unmixing(stack: SpectralStack) -> tuple[np.ndarray, 
     return fraction, residual
 
 
-def subpixel_water_fraction(stack: SpectralStack) -> np.ndarray:
-    """Backward-compatible water-fraction accessor using the linear unmixing model."""
-    return subpixel_water_fraction_unmixing(stack)[0]
-
-
 def sar_to_db(power: np.ndarray) -> np.ndarray:
     """Planetary Computer Sentinel-1 RTC samples are linear power in this provider."""
     values = power.astype(np.float32)

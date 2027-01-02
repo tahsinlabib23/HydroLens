@@ -8,8 +8,8 @@ For every Jamuna / Meghna / Padma reach with a 2D erosion-probability raster:
   3. Each transect's bank is measured on the last 15 years of masks with the backtest's rule (a year counts only when
      there is exactly one clear edge), because the risk score and bands were fitted on such series.
   4. Same outputs as an app forecast: river method (half-trend or no change), calibrated 90 % band, the combined
-     P(retreat > 50 m) (bank_forecast.combined_risk_probability) and OSM buildings / residents between the bank and
-     the far edge of the 1-year 90 % band.
+     P(retreat > 50 m) (bank_forecast.combined_risk_probability) and buildings / people between the bank and the
+     far edge of the 1-year 90 % band (river_homes.py; OpenStreetMap only where that data is missing).
   5. Consecutive bank points on the same bank are joined into coloured line segments.
 
 Output: .data/reference/bank_risk/bank_risk_strips.geojson (served at /api/v1/reference/bank-risk/geojson).
@@ -39,6 +39,7 @@ import backtest_jamuna_long as bjl  # noqa: E402
 import bank_band_calibration as bbc  # noqa: E402
 import bank_risk_extend as bre  # noqa: E402
 import build_river_erosion_masks as brm  # noqa: E402
+import river_homes  # noqa: E402
 
 OUT = settings.DATA_DIR / "reference" / "bank_risk" / "bank_risk_strips.geojson"
 LOG_DIR = settings.DATA_DIR / "research" / "bank_forecast_log"   # frozen per-season forecasts, scored a year later
@@ -61,6 +62,30 @@ LABELS = {
 
 PROTECTION = settings.DATA_DIR / "reference" / "bank_protection" / "osm_bank_protection.geojson"
 _PROT: tuple | None = None
+_HOMES: river_homes.RiverHomes | None = None
+# Reaches that run west to east are turned on their side for the calculation, so its "west" is really north there.
+# Only the map layer gets the real name; the frozen forecast log keeps the calculation's, which is part of its row key.
+TURNED = {"west": "north", "east": "south", "char_w": "char_n", "char_e": "char_s"}
+
+
+def real_side(bank: str, transpose: bool) -> str:
+    return TURNED[bank] if transpose else bank
+
+
+def nearby(strip: dict, mask: np.ndarray, transform, crs) -> dict:
+    """Buildings, a range of people and schools inside one strip. None, not 0, for what could not be counted."""
+    global _HOMES
+    if _HOMES is None and river_homes.HOMES.is_file() and river_homes.POPULATION.is_file():
+        _HOMES = river_homes.RiverHomes()
+    try:
+        ex = exposure.query_exposure_geometry(strip, buffer_m=0)
+    except Exception:
+        ex = {}
+    new = _HOMES.count(strip, mask, transform, crs) if _HOMES else None
+    people = ex.get("estimated_residents")
+    new = new or {"buildings": ex.get("buildings"), "people_low": people, "people_high": people, "source": "osm"}
+    return {"buildings_in_band": new["buildings"], "people_low": new["people_low"], "people_high": new["people_high"],
+            "homes_source": new.get("source", "google_microsoft_osm"), "schools_in_band": ex.get("schools")}
 
 
 def protection_distance(lonlat: list[float], max_m: float = 1000.0) -> float | None:
@@ -197,14 +222,11 @@ def site_features(site: str, root: Path, river: str, method: str, as_of: int | N
             p = max(ps) if ps else None
             top = max((q for q in (a, b) if q["p"] is not None), key=lambda q: q["p"], default=None)
             strip = {"type": "Polygon", "coordinates": [[a["bank_pt"], b["bank_pt"], b["reach_pt"], a["reach_pt"], a["bank_pt"]]]}
-            try:
-                ex = exposure.query_exposure_geometry(strip, buffer_m=0)
-            except Exception:
-                ex = {}
             feats.append({"type": "Feature",
                           "geometry": {"type": "LineString", "coordinates": [a["bank_pt"], b["bank_pt"]]},
                           "properties": {
-                              "site": site, "reach": LABELS.get(site, site), "river": river, "bank": bank,
+                              "site": site, "reach": LABELS.get(site, site), "river": river,
+                              "bank": real_side(bank, transpose),
                               "p_retreat_gt50m_pct": round(100 * p, 1) if p is not None else None,
                               "level": bf.risk_level(p) if p is not None else "unknown",
                               "method": method,
@@ -221,9 +243,7 @@ def site_features(site: str, root: Path, river: str, method: str, as_of: int | N
                               "max_3yr_retreat_m": max((q["max3"] or 0) for q in (a, b)),
                               "unet_strip_probability": round(max((q["unet_p"] or 0) for q in (a, b)), 3),
                               "last_year": max(a["last_year"], b["last_year"]),
-                              "buildings_in_band": int(ex.get("buildings") or 0),
-                              "residents_in_band": int(ex.get("estimated_residents") or 0),
-                              "schools_in_band": int(ex.get("schools") or 0),
+                              **nearby(strip, latest.T if transpose else latest, tf, crs),
                               "mean_yearly_move_m": round((a["mean_move"] + b["mean_move"]) / 2, 1),
                               "_risk_x": top["feat_x"] if top is not None else None,
                           }})
@@ -265,9 +285,10 @@ def main() -> None:
         log_rows += rows
         lv = [x["properties"]["level"] for x in f]
         meta[site] = {"segments": len(f), **{k: lv.count(k) for k in ("low", "moderate", "high", "very_high")},
-                      "buildings_in_band": sum(x["properties"]["buildings_in_band"] for x in f)}
+                      "buildings_in_band": sum(x["properties"]["buildings_in_band"] or 0 for x in f)}
         print(site, meta[site], flush=True)
     add_risk_reasons(feats)
+    river_homes.add_visit_order(feats, exposure._haversine_m)
     LOG_DIR.mkdir(parents=True, exist_ok=True)
     season = max((r["issue_season"] for r in log_rows), default=None)
     log_doc = {"generated_utc": datetime.now(timezone.utc).isoformat(), "issue_season": season,
@@ -305,9 +326,11 @@ def main() -> None:
         "skill": {"held_out_auc": 0.822, "base_rate_pct": 21, "teesta_held_out_auc": 0.70,
                   "reference": "docs/guides/bank-protection.md"},
         "note": ("Chance each outer-bank segment retreats more than 50 m by next post-monsoon (calibrated on held-out "
-                 "reaches), with the 1-year 90 % band and OSM buildings between today's bank and the band's far edge. "
+                 "reaches), with the 1-year 90 % band and the buildings and people between today's bank and the band's far edge. "
                  "Automatic transects every 250 m on both outer banks (braided ones included) and on the edges of chars "
-                 "wider than 300 m; the Teesta tracks its active-belt edge.")}}), encoding="utf-8")
+                 "wider than 300 m; the Teesta tracks its active-belt edge."),
+        "credits": ("Buildings: Google Open Buildings, Microsoft and OpenStreetMap contributors, combined by VIDA (ODbL 1.0). "
+                    "People: WorldPop R2025A v1, 2026 (CC BY 4.0).")}}), encoding="utf-8")
     print(f"wrote {len(feats)} segments -> {OUT}", flush=True)
 
 

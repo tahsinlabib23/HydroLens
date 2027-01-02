@@ -1,0 +1,36 @@
+# The public site: the normal stack plus HTTPS. See "Going online" in docs/guides/going-online.md
+#   docker compose -f docker-compose.prod.yml -f docker-compose.https.yml up -d --build
+services:
+  caddy:
+    image: caddy:2-alpine
+    restart: unless-stopped
+    depends_on:
+      - canalwatchai
+    environment:
+      SITE_DOMAIN: ${SITE_DOMAIN:?set SITE_DOMAIN in .env}
+    ports:
+      - "80:80"
+      - "443:443"
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+    networks:
+      default:
+        ipv4_address: 172.30.40.10
+
+  canalwatchai:
+    environment:
+      FORWARDED_ALLOW_IPS: 172.30.40.10  # uvicorn believes the visitor's address only from Caddy
+      PUBLIC_BASE_URL: https://${SITE_DOMAIN:?set SITE_DOMAIN in .env}
+      PRIVACY_CONTACT: ${PRIVACY_CONTACT:?set PRIVACY_CONTACT in .env}
+      VERTEX_API_KEY: ${VERTEX_API_KEY:-}
+      VERTEX_PROJECT: ${VERTEX_PROJECT:-}
+
+networks:
+  default:
+    ipam:
+      config:
+        - subnet: 172.30.40.0/24
+
+volumes:
+  caddy_data:

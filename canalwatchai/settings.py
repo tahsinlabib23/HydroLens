@@ -9,6 +9,12 @@ from dotenv import load_dotenv
 ROOT_DIR = Path(__file__).resolve().parents[1]
 load_dotenv(ROOT_DIR / ".env")
 
+# Reading satellite pictures over the web: give up on a server that stops answering, instead of waiting forever, and try
+# again a few times. GDAL, which reads them, takes these from the environment.
+for _name, _value in (("GDAL_HTTP_CONNECTTIMEOUT", "15"), ("GDAL_HTTP_LOW_SPEED_TIME", "30"), ("GDAL_HTTP_LOW_SPEED_LIMIT", "500"),
+                      ("GDAL_HTTP_MAX_RETRY", "3"), ("GDAL_HTTP_RETRY_DELAY", "2")):
+    os.environ.setdefault(_name, _value)
+
 DATA_DIR = Path(os.getenv("DATA_DIR", ROOT_DIR / ".data")).expanduser().resolve()
 RESULTS_DIR = DATA_DIR / "results"
 UPLOADS_DIR = DATA_DIR / "uploads"
@@ -33,6 +39,8 @@ VERTEX_MODEL = os.getenv("VERTEX_MODEL", "").strip() or "gemini-3.5-flash-lite"
 PREPARE_FORECASTS = os.getenv("PREPARE_FORECASTS", "1").strip() != "0"  # make canal forecasts in the background, so pages open fast
 ASSISTANT_DAILY_LIMIT = int(os.getenv("ASSISTANT_DAILY_LIMIT", "").strip() or "100")  # questions a day for the whole site
 PUBLIC_BASE_URL = os.getenv("PUBLIC_BASE_URL", "")
+PRIVACY_CONTACT = os.getenv("PRIVACY_CONTACT", "").strip()  # e-mail or phone shown on the privacy page
+REPORT_KEEP_MONTHS = max(0, int(os.getenv("REPORT_KEEP_MONTHS", "").strip() or "0"))  # 0: no limit (retention.py)
 TWILIO_ACCOUNT_SID = os.getenv("TWILIO_ACCOUNT_SID", "")
 TWILIO_AUTH_TOKEN = os.getenv("TWILIO_AUTH_TOKEN", "")
 TWILIO_FROM_NUMBER = os.getenv("TWILIO_FROM_NUMBER", "")
