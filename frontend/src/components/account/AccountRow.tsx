@@ -8,18 +8,24 @@ import { useSending } from './useSending';
 
 /** One account: who it belongs to, its role, and what an admin can do with it. Your own cannot be changed here. */
 export function AccountRow({ account, mine, onGiven, onChanged }: { account: Account; mine: boolean; onGiven: (given: GivenPassword) => void; onChanged: () => void }) {
-  const [asking, setAsking] = useState<'reset' | 'block' | null>(null);
+  const [asking, setAsking] = useState<'reset' | 'block' | 'role' | null>(null);
+  /** chosen in the list but not confirmed: arrow keys pass over every role */
+  const [role, setRole] = useState<Role | null>(null);
+  const ask = (what: typeof asking) => {
+    setRole(null);
+    setAsking(what);
+  };
   const { busy, error, send } = useSending();
   const { id, name, username, active } = account;
   const change = (body: { role?: Role; active?: boolean }) =>
     void send(async () => {
-      setAsking(null);
+      ask(null);
       await api.changeAccount(id, body);
       onChanged();
     });
   const reset = () =>
     void send(async () => {
-      setAsking(null);
+      ask(null);
       const { temporary_password } = await api.resetPassword(id);
       onGiven({ username, password: temporary_password });
       onChanged();
@@ -50,18 +56,26 @@ export function AccountRow({ account, mine, onGiven, onChanged }: { account: Acc
           </p>
         ) : (
           <>
-            <select aria-label={say(`Role of ${name}`, `${name} এর ভূমিকা`)} value={account.role} disabled={busy} onChange={(e) => change({ role: e.target.value as Role })} className="control !text-sm">
-              {ROLES.map((role) => (
-                <option key={role} value={role}>
-                  {roleName(role)}
+            <select aria-label={say(`Role of ${name}`, `${name} এর ভূমিকা`)} value={role ?? account.role}
+              disabled={busy}
+              onChange={(e) => {
+                const next = e.target.value as Role;
+                const other = next !== account.role;
+                setRole(other ? next : null);
+                setAsking(other ? 'role' : null);
+              }}
+              className="control !text-sm">
+              {ROLES.map((one) => (
+                <option key={one} value={one}>
+                  {roleName(one)}
                 </option>
               ))}
             </select>
             <div className="flex flex-wrap items-center gap-2 md:col-span-3 lg:col-span-1 lg:justify-end">
-              <button type="button" disabled={busy} aria-expanded={asking === 'reset'} onClick={() => setAsking(asking === 'reset' ? null : 'reset')} className={press}>
+              <button type="button" disabled={busy} aria-expanded={asking === 'reset'} onClick={() => ask(asking === 'reset' ? null : 'reset')} className={press}>
                 {say('Reset password', 'পাসওয়ার্ড বদলে দিন')}
               </button>
-              <button type="button" disabled={busy} aria-expanded={active ? asking === 'block' : undefined} onClick={() => (active ? setAsking(asking === 'block' ? null : 'block') : change({ active: true }))} className={press}>
+              <button type="button" disabled={busy} aria-expanded={active ? asking === 'block' : undefined} onClick={() => (active ? ask(asking === 'block' ? null : 'block') : change({ active: true }))} className={press}>
                 {active ? say('Block', 'বন্ধ করুন') : say('Unblock', 'চালু করুন')}
               </button>
             </div>
@@ -71,15 +85,17 @@ export function AccountRow({ account, mine, onGiven, onChanged }: { account: Acc
       {asking && (
         <div className="fade-in mt-4 flex flex-wrap items-center gap-x-5 gap-y-3 border-l-2 border-place py-1 pl-4">
           <p className="max-w-xl text-sm leading-relaxed text-foam">
-            {asking === 'reset'
+            {asking === 'role' && role
+              ? say(`${name} gets another role: ${roleName(role)}, instead of ${roleName(account.role)}. It counts at once.`, `${name} এর ভূমিকা হবে ${roleName(role)}, এখন আছে ${roleName(account.role)}। সঙ্গে সঙ্গে কার্যকর হবে।`)
+              : asking === 'reset'
               ? say(`${name} will be logged out and gets a temporary password. The old one stops working.`, `${name} লগ আউট হয়ে যাবেন এবং একটি সাময়িক পাসওয়ার্ড পাবেন। আগেরটি আর চলবে না।`)
               : say(`${name} will be logged out and cannot log in until you unblock the account.`, `${name} লগ আউট হয়ে যাবেন। অ্যাকাউন্ট আবার চালু না করা পর্যন্ত লগইন করতে পারবেন না।`)}
           </p>
           <div className="flex gap-2">
-            <button type="button" onClick={() => (asking === 'reset' ? reset() : change({ active: false }))} className="btn btn-sm btn-light min-h-[40px]">
-              {asking === 'reset' ? say('Yes, make a new password', 'হ্যাঁ, নতুন পাসওয়ার্ড দিন') : say('Yes, block it', 'হ্যাঁ, বন্ধ করুন')}
+            <button type="button" onClick={() => (asking === 'reset' ? reset() : change(asking === 'role' ? { role: role! } : { active: false }))} className="btn btn-sm btn-light min-h-[40px]">
+              {asking === 'role' ? say('Yes, change the role', 'হ্যাঁ, ভূমিকা বদলান') : asking === 'reset' ? say('Yes, make a new password', 'হ্যাঁ, নতুন পাসওয়ার্ড দিন') : say('Yes, block it', 'হ্যাঁ, বন্ধ করুন')}
             </button>
-            <button type="button" onClick={() => setAsking(null)} className={press}>
+            <button type="button" onClick={() => ask(null)} className={press}>
               {say('Cancel', 'বাতিল')}
             </button>
           </div>

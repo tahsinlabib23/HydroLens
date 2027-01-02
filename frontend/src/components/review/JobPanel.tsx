@@ -9,7 +9,7 @@ import { refusalWords, stepWords } from './serverWords';
 
 /** How the check that was started here is getting on. The numbers and steps are the server's own. */
 export function JobPanel({ className = '' }: { className?: string }) {
-  const { placeOptions, activeRegionId, selectPlace, openNewCheck } = useWorkspace();
+  const { placeOptions, activeRegionId, selectPlace, openNewCheck, selectedAnalysisId } = useWorkspace();
   const job = checkJob.use();
   const box = useRef<HTMLDivElement>(null);
   // just started: the answer to the press must be in view
@@ -39,7 +39,9 @@ export function JobPanel({ className = '' }: { className?: string }) {
       {job.state === 'done' && (
         <div role="status" className="mt-2">
           <p className="max-w-2xl text-sm leading-relaxed text-mist">
-            {job.regionId === activeRegionId
+            {job.regionId === activeRegionId && job.analysisId !== selectedAnalysisId
+              ? say('Another check is open at the top of this page. The marks are places to go and check, not proof.', 'এই পাতার শুরুতে এখন অন্য একটি পর্যবেক্ষণ খোলা। চিহ্নগুলো গিয়ে দেখার জায়গা, প্রমাণ নয়।')
+              : job.regionId === activeRegionId
               ? say('It is now open at the top of this page. The marks are places to go and check, not proof.', 'এটি এখন এই পাতার শুরুতে খোলা আছে। চিহ্নগুলো গিয়ে দেখার জায়গা, প্রমাণ নয়।')
               : say('It opens when you go to that place. The marks are places to go and check, not proof.', 'ওই এলাকায় গেলে এটি খুলবে। চিহ্নগুলো গিয়ে দেখার জায়গা, প্রমাণ নয়।')}
           </p>

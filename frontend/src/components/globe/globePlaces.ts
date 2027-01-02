@@ -13,6 +13,8 @@ export interface GlobePlace extends ShortName {
   zoom: number;
   /** saved satellite checks; null while the number is not known */
   checks: number | null;
+  /** the server was asked for the newest checks only, and gave as many as it can: there may be more */
+  more: boolean;
 }
 
 /** The server gives at most this many saved checks at once (api.getRecentAnalyses). */
@@ -21,6 +23,7 @@ export const CHECKS_ASKED_FOR = 200;
 export function globePlaces(options: Array<{ region: RegionItem; label: string }>, open: ModuleId, checks: AnalysisSummary[] | null): GlobePlace[] {
   const count = new Map<string, number>();
   for (const check of checks || []) count.set(check.region_id, (count.get(check.region_id) || 0) + 1);
+  const cut = (checks?.length ?? 0) >= CHECKS_ASKED_FOR;
   const names = shortNames(options);
   const places = options
     .map(({ region }, i) => ({ region, short: names[i] }))
@@ -36,7 +39,9 @@ export function globePlaces(options: Array<{ region: RegionItem; label: string }
         lat: region.center[0],
         lon: region.center[1],
         zoom: region.map_zoom || 12,
-        checks: checks ? count.get(region.id) || 0 : null,
+        // none among the newest is not the same as none at all
+        checks: checks ? count.get(region.id) || (cut ? null : 0) : null,
+        more: cut,
       };
     });
   return [...places.filter((p) => p.open), ...places.filter((p) => !p.open)];

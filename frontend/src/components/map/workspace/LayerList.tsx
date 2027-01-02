@@ -1,4 +1,4 @@
-import { useState, type ReactNode } from 'react';
+import { useRef, useState, type ReactNode } from 'react';
 import { Info } from 'lucide-react';
 import { say } from '../../../i18n/localise';
 import { useWorkspace } from '../../../state/Workspace';
@@ -25,7 +25,7 @@ export interface LayerListProps {
 /** Every layer of the open module, in groups, each with its marks, what it shows and what it cannot tell. */
 export function LayerList({ ground, onGround, status, weakPonds, onWeakPonds, onShown }: LayerListProps) {
   const work = useWorkspace();
-  const legend = useChangeLegend();
+  const legend = useChangeLegend(Boolean(status?.riverSeen));
   const groups: Array<{ id: LayerEntry['group']; name: string }> = [
     { id: 'change', name: say('What changed', 'কী বদলেছে') },
     { id: 'water', name: say('Rivers, canals and wetlands', 'নদী, খাল ও জলাভূমি') },
@@ -33,7 +33,10 @@ export function LayerList({ ground, onGround, status, weakPonds, onWeakPonds, on
     { id: 'people', name: say('Places and reports', 'জায়গা ও রিপোর্ট') },
     { id: 'lines', name: say('Borders', 'সীমানা') },
   ];
-  const layers = layerCatalog(work).filter((layer) => layer.modules.includes(work.activeModule) && (!work.simple || SIMPLE_LAYERS.includes(layer.key)));
+  // a layer of the other module is listed while it is on; once listed it stays, or switching it off would take its switch away
+  const listed = useRef(new Set<LayerKey>());
+  const layers = layerCatalog(work).filter((layer) => (layer.modules.includes(work.activeModule) || work.visibleLayers[layer.key] || listed.current.has(layer.key)) && (!work.simple || SIMPLE_LAYERS.includes(layer.key)));
+  for (const layer of layers) listed.current.add(layer.key);
   const ponds = strongPondWarnings(work.pondLoss);
   // where the water came back the warning is no longer open
   const backAmong = (weak: boolean) => (work.pondLoss?.features ?? []).filter((f: any) => f.properties?.recheck_status === 'water_back' && (f.properties?.tier === 'possible') === weak).length;

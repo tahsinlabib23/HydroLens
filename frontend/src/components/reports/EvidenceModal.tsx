@@ -79,7 +79,13 @@ export function EvidenceModal() {
 
 function OfCheck({ check }: { check: AnalysisSummary }) {
   const { activeRegion, openDialog } = useWorkspace();
-  const { shapes, failed: shapesFailed, retry } = useMarkedAreas();
+  const { selectedAnalysisId } = useWorkspace();
+  const marked = useMarkedAreas();
+  // while the check that was just chosen is on its way the one before is shown: the marks must be its own
+  const own = check.id === selectedAnalysisId;
+  const { retry } = marked;
+  const shapes = own ? marked.shapes : null;
+  const shapesFailed = own && marked.failed;
   const [thumb, setThumb] = useState<string | null>(null);
   const raster = api.fileUrl.analysisRaster(check.id);
   const rasterBytes = useFileSize(raster);

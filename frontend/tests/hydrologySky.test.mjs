@@ -61,3 +61,23 @@ test('the suggested period is the month two months ago, also over new year', () 
   assert.equal(isPeriod('2026-09-02', ''), false);
   assert.equal(isPeriod('2026-09-02', '2026-09-02'), true);
 });
+
+test('the rain of an hour is given at its end: a shower that is over does not count, one before midnight stays in its day', () => {
+  const time = hours(48);
+  const at = (stamp) => time.map((t) => (t === stamp ? 9 : 0));
+  const noon = new Date('2026-07-01T06:20:00Z'); // 12:20 in Dhaka
+  const over = readForecast({ time, precipitation: at('2026-07-01T12:00') }, noon); // fell from 11 to 12
+  assert.equal(over.next24.mm, 0);
+  const late = readForecast({ time, precipitation: at('2026-07-02T00:00') }, noon); // falls from 23 to 24
+  assert.deepEqual(late.days.map((d) => d.mm), [9, 0]);
+  const last = readForecast({ time, precipitation: at('2026-07-02T12:00') }, noon); // the 24th hour
+  assert.equal(last.next24.mm, 9);
+});
+
+test('a forecast fetched yesterday does not call yesterday "today"', () => {
+  const time = hours(72);
+  const forecast = readForecast({ time, precipitation: time.map(() => 1) }, new Date('2026-07-01T19:00:00Z')); // 01:00 on 2 July
+  assert.equal(forecast.today, '2026-07-02');
+  assert.deepEqual(forecast.days.map((d) => d.date), ['2026-07-02', '2026-07-03']);
+  assert.equal(forecast.steps.length, 16);
+});

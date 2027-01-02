@@ -14,10 +14,10 @@ const AssistantChat = lazy(() => import('../layout/AssistantChat').then((m) => (
 
 /** Windows over the current screen. Their code is fetched when they are first opened. */
 export function Overlays() {
-  const { dialog, tourStep } = useWorkspace();
+  const { dialog, closeDialog, tourStep, setTourStep, assistantOpen, setAssistantOpen } = useWorkspace();
   return (
     <>
-      <Guard name={dialog || 'dialog'} key={dialog}>
+      <Guard name={dialog || 'dialog'} key={dialog} onClose={closeDialog}>
         <Suspense fallback={null}>
           {dialog === 'more' && <MoreSheet />}
           {dialog === 'report' && <ReportSheet />}
@@ -28,9 +28,11 @@ export function Overlays() {
           {dialog === 'open-data' && <OpenDataDialog />}
         </Suspense>
       </Guard>
-      <Guard name="assistant and tour">
+      <Guard name="tour" key={tourStep === null ? 'tour off' : 'tour on'} onClose={() => setTourStep(null)}>
+        <Suspense fallback={null}>{tourStep !== null && <GuidedTourOverlay />}</Suspense>
+      </Guard>
+      <Guard name="assistant" quiet={!assistantOpen} onClose={() => setAssistantOpen(false)}>
         <Suspense fallback={null}>
-          {tourStep !== null && <GuidedTourOverlay />}
           <AssistantChat />
         </Suspense>
       </Guard>

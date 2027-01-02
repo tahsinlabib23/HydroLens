@@ -33,6 +33,8 @@ export interface RegionItem {
   label_bn?: string | null;
   upazila_bn?: string | null;
   district_bn?: string | null;
+  /** the English name, kept when the page is in Bangla */
+  district_en?: string | null;
   /** English label, kept when `label` is shown in Bangla */
   label_en?: string;
   center: [number, number];

@@ -17,6 +17,8 @@ interface BriefPageProps {
   module: ModuleId;
   check: AnalysisSummary | null;
   shapes: GeoJSON.FeatureCollection | null;
+  /** the marks could not be loaded: an empty picture must not read as "nothing was found" */
+  marksMissing?: boolean;
   onDrawn: () => void;
 }
 
@@ -30,7 +32,7 @@ const banglaOf = (own: string | null | undefined, english: string) => own || (/[
 const joined = (...parts: Array<string | null | undefined>) => parts.filter((p) => p && !nationwide.test(p)).join(', ');
 
 /** The one A4 page: 186 by 273 millimetres inside its margins. On a phone the same text runs in one column. */
-export function BriefPage({ region, module, check, shapes, onDrawn }: BriefPageProps) {
+export function BriefPage({ region, module, check, shapes, marksMissing = false, onDrawn }: BriefPageProps) {
   const canal = module === 'canalwatch';
   const today = dayInBoth(new Date().toISOString())!;
   const before = dayInBoth(check?.before?.datetime);
@@ -41,6 +43,8 @@ export function BriefPage({ region, module, check, shapes, onDrawn }: BriefPageP
   const site = siteAddress(window.location.host);
   const nameBn = region.label_bn || region.label;
   const satellites = check ? [...new Set([satelliteName(check.before || {}), satelliteName(check.after || {}), ...(check.fusion?.used_sar === true ? ['Sentinel-1'] : [])])].join(', ') : null;
+
+  const credit = check ? creditOf(check) : 'Contains modified Copernicus Sentinel data 2026';
 
   const paper = useRef<HTMLElement>(null);
   const [fit, setFit] = useState(1);
@@ -107,9 +111,9 @@ export function BriefPage({ region, module, check, shapes, onDrawn }: BriefPageP
             onDrawn={onDrawn}
           />
           <figcaption className="mt-1.5 text-[10.5px] leading-[1.45] text-shoal">
-            Background: Sentinel-2, February 2026. The marks are from the dates given here.
+            Background: Sentinel-2, February 2026. {!check ? '' : marksMissing ? 'The marks could not be loaded and are missing from this picture.' : 'The marks are from the dates given here.'}
             <span lang="bn" className="block">
-              পেছনের ছবি: Sentinel-2, ফেব্রুয়ারি ২০২৬। চিহ্নগুলো এখানে দেওয়া তারিখের।
+              পেছনের ছবি: Sentinel-2, ফেব্রুয়ারি ২০২৬। {!check ? '' : marksMissing ? 'চিহ্নগুলো আনা যায়নি, তাই এই ছবিতে নেই।' : 'চিহ্নগুলো এখানে দেওয়া তারিখের।'}
             </span>
           </figcaption>
         </figure>
@@ -154,7 +158,7 @@ export function BriefPage({ region, module, check, shapes, onDrawn }: BriefPageP
       <Pair className="mt-4">
         <div>
           <Heading>What it means</Heading>
-          <p>Two satellite pictures were compared. The marks show where water and land differ, not why.{compared && ` ${compared.en}`}</p>
+          <p>{check ? 'Two satellite pictures were compared. The marks show where water and land differ, not why.' : 'No satellite pictures of this place have been compared yet, so this page says nothing about change.'}{compared && ` ${compared.en}`}</p>
           <Heading className="mt-3">What to do next</Heading>
           <Steps>
             <li>Visit the place or ask someone local, and take photos.</li>
@@ -169,7 +173,7 @@ export function BriefPage({ region, module, check, shapes, onDrawn }: BriefPageP
         </div>
         <div lang="bn">
           <Heading>এর মানে কী</Heading>
-          <p>দুটি স্যাটেলাইট ছবি তুলনা করা হয়েছে। কোথায় পানি ও মাটি বদলেছে চিহ্নগুলো তা দেখায়, কেন বদলেছে তা নয়।{compared && ` ${digits(compared.bn)}`}</p>
+          <p>{check ? 'দুটি স্যাটেলাইট ছবি তুলনা করা হয়েছে। কোথায় পানি ও মাটি বদলেছে চিহ্নগুলো তা দেখায়, কেন বদলেছে তা নয়।' : 'এই এলাকার স্যাটেলাইট ছবি এখনো তুলনা করা হয়নি, তাই কী বদলেছে এই পাতা থেকে জানা যাবে না।'}{compared && ` ${digits(compared.bn)}`}</p>
           <Heading className="mt-3">এখন কী করবেন</Heading>
           <Steps>
             <li>সরেজমিনে দেখুন বা স্থানীয় কাউকে জিজ্ঞেস করুন, এবং ছবি তুলুন।</li>
@@ -195,13 +199,24 @@ export function BriefPage({ region, module, check, shapes, onDrawn }: BriefPageP
 
       <footer className="mt-auto pt-3 text-[10.5px] leading-[1.5] text-shoal">
         <p>
-          {satellites && `Pictures compared: ${satellites}. `}Contains modified Copernicus Sentinel data 2026. Areas are estimates from pictures with dots of about 10 m, not a land survey. 1 decimal ≈ 40.47 m², 1 katha ≈ 66.9 m² (Ministry of Land; local records can differ).
+          {satellites && `Pictures compared: ${satellites}. `}{credit}. {check && `Areas are estimates from pictures with dots of about ${dotSize(check)} m, not a land survey. `} 1 decimal ≈ 40.47 m², 1 katha ≈ 66.9 m² (Ministry of Land; local records can differ).
         </p>
         {check && <p className="tabular mt-0.5">Check {check.id}</p>}
       </footer>
     </article>
   );
 }
+
+/** The background is Sentinel-2 of 2026; the compared pictures are credited by their own satellite and year. */
+function creditOf(check: AnalysisSummary): string {
+  const scenes = [check.before, check.after].filter((s) => s?.datetime);
+  const isLandsat = (s: (typeof scenes)[number]) => Boolean(s?.collection?.startsWith('landsat'));
+  const years = (of: typeof scenes, more: string[] = []) => [...new Set([...of.map((s) => String(s!.datetime).slice(0, 4)), ...more])].sort().join(', ');
+  const landsat = scenes.filter(isLandsat);
+  return [`Contains modified Copernicus Sentinel data ${years(scenes.filter((s) => !isLandsat(s)), ['2026'])}`, landsat.length ? `Landsat pictures ${years(landsat)} courtesy of the U.S. Geological Survey` : ''].filter(Boolean).join('. ');
+}
+/** Metres on the ground of one dot of the compared pictures. */
+const dotSize = (check: AnalysisSummary): number => Math.round(Number((check as any).analysis_grid?.pixel_size_m)) || (check.before?.collection?.startsWith('landsat') ? 30 : 10);
 
 /** English on the left, Bangla on the right; below each other on a phone. */
 const Pair = ({ children, className = '' }: { children: ReactNode; className?: string }) => <section className={`grid gap-x-8 gap-y-4 sm:grid-cols-2 ${className}`}>{children}</section>;

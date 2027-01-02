@@ -109,3 +109,12 @@ test('the length of a drawn line', () => {
   assert.ok(Math.abs(lineLength([[89.61, 24.85], [89.62, 24.85]]) - 1010) < 3);
   assert.equal(lineLength([[89.61, 24.85]]), 0);
 });
+
+test('a horizon is counted from the last bank that was seen, and one that is over is marked', () => {
+  const horizons = [['90 days', 0.25], ['1 year', 1], ['3 years', 3]].map(([label, horizon_years]) => ({ label, horizon_years, projected_shift_m: 10 }));
+  const read = readForecast(forecast({ last_observed_period: '2025-12', horizons }), new Date('2027-01-10T00:00:00Z'));
+  assert.deepEqual(read.horizons.map((h) => [h.due, h.passed]), [['2026-03', true], ['2026-12', true], ['2028-12', false]]);
+  assert.deepEqual(horizonsForMap(read).map((h) => h.horizon_due), ['2028-12'], 'a date that is over is no outlook');
+  const yearly = readForecast(forecast({ last_observed_period: '2026', horizons }), new Date('2027-01-10T00:00:00Z'));
+  assert.deepEqual(yearly.horizons.map((h) => h.due), [null, null, null]);
+});

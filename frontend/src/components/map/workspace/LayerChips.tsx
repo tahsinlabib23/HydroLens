@@ -18,15 +18,15 @@ export function useChangeFlags() {
 }
 
 /** What the change colours on the map mean, for the check that is open. */
-export function useChangeLegend(): LegendRow[] {
-  const { visibleLayers, mapViewMode, selectedAnalysisId, activeModule, mlResult } = useWorkspace();
+export function useChangeLegend(riverSeen: boolean): LegendRow[] {
+  const { visibleLayers, mapViewMode, selectedAnalysisId, mlResult } = useWorkspace();
   if (mapViewMode === 'bangladesh' || !selectedAnalysisId) return [];
   const [water, notCompared] = checkLegend();
   const changes = layerCatalog()
     .filter((layer) => visibleLayers[layer.key] && (layer.key === 'water-loss' || layer.key === 'new-water' || (layer.key === 'ml-prob' && mlResult)))
     .flatMap((layer) => layer.legend);
-  // the river of the later picture is only drawn on river places
-  return [...changes, ...(activeModule === 'charlife' ? [water] : []), notCompared];
+  // `riverSeen`: the map has the river of the later picture (its file can be missing)
+  return [...changes, ...(riverSeen ? [water] : []), notCompared];
 }
 
 /** The forecast layers that are drawn, each with its levels: with the list closed nothing else tells what their colours mean. */
@@ -41,14 +41,14 @@ function useForecastLegend(): LayerEntry[] {
     'canal-fill-risk': work.canalFillForecast?.forward_risk_hotspots_geojson,
     'pond-loss': work.pondLoss,
   };
-  return layerCatalog(work).filter((layer) => work.visibleLayers[layer.key] && layer.modules.includes(work.activeModule) && shapes[layer.key]?.features?.length > 0);
+  return layerCatalog(work).filter((layer) => work.visibleLayers[layer.key] && shapes[layer.key]?.features?.length > 0);
 }
 
 /** The layers people switch most, the way to the before/after screen, and the door to all other layers. */
-export function LayerChips({ allOpen, onAll }: { allOpen: boolean; onAll: () => void }) {
+export function LayerChips({ allOpen, onAll, riverSeen }: { allOpen: boolean; onAll: () => void; riverSeen: boolean }) {
   const { visibleLayers, toggleLayer, goTo } = useWorkspace();
   const changes = useChangeFlags();
-  const legend = useChangeLegend();
+  const legend = useChangeLegend(riverSeen);
   const forecasts = useForecastLegend();
   const chip = (on: boolean) =>
     `flex min-h-[37px] w-full items-center gap-3 rounded-[10px] px-3.5 text-left text-[13px] font-bold transition duration-300 ease-river -outline-offset-2 ${

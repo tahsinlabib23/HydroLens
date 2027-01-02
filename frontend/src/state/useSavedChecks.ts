@@ -2,7 +2,9 @@ import { useCallback, useMemo, useState } from 'react';
 import { api } from '../api/client';
 import type { AnalysisSummary } from '../types/canalwatch';
 import { pictureDate } from '../utils/format';
-import { useRemote } from './useRemote';
+import { useRemote, type LoadState } from './useRemote';
+
+const failedOr = (state: LoadState): LoadState => (state === 'missing' ? 'error' : state);
 
 /** The saved satellite checks of the open place, and everything about the one that is shown. */
 export function useSavedChecks(regionId: string | null) {
@@ -48,20 +50,21 @@ export function useSavedChecks(regionId: string | null) {
 
   return {
     analyses,
-    checksState: list.state,
-    checksMessage: list.message,
+    /** the list always exists: 'missing' here means that the server could not read it now, not that there are no checks */
+    checksState: failedOr(list.state),
+    checksMessage: list.message ?? detail.message,
     reloadChecks,
     selectedAnalysisId,
     selectAnalysis,
     openNewCheck,
     currentAnalysis,
     /** 'ready' once dates and areas of the shown check are there */
-    detailState: detail.state,
+    detailState: failedOr(detail.state),
     /** the marked areas of the shown check, and of no other */
     analysisGeoJson: selectedAnalysisId && shapes.of === selectedAnalysisId ? shapes.data : null,
     /** the same for the map: while the next check of this place is on its way, those of the one before stay drawn */
     drawnGeoJson: selectedAnalysisId ? shapes.data : null,
     shapesState: shapes.state,
-    analysisExposure: selectedAnalysisId ? nearby.data : null,
+    analysisExposure: selectedAnalysisId && nearby.of === selectedAnalysisId ? nearby.data : null,
   };
 }

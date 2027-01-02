@@ -1,3 +1,4 @@
+import { useEffect } from 'react';
 import { api } from '../../../api/client';
 import { say } from '../../../i18n/localise';
 import { useWorkspace } from '../../../state/Workspace';
@@ -11,6 +12,7 @@ import { fromReport, spotOfReport } from './newCaseDraft.ts';
 /** The field reports of the open place, newest first. Choosing one fills in place, kind and the words of the report. */
 export function PickReport({ draft }: { draft: NewCaseDraft }) {
   const { observations, observationsState, observationsMessage, reloadObservations, activeRegion } = useWorkspace();
+  useEffect(() => reloadObservations(), [reloadObservations]); // a colleague may have checked or used one since
   if (!observations.length) {
     if (observationsState === 'loading') return <Waiting className="mt-5">{say('Fetching the field reports…', 'মাঠের রিপোর্ট আনা হচ্ছে…')}</Waiting>;
     if (observationsState === 'error') return <Problem message={observationsMessage} onRetry={reloadObservations} className="mt-5" />;

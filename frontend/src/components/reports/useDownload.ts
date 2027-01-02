@@ -20,7 +20,10 @@ export function useDownload(url: string, name: string) {
       saveFile(blob, name);
       setState({ is: 'saved' });
     } catch (error) {
-      if (!stop.signal.aborted) setState({ is: 'failed', problem: error instanceof FileFailed ? error.problem : 'broken_off' });
+      if (stop.signal.aborted) return;
+      const problem = error instanceof FileFailed ? error.problem : 'broken_off';
+      setState({ is: 'failed', problem });
+      if (problem === 'login') window.dispatchEvent(new Event('login-ended'));
     } finally {
       if (running.current === stop) running.current = null;
     }
@@ -37,6 +40,7 @@ export function useDownload(url: string, name: string) {
 export const problemWords = (problem: FileProblem): string =>
   ({
     offline: () => say('Cannot reach the server. Check your connection and try again.', 'সার্ভারে পৌঁছানো যাচ্ছে না। সংযোগ দেখে আবার চেষ্টা করুন।'),
+    login: () => say('Please log in first.', 'আগে লগইন করুন।'),
     gone: () => say('The server no longer has this file. The other files of this check may still work. A new satellite check makes it again.', 'সার্ভারে এই ফাইলটি আর নেই। এই পর্যবেক্ষণের অন্য ফাইলগুলো থাকতে পারে। নতুন স্যাটেলাইট পর্যবেক্ষণ চালালে ফাইলটি আবার তৈরি হবে।'),
     not_made: () => say('The server could not make this file. A program it needs may be missing there. Try again later, or take one of the other files.', 'সার্ভার ফাইলটি তৈরি করতে পারেনি। সেখানে দরকারি কোনো প্রোগ্রাম না-ও থাকতে পারে। পরে আবার চেষ্টা করুন, অথবা অন্য একটি ফাইল নিন।'),
     too_many: () => say('Too many files in a short time. Wait a few minutes and try again.', 'অল্প সময়ে অনেক ফাইল চাওয়া হয়েছে। কয়েক মিনিট পরে আবার চেষ্টা করুন।'),

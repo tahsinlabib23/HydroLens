@@ -13,6 +13,9 @@ export interface MapDrawings {
 
 const EMPTY: MapDrawings = { transect: { coords: [], horizons: null }, scenario: { coord: null, result: null }, microzone: [] };
 
+/** About five metres. */
+const SAME_SPOT_DEG = 0.00005;
+
 /** Points placed on the map for the tools on other screens (bank line, blocked canal, watch zone, report place). */
 export function useMapDrawing() {
   const [drawMode, setDrawMode] = useState<MapDrawMode>('none');
@@ -49,6 +52,9 @@ export function useMapDrawing() {
   /** Adds a clicked point to the open drawing. Returns true when that completes it. */
   const addPoint = useCallback(
     (point: LngLat): boolean => {
+      // the second press of a double click is no new point
+      const last = drawMode === 'bank-transect' ? drawings.transect.coords.at(-1) : drawMode === 'microzone' ? drawings.microzone.at(-1) : undefined;
+      if (last && Math.abs(last[0] - point[0]) < SAME_SPOT_DEG && Math.abs(last[1] - point[1]) < SAME_SPOT_DEG) return false;
       if (drawMode === 'bank-transect') {
         const coords = drawings.transect.coords.length >= 2 ? [point] : [...drawings.transect.coords, point];
         setTransect(coords);

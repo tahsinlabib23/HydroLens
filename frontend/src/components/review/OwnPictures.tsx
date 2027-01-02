@@ -52,7 +52,7 @@ export function OwnPictures() {
       // the archive applies the cloud limit to Sentinel-2 only
       let scenes = collection === LANDSAT ? all.filter((s) => s.cloud_cover == null || s.cloud_cover < cloud) : all;
       // the server knows which pictures show the whole place at the same river level; it has no proposal for Landsat
-      const advised = collection === LANDSAT ? null : await api.getSuggestedPair({ region_id: activeRegion.id, collection, start: period.start, end: period.end }).catch(() => null);
+      const advised = collection === LANDSAT ? null : await api.getSuggestedPair({ region_id: activeRegion.id, collection, start: period.start, end: period.end, max_cloud: cloud }).catch(() => null);
       if (mine !== asked.current) return;
       const chosen = advised?.before && advised.after ? ([advised.before, advised.after] as CatalogScene[]) : null;
       if (chosen) scenes = [...scenes, ...chosen.filter((s) => !scenes.some((known) => known.id === s.id))];

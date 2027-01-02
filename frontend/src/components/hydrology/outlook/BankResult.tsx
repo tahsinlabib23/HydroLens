@@ -9,7 +9,7 @@ import { More } from '../More';
 import { BankContext } from './BankContext';
 import { lineLength, type BankForecast, type BankHorizon, type BankRow } from './bankLine';
 import { NoForecast } from './NoForecast';
-import { count, horizonName, levelName, metres, periodName } from './words';
+import { count, dueName, levelName, metres, periodName } from './words';
 
 /** The result in words: what may happen, how sure that is, and why there is sometimes no forecast. */
 export function BankResult({ result, forecast, years, months }: { result: any; forecast: BankForecast | null; years: BankRow[]; months: BankRow[] }) {
@@ -23,11 +23,13 @@ export function BankResult({ result, forecast, years, months }: { result: any; f
   if (!forecast) return <NoForecast result={result} rows={[...years, ...months]} />;
   const after = [...years, ...months].filter((r) => r.period.slice(0, 4) > forecast.lastPeriod.slice(0, 4) && r.kind !== 'unseen');
   const drowned = after.length > 0 && after.filter((r) => r.kind === 'water').length > after.length / 2;
-  const year = forecast.horizons.find((h) => h.years === 1) ?? forecast.horizons[0];
+  // what is over by now is no outlook any more
+  const ahead = forecast.horizons.filter((h) => !h.passed);
+  const year = ahead.find((h) => h.years >= 1) ?? ahead[0];
 
   return (
     <div>
-      {forecast.old ? (
+      {forecast.old || !year ? (
         <>
           <p className="text-xl font-extrabold leading-snug tracking-[-0.01em] text-foam">{say(`The last clear bank on this line is from ${periodName(forecast.lastPeriod)}`, `এই রেখায় শেষ স্পষ্ট তীর দেখা গেছে ${periodName(forecast.lastPeriod)} সালে`)}</p>
           <p className="mt-2.5 text-[15px] leading-relaxed text-mist">
@@ -39,7 +41,7 @@ export function BankResult({ result, forecast, years, months }: { result: any; f
         </>
       ) : forecast.givesDistance ? (
         <>
-          <p className="text-xl font-extrabold leading-snug tracking-[-0.01em] text-foam">{shiftWords(year)}</p>
+          <p className="text-xl font-extrabold leading-snug tracking-[-0.01em] text-foam">{shiftWords(year, forecast.lastPeriod)}</p>
           {Math.abs(year.shift) >= 5 && <p className="mt-1 text-[15px] text-sand">{say(`That is ${lengthLike(year.shift)}.`, `এটি ${lengthLike(year.shift, 'bn')}।`)}</p>}
           <p className="mt-2.5 text-[15px] leading-relaxed text-mist">{say(`Counted from the last clear bank, ${periodName(forecast.lastPeriod)}. The real place can lie anywhere in the range below.`, `শেষ স্পষ্ট তীর থেকে গোনা, ${periodName(forecast.lastPeriod)}। আসল অবস্থান নিচের সীমার যেকোনো জায়গায় হতে পারে।`)}</p>
         </>
@@ -75,12 +77,12 @@ export function BankResult({ result, forecast, years, months }: { result: any; f
   );
 }
 
-function shiftWords(h: BankHorizon): string {
-  const when = horizonName(h);
-  if (Math.abs(h.shift) < 5) return say(`In ${when} the bank may stand about where it is now`, `${when} পরে তীর প্রায় এখনকার জায়গাতেই থাকতে পারে`);
+function shiftWords(h: BankHorizon, lastPeriod: string): string {
+  const when = dueName(h, lastPeriod);
+  if (Math.abs(h.shift) < 5) return say(`Around ${when} the bank may stand about where it was last seen`, `${when} নাগাদ তীর প্রায় শেষ দেখা জায়গাতেই থাকতে পারে`);
   return h.shift > 0
-    ? say(`In ${when} the bank may stand about ${metres(h.shift)} further into the land`, `${when} পরে তীর প্রায় ${metres(h.shift)} মাটির ভেতরে সরে আসতে পারে`)
-    : say(`In ${when} the bank may stand about ${metres(h.shift)} further out in the river`, `${when} পরে তীর প্রায় ${metres(h.shift)} নদীর দিকে সরে যেতে পারে`);
+    ? say(`Around ${when} the bank may stand about ${metres(h.shift)} further into the land`, `${when} নাগাদ তীর প্রায় ${metres(h.shift)} মাটির ভেতরে সরে আসতে পারে`)
+    : say(`Around ${when} the bank may stand about ${metres(h.shift)} further out in the river`, `${when} নাগাদ তীর প্রায় ${metres(h.shift)} নদীর দিকে সরে যেতে পারে`);
 }
 
 /** The answer for listening: one sentence for each time ahead. */
@@ -88,7 +90,8 @@ function spoken(forecast: BankForecast): string {
   const check = say('Check on the ground.', 'মাঠে যাচাই করুন।');
   if (forecast.old) return say(`The last clear bank on this line is from ${periodName(forecast.lastPeriod)}. That is too long ago for a forecast. ${check}`, `এই রেখায় শেষ স্পষ্ট তীর দেখা গেছে ${periodName(forecast.lastPeriod)} সালে। এত পুরোনো তথ্যে পূর্বাভাস দেওয়া যায় না। ${check}`);
   if (!forecast.givesDistance) return say(`The distance cannot be predicted on this river. That does not mean the bank is safe. ${check}`, `এই নদীতে দূরত্ব অনুমান করা যায় না। এর মানে তীর নিরাপদ নয়। ${check}`);
-  return [...forecast.horizons.map((h) => `${shiftWords(h)}${say('.', '।')}`), check].join(' ');
+  const counted = say(`Counted from the last clear bank, ${periodName(forecast.lastPeriod)}.`, `শেষ স্পষ্ট তীর থেকে গোনা, ${periodName(forecast.lastPeriod)}।`);
+  return [...forecast.horizons.filter((h) => !h.passed).map((h) => `${shiftWords(h, forecast.lastPeriod)}${say('.', '।')}`), counted, check].join(' ');
 }
 
 function Ranges({ forecast, result }: { forecast: BankForecast; result: any }) {
@@ -102,8 +105,8 @@ function Ranges({ forecast, result }: { forecast: BankForecast; result: any }) {
         const again = h !== forecast.horizons[0] && Math.abs(h.shift) < 5 && Math.abs(forecast.horizons[0].shift) < 5;
         const homes = h.raw.exposure?.available && !again ? h.raw.exposure : null;
         return (
-          <div key={h.label} className="grid grid-cols-[5.5rem_minmax(0,1fr)] gap-4 border-b border-hair py-3.5">
-            <dt className="text-[15px] font-bold text-foam">{say(`In ${horizonName(h)}`, `${horizonName(h)} পরে`)}</dt>
+          <div key={h.label} className="grid grid-cols-[7rem_minmax(0,1fr)] gap-4 border-b border-hair py-3.5">
+            <dt className="text-[15px] font-bold text-foam">{dueName(h, forecast.lastPeriod)}{h.passed && <span className="block text-xs font-normal text-haze">{say('already past', 'সময় পেরিয়ে গেছে')}</span>}</dt>
             <dd className="text-sm leading-relaxed text-mist">
               {low !== null && high !== null && (
                 <span className="block text-foam">
@@ -126,8 +129,8 @@ function Ranges({ forecast, result }: { forecast: BankForecast; result: any }) {
               {homes && (
                 <span className="mt-1 block">
                   {say(
-                    `${Math.abs(h.shift) < 5 ? 'Within about 220 m of the bank there now' : 'Between the bank and that place, and up to about 220 m around'}: ${count(homes.buildings, 'building')}, about ${count(roundPeople(Number(homes.estimated_residents ?? 0)), 'person', 'people')}, ${count(homes.schools, 'school')}, ${count(homes.hospitals_clinics, 'clinic')}, ${homes.road_km ?? 0} km of road (${levelName(homes.risk_tier)} risk)`,
-                    `${Math.abs(h.shift) < 5 ? 'এখনকার তীরের প্রায় ২২০ মিটারের মধ্যে' : 'তীর ও ওই জায়গার মাঝে এবং আশপাশের প্রায় ২২০ মিটারে'}: ${homes.buildings ?? 0}টি ভবন, প্রায় ${roundPeople(Number(homes.estimated_residents ?? 0))} জন মানুষ, ${homes.schools ?? 0}টি স্কুল, ${homes.hospitals_clinics ?? 0}টি ক্লিনিক, ${homes.road_km ?? 0} কিমি রাস্তা (ঝুঁকি ${levelName(homes.risk_tier)})`,
+                    `${Math.abs(h.shift) < 5 ? 'Within about 220 m of the bank as last seen' : 'Between the bank and that place, and up to about 220 m around'}: ${count(homes.buildings, 'building')}, about ${count(roundPeople(Number(homes.estimated_residents ?? 0)), 'person', 'people')}, ${count(homes.schools, 'school')}, ${count(homes.hospitals_clinics, 'clinic')}, ${homes.road_km ?? 0} km of road (${levelName(homes.risk_tier)} risk)`,
+                    `${Math.abs(h.shift) < 5 ? 'শেষ দেখা তীরের প্রায় ২২০ মিটারের মধ্যে' : 'তীর ও ওই জায়গার মাঝে এবং আশপাশের প্রায় ২২০ মিটারে'}: ${homes.buildings ?? 0}টি ভবন, প্রায় ${roundPeople(Number(homes.estimated_residents ?? 0))} জন মানুষ, ${homes.schools ?? 0}টি স্কুল, ${homes.hospitals_clinics ?? 0}টি ক্লিনিক, ${homes.road_km ?? 0} কিমি রাস্তা (ঝুঁকি ${levelName(homes.risk_tier)})`,
                   )}
                 </span>
               )}
@@ -146,16 +149,17 @@ function RadarBank({ radar, forecast }: { radar: any; forecast: BankForecast }) 
   const [from, to] = String(radar.window ?? '').split(' to ');
   const seenIn = to ? dateRange(from, to) : from;
   // the server names a direction from 15 m on, but that is still within the error
+  const season = /^\d{4}/.exec(from)?.[0] ?? '';
   const clear = Math.abs(Number(radar.change_since_last_optical_m)) >= 30;
   const cut = clear && radar.direction === 'retreat_toward_land';
   return (
     <div className="mt-6 border-l-2 border-place py-1 pl-4">
       <p className="text-[15px] font-bold text-foam">
         {cut
-          ? say(`After this monsoon the bank stands ${moved} further into the land`, `এই বর্ষার পর তীর ${moved} মাটির ভেতরে সরে এসেছে`)
+          ? say(`After the ${season} monsoon the bank stood ${moved} further into the land`, `${season} সালের বর্ষার পর তীর ${moved} মাটির ভেতরে সরে এসেছে`)
           : clear && radar.direction === 'accretion_toward_water'
-            ? say(`After this monsoon the land reaches ${moved} further out`, `এই বর্ষার পর মাটি নদীর দিকে ${moved} এগিয়েছে`)
-            : say('This monsoon did not move the bank clearly', 'এই বর্ষায় তীরের স্পষ্ট নড়াচড়া নেই')}
+            ? say(`After the ${season} monsoon the land reached ${moved} further out`, `${season} সালের বর্ষার পর মাটি নদীর দিকে ${moved} এগিয়েছে`)
+            : say(`The ${season} monsoon did not move the bank clearly`, `${season} সালের বর্ষায় তীরের স্পষ্ট নড়াচড়া নেই`)}
       </p>
       <p className="mt-1 text-sm leading-relaxed text-mist">
         {say(

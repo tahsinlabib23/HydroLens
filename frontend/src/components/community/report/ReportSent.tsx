@@ -101,7 +101,14 @@ export function ReportWaiting({ report }: { report: SentReport }) {
           {kindName(report.category)}
           {place && <span className="font-medium text-mist"> · {place}</span>}
         </p>
-        <p className="mt-3 text-sm leading-relaxed text-foam">{say('There is no connection, so your report has not been sent yet.', 'এখন সংযোগ নেই, তাই আপনার রিপোর্ট এখনো পাঠানো হয়নি।')}</p>
+        {report.code ? (
+          <p className="mt-3 text-sm leading-relaxed text-foam">
+            {say('Your report has arrived. Only the photo could not be sent yet. Code of the report:', 'আপনার রিপোর্ট পৌঁছেছে। শুধু ছবিটি এখনো পাঠানো যায়নি। রিপোর্টের কোড:')}{' '}
+            <strong translate="no" className="select-all font-mono">{report.code}</strong>
+          </p>
+        ) : (
+          <p className="mt-3 text-sm leading-relaxed text-foam">{say('The server cannot be reached, so your report has not been sent yet.', 'সার্ভারে পৌঁছানো যাচ্ছে না, তাই আপনার রিপোর্ট এখনো পাঠানো হয়নি।')}</p>
+        )}
         <p className="mt-2 text-sm leading-relaxed text-mist">
           {say('It goes out by itself when you open HydroLens here with a connection. Until then only this device has it.', 'এখানে সংযোগসহ HydroLens খুললে এটি নিজেই চলে যাবে। তার আগ পর্যন্ত এটি শুধু এই যন্ত্রে আছে।')}
         </p>

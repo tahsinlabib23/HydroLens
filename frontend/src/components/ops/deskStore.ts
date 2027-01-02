@@ -1,4 +1,5 @@
 import { useSyncExternalStore } from 'react';
+import type { FieldSpot } from '../../api/client';
 import type { CaseStep } from './cases/caseSteps.ts';
 
 export type DeskPart = 'cases' | 'visits' | 'log' | 'duties' | 'accounts';
@@ -26,6 +27,20 @@ export interface NewCaseDraft {
   areaHa: number | null;
   /** the satellite check goes into the file too */
   withCheck: boolean;
+  /** the satellite check the marked spot belongs to */
+  checkId: string | null;
+  /** the words a field report put into the note; what stands before them was typed */
+  reportNote: string;
+}
+
+/** A visit to a spot of a check sheet that is being written down. */
+export interface VisitDraft {
+  code: string;
+  spot: FieldSpot | null;
+  outcome: string;
+  /** empty: today */
+  day: string;
+  note: string;
 }
 
 interface Desk {
@@ -42,10 +57,16 @@ interface Desk {
   district: string;
   openCase: string | null;
   newCase: NewCaseDraft | null;
+  visit: VisitDraft;
   drafts: Record<string, CaseDraft>;
 }
 
-const EMPTY: Desk = { owner: null, ended: false, part: 'cases', everywhere: true, step: null, agency: '', district: '', openCase: null, newCase: null, drafts: {} };
+export const NO_VISIT: VisitDraft = { code: '', spot: null, outcome: '', day: '', note: '' };
+
+const EMPTY: Desk = { owner: null, ended: false, part: 'cases', everywhere: true, step: null, agency: '', district: '', openCase: null, newCase: null, visit: NO_VISIT, drafts: {} };
+
+/** A list that shows all cases, so that the one that is opened is surely in it. */
+export const ALL_CASES = { step: null, agency: '', district: '' } as const;
 
 /**
  * What lies on the desk. It is kept outside the screen, so that a look at the map or a login that has run out does not

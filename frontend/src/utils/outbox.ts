@@ -1,5 +1,7 @@
 import { useSyncExternalStore } from 'react';
-import { api, isOffline } from '../api/client';
+import { api } from '../api/client';
+import { errorText } from './errors.ts';
+import { afterFailure } from './sendTurn.ts';
 
 /** A report waiting on this device for a connection. `key` is its secret: sent twice, it is still stored once. */
 export interface WaitingReport {
@@ -9,9 +11,18 @@ export interface WaitingReport {
   payload: Record<string, any>;
   photo: File | null;
   savedAt: string;
+  /** the server has the words already; only the photo is still here */
+  savedId?: string;
   /** why the server refused it; it is not sent again by itself */
   problem?: string;
+  /** the server's short code and status for it, so that the words follow the language of the page */
+  problemCode?: string;
+  problemStatus?: number;
+  /** how often the server failed on this one */
+  tries?: number;
 }
+
+export const problemOf = (report: WaitingReport) => (report.problemCode ? errorText(report.problemCode, report.problemStatus) : report.problem);
 
 const codeOf = (id: string) => id.slice(0, 8).toUpperCase();
 
@@ -22,10 +33,15 @@ function store<T>(mode: IDBTransactionMode, work: (s: IDBObjectStore) => IDBRequ
     opening.onerror = () => reject(opening.error);
     opening.onsuccess = () => {
       const db = opening.result;
-      const tx = db.transaction('outbox', mode);
-      const request = work(tx.objectStore('outbox'));
-      tx.oncomplete = () => { db.close(); resolve(request.result); };
-      tx.onerror = tx.onabort = () => { db.close(); reject(tx.error); };
+      try {
+        const tx = db.transaction('outbox', mode);
+        const request = work(tx.objectStore('outbox'));
+        tx.oncomplete = () => { db.close(); resolve(request.result); };
+        tx.onerror = tx.onabort = () => { db.close(); reject(tx.error); };
+      } catch (error) { // a browser that cannot store a photo, or a damaged store, throws here
+        db.close();
+        reject(error);
+      }
     };
   });
 }
@@ -37,22 +53,45 @@ async function reload() {
   listeners.forEach((f) => f());
 }
 
+// another tab may keep, send or delete a report
+const tabs = 'BroadcastChannel' in globalThis ? new BroadcastChannel('hydrolens-outbox') : null;
+const readQuietly = () => void reload().catch(() => {});
+
 function subscribe(f: () => void) {
   listeners.add(f);
-  if (listeners.size === 1) reload().catch(() => {});
-  return () => { listeners.delete(f); };
+  if (listeners.size === 1) {
+    readQuietly();
+    if (tabs) tabs.onmessage = readQuietly;
+  }
+  return () => {
+    listeners.delete(f);
+    if (!listeners.size && tabs) tabs.onmessage = null;
+  };
 }
 export const useWaitingReports = () => useSyncExternalStore(subscribe, () => waiting);
 
 export async function keepForLater(report: WaitingReport) {
   await store('readwrite', (s) => s.put(report));
+  tabs?.postMessage('changed');
   await reload();
 }
 
 export async function forget(key: string) {
   await store('readwrite', (s) => s.delete(key));
+  tabs?.postMessage('changed');
   await reload();
 }
+
+/** The report as it is now: the person, or another tab, may have deleted it since the list was read. */
+const stillHere = (key: string) => store<WaitingReport | undefined>('readonly', (s) => s.get(key));
+/** Writes only over a report that is still there, so that a deleted one does not come back. */
+async function note(key: string, part: Partial<WaitingReport>) {
+  const now = await stillHere(key);
+  if (now) await keepForLater({ ...now, ...part });
+}
+
+/** A person wants a refused report to be tried once more. */
+export const sendAgain = (key: string) => note(key, { problem: undefined, problemCode: undefined, problemStatus: undefined, tries: 0 });
 
 /** Secrets and names are made here; randomUUID needs https, getRandomValues does not. */
 export const newKey = () => Array.from(crypto.getRandomValues(new Uint8Array(24)), (b) => b.toString(16).padStart(2, '0')).join('');
@@ -80,24 +119,34 @@ export interface SentReport { code: string; photoRefused: boolean }
 async function sendAll(): Promise<SentReport[]> {
   const sent: SentReport[] = [];
   await reload();
-  for (const report of waiting) {
-    if (report.problem) continue;
+  for (const { key } of waiting) {
+    const report = await stillHere(key);
+    if (!report || report.problem) continue;
     try {
       let photoRefused = false;
-      const { id } = await api.createObservation(report.regionId, { ...report.payload, send_key: report.key });
-      if (report.photo) {
+      let id = report.savedId;
+      if (!id) {
+        id = (await api.createObservation(report.regionId, { ...report.payload, send_key: key })).id;
+        rememberReport(id);
+        // the words are not sent again with every try of the photo: each sending counts against the limit
+        if (report.photo) await note(key, { savedId: id });
+      }
+      if (report.photo && (await stillHere(key))) {
         try {
-          await api.uploadObservationPhoto(id, report.photo);
+          await api.uploadObservationPhoto(id, report.photo, key);
         } catch (err: any) {
-          if (isOffline(err) || err.status === 429) throw err; // the report is stored; the photo follows later
+          if (afterFailure(err) !== 'problem') throw err; // the report is stored; the photo follows later
           photoRefused = err.status !== 409; // 409: it arrived the first time
         }
       }
       sent.push({ code: rememberReport(id), photoRefused });
-      await forget(report.key);
+      await forget(key);
     } catch (err: any) {
-      if (isOffline(err) || err.status === 429) break;
-      await keepForLater({ ...report, problem: err.message });
+      // one report on which the server fails must not hold up the others, and is not given up at the first failure
+      const next = afterFailure(err, report.tries);
+      if (next === 'stop') break;
+      if (next === 'later') await note(key, { tries: (report.tries ?? 0) + 1 });
+      else await note(key, { problem: err.message, problemCode: err.code, problemStatus: err.status });
     }
   }
   return sent;

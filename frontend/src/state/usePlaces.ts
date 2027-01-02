@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { api } from '../api/client';
+import { api, ApiError } from '../api/client';
 import type { ModuleId, RegionItem } from '../types/canalwatch';
 import { toBnDigits } from '../utils/format';
 import { placeInLanguage, type UiLang } from '../utils/i18n';
@@ -15,8 +15,11 @@ export interface PlaceOption {
   label: string;
 }
 
-/** The watched places, from the server, and the places this browser scanned itself. */
-export function usePlaces(lang: UiLang) {
+/** What became of a place in the address that the public list does not have (a scan that no official has approved yet). */
+type Lookup = { id: string; state: 'missing' | 'error' };
+
+/** The watched places, from the server, the places this browser scanned itself, and the one the address asks for. */
+export function usePlaces(lang: UiLang, wanted: string) {
   const saved = useRemote<RegionItem[]>('places', api.getRegions);
   const [added, setAdded] = useState<RegionItem[]>([]);
 
@@ -36,8 +39,9 @@ export function usePlaces(lang: UiLang) {
       });
   }, [regions, lang]);
 
-  const addPlace = useCallback((region: RegionItem) => {
-    if (region.aoi_source === 'visitor_scan') rememberScan(region.id);
+  /** `own`: this browser scanned it, so it is remembered for the next visit. */
+  const addPlace = useCallback((region: RegionItem, own = true) => {
+    if (own && region.aoi_source === 'visitor_scan') rememberScan(region.id);
     setAdded((list) => [...list.filter((r) => r.id !== region.id), region]);
   }, []);
 
@@ -55,7 +59,27 @@ export function usePlaces(lang: UiLang) {
     };
   }, [listed, addPlace]);
 
-  return { regions, placeOptions, placesState: saved.state, placesMessage: saved.message, reloadPlaces: saved.reload, addPlace };
+  // a link to a place that is not in the list: the server may still know it
+  const isHere = regions.some((r) => r.id === wanted);
+  const [lookup, setLookup] = useState<Lookup | null>(null);
+  const [turn, setTurn] = useState(0);
+  useEffect(() => {
+    if (!listed || isHere) return;
+    let dropped = false;
+    setLookup(null);
+    api.getRegion(wanted).then(
+      // not through addPlace: it is not this browser's own scan
+      (region) => !dropped && setAdded((list) => [...list.filter((r) => r.id !== region.id), region]),
+      (error: unknown) => !dropped && setLookup({ id: wanted, state: error instanceof ApiError && error.status >= 400 && error.status < 500 && error.status !== 429 ? 'missing' : 'error' }),
+    );
+    return () => {
+      dropped = true;
+    };
+  }, [listed, isHere, wanted, turn]);
+  /** null: the place of the address is here, or the list is not. 'asking': the server is being asked about it. */
+  const wantedPlace = !listed || isHere ? null : lookup?.id === wanted ? lookup.state : 'asking';
+
+  return { wantedPlace, askForPlaceAgain: useCallback(() => setTurn((n) => n + 1), []), regions, placeOptions, placesState: saved.state, placesMessage: saved.message, reloadPlaces: saved.reload, addPlace };
 }
 
 /** The place to open for a module: its flagship, or else its first place. */

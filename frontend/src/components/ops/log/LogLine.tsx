@@ -2,10 +2,10 @@ import { say } from '../../../i18n/localise';
 import { bdDateTime } from '../../../utils/format';
 import { roleName } from '../../account/roles.ts';
 import { fileNumber } from '../cases/caseSteps.ts';
-import { changeDesk } from '../deskStore.ts';
+import { ALL_CASES, changeDesk } from '../deskStore.ts';
 import { whatHappened, type LogEntry } from './logText.ts';
 
-const openCase = (id: string) => changeDesk({ part: 'cases', openCase: id, step: null, everywhere: true });
+const openCase = (id: string) => changeDesk({ part: 'cases', openCase: id, ...ALL_CASES, everywhere: true });
 
 /** One line of the log. On a phone the case and the person stand under the sentence. */
 export function LogLine({ entry, places, titles }: { entry: LogEntry; places: Map<string, string>; titles: Map<string, string> }) {

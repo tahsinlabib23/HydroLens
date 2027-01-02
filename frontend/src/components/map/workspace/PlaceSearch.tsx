@@ -34,8 +34,8 @@ const kindName = (kind = ''): string =>
   })[kind] ?? '';
 
 /** Finds a place, river or canal by its English or Bangla name, and starts the check of any other spot. */
-export function PlaceSearch({ map }: { map: RefObject<BangladeshMapHandle> }) {
-  const { selectPlace, viewPlace, viewedPlace, startDrawing, lang } = useWorkspace();
+export function PlaceSearch({ map, names }: { map: RefObject<BangladeshMapHandle>; names: 'asking' | 'here' | 'failed' }) {
+  const { selectPlace, viewPlace, viewedPlace, startDrawing, lang, activeRegionId } = useWorkspace();
   const phone = usePhone();
   const [query, setQuery] = useState('');
   const [results, setResults] = useState<SearchRegionResult[]>([]);
@@ -60,7 +60,7 @@ export function PlaceSearch({ map }: { map: RefObject<BangladeshMapHandle> }) {
     setOpen(Boolean(text.trim()));
   };
   const choose = (item: SearchRegionResult) => {
-    setQuery(item.name);
+    setQuery(item.kind === 'pilot' ? '' : item.name);
     setOpen(false);
     field.current?.blur();
     // a place without saved checks is shown on the country map, not under the open place's results
@@ -92,7 +92,11 @@ export function PlaceSearch({ map }: { map: RefObject<BangladeshMapHandle> }) {
   // the name of a place that is no longer shown should not stay in the field
   useEffect(() => {
     if (!viewedPlace) setQuery('');
-  }, [viewedPlace]);
+  }, [viewedPlace, activeRegionId]);
+  // typed before the names had arrived: look again
+  useEffect(() => {
+    if (names === 'here' && query.trim() && open) setResults(map.current?.search(query, MOST) || []);
+  }, [names]);
   // names are in the page language
   useEffect(() => look(''), [lang]);
 
@@ -142,9 +146,13 @@ export function PlaceSearch({ map }: { map: RefObject<BangladeshMapHandle> }) {
         <div className="glass sheet-in absolute inset-x-0 top-[calc(100%+8px)] z-10 max-h-[min(420px,56dvh)] overflow-y-auto overscroll-contain rounded-2xl !bg-[rgba(8,24,27,0.95)] p-1.5 shadow-dock">
           {flat.length === 0 && (
             <p className="px-3 py-2.5 text-sm leading-relaxed text-mist">
-              {say(
-                'No place or river found with that name. Try another spelling, in English or Bangla, or choose one of the watched places.',
-                'এই নামে কোনো এলাকা বা নদী পাওয়া যায়নি। অন্য বানানে (বাংলা বা ইংরেজি) চেষ্টা করুন, অথবা নজরদারির জায়গা থেকে একটি বাছুন।',
+              {names === 'asking'
+                ? say('The names of rivers and places are still loading…', 'নদী ও এলাকার নাম এখনো আনা হচ্ছে…')
+                : names === 'failed'
+                  ? say('The names of rivers and places could not be loaded, so only the watched places can be found now.', 'নদী ও এলাকার নাম আনা যায়নি, তাই এখন শুধু নজরদারির জায়গা খোঁজা যাচ্ছে।')
+                  : say(
+                'No place, river or canal found with that name. Try another spelling, in English or Bangla, or choose one of the watched places.',
+                'এই নামে কোনো এলাকা, নদী বা খাল পাওয়া যায়নি। অন্য বানানে (বাংলা বা ইংরেজি) চেষ্টা করুন, অথবা নজরদারির জায়গা থেকে একটি বাছুন।',
               )}
             </p>
           )}

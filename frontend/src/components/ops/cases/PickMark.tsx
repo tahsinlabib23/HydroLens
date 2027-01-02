@@ -15,7 +15,7 @@ const MORE = 12;
 
 /** The marked spots of the open satellite check, largest first. Choosing one fills in place, area and kind. */
 export function PickMark({ draft, marks, waiting }: { draft: NewCaseDraft; marks: Spot[]; waiting: boolean }) {
-  const { goTo } = useWorkspace();
+  const { goTo, selectedAnalysisId } = useWorkspace();
   const [most, setMost] = useState(FIRST);
   if (waiting) return <Waiting className="mt-5">{say('Fetching the marked spots…', 'চিহ্নিত জায়গা আনা হচ্ছে…')}</Waiting>;
   if (!marks.length)
@@ -32,10 +32,10 @@ export function PickMark({ draft, marks, waiting }: { draft: NewCaseDraft; marks
       <legend className="sr-only">{say('Marked spot', 'চিহ্নিত জায়গা')}</legend>
       <div className="grid grid-cols-1 gap-x-5 sm:grid-cols-2">
         {marks.slice(0, most).map((mark) => {
-          const on = draft.picked === String(mark.index);
+          const on = draft.picked === String(mark.index) && draft.checkId === selectedAnalysisId;
           return (
             <label key={mark.index} className={`flex cursor-pointer items-center gap-3 border-b py-2 transition-colors duration-200 has-[:focus-visible]:outline has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-accent-text ${on ? 'border-sand bg-sand-soft' : 'border-hair hover:bg-white/[0.04]'}`}>
-              <input type="radio" name="marked-spot" checked={on} onChange={() => changeDesk({ newCase: fromMark(draft, mark, insideOf(mark)) })} className="sr-only" />
+              <input type="radio" name="marked-spot" checked={on} onChange={() => changeDesk({ newCase: fromMark(draft, mark, insideOf(mark), selectedAnalysisId) })} className="sr-only" />
               <SpotPicture spot={mark} size={56} />
               <span className="min-w-0">
                 <span className="flex items-center gap-2 text-xs text-mist">

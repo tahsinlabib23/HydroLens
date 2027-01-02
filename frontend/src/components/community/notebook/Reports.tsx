@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { PenLine } from 'lucide-react';
 import { say } from '../../../i18n/localise';
 import { useWorkspace } from '../../../state/Workspace';
@@ -11,8 +11,8 @@ import { kindName } from '../reportKinds';
 import { MarginDate, Row } from './Page';
 import { ReportEntry } from './ReportEntry';
 
-/** useMapLayers asks for this many. */
-const MOST = 50;
+/** The server gives no more at once, and useMapLayers asks for this many. */
+const MOST = 200;
 const FIRST_SHOWN = 8;
 
 export const seenAt = (report: ObservationItem) => report.observed_at || report.created_at;
@@ -21,11 +21,25 @@ export const entryId = (report: { id: string }) => `report-${report.id}`;
 /** Newest first by the day it was seen; the server sorts by the day it was sent. */
 export const newestFirst = (reports: ObservationItem[]) => [...reports].sort((a, b) => Date.parse(seenAt(b)) - Date.parse(seenAt(a)));
 
-export function Reports({ onPoint }: { onPoint: (id: string | null) => void }) {
+/** `wanted`: a report that was pressed on the picture; a new object each time. */
+export function Reports({ onPoint, wanted }: { onPoint: (id: string | null) => void; wanted: { id: string } | null }) {
   const { activeRegion, observations, observationsState, observationsMessage, reloadObservations, openDialog } = useWorkspace();
   const official = useCan('upazila_reviewer');
   const [kind, setKind] = useState<string | null>(null);
   const [all, setAll] = useState(false);
+  useEffect(() => {
+    if (!wanted) return;
+    setKind(null);
+    setAll(true);
+    // after the whole list has been drawn
+    const frame = requestAnimationFrame(() => {
+      const entry = document.getElementById(entryId(wanted));
+      const calm = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+      entry?.scrollIntoView({ behavior: calm ? 'auto' : 'smooth', block: 'center' });
+      entry?.focus({ preventScroll: true });
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [wanted]);
 
   if (!observations.length && observationsState !== 'ready') {
     return (
@@ -85,7 +99,7 @@ export function Reports({ onPoint }: { onPoint: (id: string | null) => void }) {
           const newDay = day !== lastDay;
           lastDay = day;
           return (
-            <li key={report.id} id={entryId(report)} onMouseEnter={() => onPoint(report.id)} onMouseLeave={() => onPoint(null)} onFocus={() => onPoint(report.id)} onBlur={() => onPoint(null)} className="group scroll-mt-28">
+            <li key={report.id} id={entryId(report)} tabIndex={-1} onMouseEnter={() => onPoint(report.id)} onMouseLeave={() => onPoint(null)} onFocus={() => onPoint(report.id)} onBlur={() => onPoint(null)} className="group scroll-mt-28 rounded-lg">
               <Row className="group-[:not(:first-child)]:pt-9" margin={newDay ? <MarginDate text={day} /> : <span className="sr-only">{day}</span>}>
                 <div className="border-b border-hair pb-9 group-last:border-0 group-last:pb-0">
                   <ReportEntry report={report} official={official} onReviewed={reloadObservations} />
@@ -102,7 +116,7 @@ export function Reports({ onPoint }: { onPoint: (id: string | null) => void }) {
               {say(`Show all ${sorted.length}`, `সব ${sorted.length}টি দেখুন`)}
             </button>
           )}
-          {all && observations.length >= MOST && <p className="text-xs text-haze">{say(`The latest ${MOST} reports.`, `সর্বশেষ ${MOST}টি রিপোর্ট।`)}</p>}
+          {observations.length >= MOST && <p className="mt-2 text-xs text-haze">{say(`Only the latest ${MOST} reports of this place are listed.`, `এই এলাকার শুধু সর্বশেষ ${MOST}টি রিপোর্ট দেখানো হচ্ছে।`)}</p>}
         </Row>
       )}
     </div>

@@ -1,9 +1,9 @@
 import { useState } from 'react';
-import { CloudOff, Trash2 } from 'lucide-react';
+import { CloudOff, RotateCw, Trash2 } from 'lucide-react';
 import { say } from '../../../i18n/localise';
 import { useWorkspace } from '../../../state/Workspace';
 import { bdDateTime, longDate } from '../../../utils/format';
-import { forget, type WaitingReport } from '../../../utils/outbox';
+import { forget, problemOf, sendAgain, type WaitingReport } from '../../../utils/outbox';
 import { inOneLanguage, kindName } from '../reportKinds';
 import { Row } from './Page';
 
@@ -34,11 +34,12 @@ function Waiting({ report }: { report: WaitingReport }) {
       <p className="mt-1 whitespace-pre-wrap break-words text-sm text-mist">{inOneLanguage(String(report.payload.note ?? ''))}</p>
       <p className="tabular mt-1 text-xs text-haze">
         {say('Written', 'লেখা হয়েছে')} {longDate(report.savedAt)}, {bdDateTime(report.savedAt).slice(11)}
-        {report.photo && `, ${say('with a photo', 'ছবিসহ')}`}
+        {report.photo && !report.savedId && `, ${say('with a photo', 'ছবিসহ')}`}
       </p>
+      {report.savedId && <p className="mt-2 text-sm leading-relaxed text-foam">{say('The report has arrived. Only its photo is still waiting here.', 'রিপোর্টটি পৌঁছেছে। শুধু ছবিটি এখানে অপেক্ষায় আছে।')}</p>}
       {report.problem && (
         <p role="alert" className="mt-2 text-sm leading-relaxed text-loss-text">
-          {say('The server did not take it:', 'সার্ভার এটি নেয়নি:')} {report.problem}
+          {say('The server did not take it:', 'সার্ভার এটি নেয়নি:')} {problemOf(report)}
         </p>
       )}
       <div className="mt-2.5 flex flex-wrap gap-2">
@@ -52,10 +53,18 @@ function Waiting({ report }: { report: WaitingReport }) {
             </button>
           </>
         ) : (
-          <button type="button" onClick={() => setSure(true)} className="btn btn-sm btn-quiet !min-h-[40px]">
-            <Trash2 className="h-4 w-4" aria-hidden="true" />
-            {say('Delete', 'মুছুন')}
-          </button>
+          <>
+            {report.problem && (
+              <button type="button" onClick={() => void sendAgain(report.key)} className="btn btn-sm btn-light !min-h-[40px]">
+                <RotateCw className="h-4 w-4" aria-hidden="true" />
+                {say('Send again', 'আবার পাঠান')}
+              </button>
+            )}
+            <button type="button" onClick={() => setSure(true)} className="btn btn-sm btn-quiet !min-h-[40px]">
+              <Trash2 className="h-4 w-4" aria-hidden="true" />
+              {report.savedId ? say('Delete the photo', 'ছবিটি মুছুন') : say('Delete', 'মুছুন')}
+            </button>
+          </>
         )}
       </div>
     </li>

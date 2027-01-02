@@ -1,11 +1,12 @@
 import { useState } from 'react';
 import { MapPin } from 'lucide-react';
-import { api, type FieldSpot } from '../../api/client';
+import { api } from '../../api/client';
 import { say } from '../../i18n/localise';
 import { useRemote } from '../../state/useRemote';
 import { useWorkspace } from '../../state/Workspace';
 import { dhakaIsoDate, longDate } from '../../utils/format';
 import { useSending } from '../account/useSending';
+import { changeDesk, NO_VISIT, useDesk, type VisitDraft } from './deskStore.ts';
 import { Field } from '../ui/Field';
 import { Nothing, WhenReady } from '../ui/Notes';
 
@@ -16,29 +17,27 @@ export function FieldChecks() {
   const visits = useRemote('field-checks', api.getFieldChecks);
   const { busy, error, send } = useSending();
   const today = dhakaIsoDate(new Date().toISOString());
-  const [code, setCode] = useState('');
-  const [spot, setSpot] = useState<FieldSpot | null>(null);
-  const [outcome, setOutcome] = useState('');
-  const [day, setDay] = useState(today);
-  const [note, setNote] = useState('');
+  // kept on the desk: a look at the map, another tab or a login that ran out must not lose it
+  const { code, spot, outcome, note, day: chosenDay } = useDesk().visit;
+  const day = chosenDay || today;
+  const write = (part: Partial<VisitDraft>) => changeDesk(({ visit }) => ({ visit: { ...visit, ...part } }));
   const [saved, setSaved] = useState<string | null>(null);
 
   const find = () =>
     void send(async () => {
-      setSpot(null);
-      setOutcome('');
+      const wanted = code.trim().toUpperCase();
       setSaved(null);
-      setSpot(await api.getFieldSpot(code.trim().toUpperCase()));
+      // what was written about one spot does not belong to the next
+      if (wanted !== spot?.code) write({ ...NO_VISIT, code, day: chosenDay }); // but one round of visits is often one day
+      const found = await api.getFieldSpot(wanted);
+      write({ spot: found });
     });
   const save = () =>
     void send(async () => {
       if (!spot || !outcome) return;
       await api.addFieldCheck({ code: spot.code, outcome, checked_on: day, note: note.trim() || null });
       setSaved(spot.code);
-      setSpot(null);
-      setCode('');
-      setOutcome('');
-      setNote('');
+      changeDesk({ visit: { ...NO_VISIT, day: chosenDay } });
       score.reload();
       visits.reload();
     });
@@ -65,7 +64,7 @@ export function FieldChecks() {
           }}
         >
           <Field label={say('Code from the sheet', 'কাগজের কোড')} className="min-w-[180px] max-w-xs flex-1">
-            {(ids) => <input {...ids} value={code} onChange={(e) => setCode(e.target.value)} required maxLength={16} placeholder="B-7K3PQX" autoComplete="off" spellCheck={false} className="control font-mono uppercase" />}
+            {(ids) => <input {...ids} value={code} onChange={(e) => write({ code: e.target.value })} required maxLength={16} placeholder="B-7K3PQX" autoComplete="off" spellCheck={false} className="control font-mono uppercase" />}
           </Field>
           <button type="submit" disabled={busy} className={`btn ${spot ? 'btn-quiet' : 'btn-primary'}`}>
             {say('Find the spot', 'জায়গাটি খুঁজুন')}
@@ -104,15 +103,15 @@ export function FieldChecks() {
               <legend className="field-label">{say('What did you find?', 'কী দেখলেন?')}</legend>
               {spot.outcomes.map((o) => (
                 <label key={o.id} className={`flex min-h-[48px] cursor-pointer items-center gap-3.5 border-b px-1 py-2 text-[15px] transition-colors ${outcome === o.id ? 'border-sand bg-sand-soft text-foam' : 'border-hair text-mist hover:text-foam'}`}>
-                  <input type="radio" name="outcome" required checked={outcome === o.id} onChange={() => setOutcome(o.id)} className="h-5 w-5 shrink-0 accent-accent" />
+                  <input type="radio" name="outcome" required checked={outcome === o.id} onChange={() => write({ outcome: o.id })} className="h-5 w-5 shrink-0 accent-accent" />
                   {o[lang]}
                 </label>
               ))}
             </fieldset>
             <div className="mt-6 grid gap-5 sm:grid-cols-[190px_minmax(0,1fr)]">
-              <Field label={say('Date of the visit', 'দেখার তারিখ')}>{(ids) => <input {...ids} type="date" required value={day} max={today} onChange={(e) => setDay(e.target.value)} className="control" />}</Field>
+              <Field label={say('Date of the visit', 'দেখার তারিখ')}>{(ids) => <input {...ids} type="date" required value={day} max={today} onChange={(e) => write({ day: e.target.value })} className="control" />}</Field>
               <Field label={say('Note', 'মন্তব্য')} optional={say('only officials see it', 'শুধু কর্মকর্তারা দেখেন')}>
-                {(ids) => <input {...ids} value={note} maxLength={500} onChange={(e) => setNote(e.target.value)} className="control" />}
+                {(ids) => <input {...ids} value={note} maxLength={500} onChange={(e) => write({ note: e.target.value })} className="control" />}
               </Field>
             </div>
             <button type="submit" disabled={busy || !outcome} className="btn btn-primary mt-6">

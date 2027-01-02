@@ -43,6 +43,7 @@ export default function AreaStage() {
       <div className="relative mx-auto grid max-w-[1240px] gap-x-14 gap-y-12 px-5 pt-2 sm:px-8 lg:grid-cols-[minmax(0,360px)_minmax(0,1fr)]">
         <div>
           <AreaSearch
+            areaId={areaId}
             onOpen={openArea}
             onLocated={(answer) => {
               setLocated(answer);

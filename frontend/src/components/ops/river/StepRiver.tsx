@@ -28,49 +28,49 @@ export function StepRiver({
   row: number;
   ground?: 'fill-abyss' | 'fill-deep';
 }) {
-  const [box, width] = useWidth<HTMLOListElement>();
+  const [box, width] = useWidth<HTMLDivElement>();
   const down = width < ACROSS_FROM;
   const plan = useMemo(() => (width ? (down ? stepsDown(width, row) : stepsAcross(width, words)) : null), [width, down, row, words]);
   const passed = (step: CaseStep) => !now || step === now || (step !== 'false_alarm' && RIGHT_WAY.indexOf(step) < (now === 'false_alarm' ? 3 : RIGHT_WAY.indexOf(now)));
 
   return (
-    <ol ref={box} aria-label={label} className="relative" style={{ height: plan?.height ?? (down ? row * 5 : words + 104) }}>
+    <div ref={box} className="relative" style={{ height: plan?.height ?? (down ? row * 5 : words + 104) }}>
       {plan && (
         <>
-          <li role="presentation" className="contents">
-            <Drawing
-              width={width}
-              height={plan.height}
-              down={down}
-              ground={ground}
-              arms={[{ points: plan.main }, { points: plan.arm, dry: !passed('false_alarm') }]}
-              front={now ? plan.stops[now].front : undefined}
-            >
-              {STEPS.map((step) => {
-                const { x, y } = plan.stops[step];
-                if (step === now)
-                  return (
-                    <g key={step} className="fade-in">
-                      <circle cx={x} cy={y} r="12.5" className="fill-place" fillOpacity="0.25" />
-                      <circle cx={x} cy={y} r="7.5" className="fill-place stroke-foam" strokeWidth="2.4" />
-                    </g>
-                  );
-                return passed(step) ? (
-                  <circle key={step} cx={x} cy={y} r="4.6" className="fill-foam stroke-abyss" strokeWidth="1.6" />
-                ) : (
-                  <circle key={step} cx={x} cy={y} r="4.4" className="fill-abyss stroke-sand" strokeWidth="1.5" />
+          <Drawing
+            width={width}
+            height={plan.height}
+            down={down}
+            ground={ground}
+            arms={[{ points: plan.main }, { points: plan.arm, dry: !passed('false_alarm') }]}
+            front={now ? plan.stops[now].front : undefined}
+          >
+            {STEPS.map((step) => {
+              const { x, y } = plan.stops[step];
+              if (step === now)
+                return (
+                  <g key={step} className="fade-in">
+                    <circle cx={x} cy={y} r="12.5" className="fill-place" fillOpacity="0.25" />
+                    <circle cx={x} cy={y} r="7.5" className="fill-place stroke-foam" strokeWidth="2.4" />
+                  </g>
                 );
-              })}
-            </Drawing>
-          </li>
-          {STEPS.map((step) => (
-            <li key={step} aria-current={step === now ? 'step' : undefined} className="absolute" style={plan.stops[step].label}>
-              <p className={`text-sm font-bold leading-snug ${step === now ? 'text-place-text' : passed(step) ? 'text-foam' : 'text-haze'}`}>{stepName(step)}</p>
-              {lines[step] && <div className="mt-0.5 text-xs leading-relaxed text-mist">{lines[step]}</div>}
-            </li>
-          ))}
+              return passed(step) ? (
+                <circle key={step} cx={x} cy={y} r="4.6" className="fill-foam stroke-abyss" strokeWidth="1.6" />
+              ) : (
+                <circle key={step} cx={x} cy={y} r="4.4" className="fill-abyss stroke-sand" strokeWidth="1.5" />
+              );
+            })}
+          </Drawing>
+          <ol aria-label={label}>
+            {STEPS.map((step) => (
+              <li key={step} aria-current={step === now ? 'step' : undefined} className="absolute" style={plan.stops[step].label}>
+                <p className={`text-sm font-bold leading-snug ${step === now ? 'text-place-text' : passed(step) ? 'text-foam' : 'text-haze'}`}>{stepName(step)}</p>
+                {lines[step] && <div className="mt-0.5 text-xs leading-relaxed text-mist">{lines[step]}</div>}
+              </li>
+            ))}
+          </ol>
         </>
       )}
-    </ol>
+    </div>
   );
 }

@@ -45,7 +45,13 @@ export function BlockedCanal({ placeId, bbox, collection, wetlands }: { placeId:
     };
   }, [placeId, coord, result, outside, setScenario, tries]);
 
-  const choose = useCallback((spot: LngLat) => setScenario(spot), [setScenario]);
+  const choose = useCallback(
+    (spot: LngLat) => {
+      setError(null);
+      setScenario(spot);
+    },
+    [setScenario],
+  );
   const clear = () => {
     setError(null);
     setScenario(null);

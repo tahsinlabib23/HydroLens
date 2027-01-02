@@ -80,13 +80,13 @@ export function NextStep({ item, onChanged }: { item: OpsCase; onChanged: () => 
       {!closed && reviewer && (
         <div className="mt-5 grid gap-4 sm:grid-cols-2 md:grid-cols-1">
           <Field label={say('Officer in charge', 'দায়িত্বপ্রাপ্ত কর্মকর্তা')}>
-            {(ids) => <input {...ids} value={officer} maxLength={120} autoComplete="off" onChange={(e) => write({ officer: e.target.value })} className="control" />}
+            {(ids) => <input {...ids} readOnly={busy} value={officer} maxLength={120} autoComplete="off" onChange={(e) => write({ officer: e.target.value })} className="control" />}
           </Field>
-          <Field label={say('Responsible agency', 'দায়িত্বপ্রাপ্ত সংস্থা')}>{(ids) => <AgencySelect {...ids} value={agency} now={item.assigned_agency} onChange={(next) => write({ agency: next })} />}</Field>
+          <Field label={say('Responsible agency', 'দায়িত্বপ্রাপ্ত সংস্থা')}>{(ids) => <AgencySelect {...ids} disabled={busy} value={agency} now={item.assigned_agency} onChange={(next) => write({ agency: next })} />}</Field>
         </div>
       )}
       <Field label={say('What was seen or decided', 'কী দেখা গেছে বা কী সিদ্ধান্ত হয়েছে')} className="mt-4">
-        {(ids) => <textarea {...ids} value={draft.note} maxLength={2000} rows={4} onChange={(e) => write({ note: e.target.value })} className="control resize-y leading-relaxed" />}
+        {(ids) => <textarea {...ids} readOnly={busy} value={draft.note} maxLength={2000} rows={4} onChange={(e) => write({ note: e.target.value })} className="control resize-y leading-relaxed" />}
       </Field>
 
       <div className="mt-4 flex flex-wrap gap-2.5">

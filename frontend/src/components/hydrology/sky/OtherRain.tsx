@@ -69,6 +69,8 @@ function Gauges({ placeId }: { placeId: string }) {
                   </>
                 ) : data.status === 'no_matching_stations' ? (
                   <Nothing title={say('No automatic gauge in this district reports at the moment', 'এই জেলার কোনো স্বয়ংক্রিয় মাপক এখন তথ্য দিচ্ছে না')} />
+                ) : data.status === 'unknown_region' ? (
+                  <Nothing title={say('Gauge readings are prepared only for the watched places', 'মাপকের তথ্য শুধু নজরদারির জায়গাগুলোর জন্য আনা হয়')} />
                 ) : (
                   <Nothing title={say('The rain gauges could not be read', 'বৃষ্টিমাপকের তথ্য পড়া যায়নি')}>{data.notice}</Nothing>
                 )}

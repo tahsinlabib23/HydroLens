@@ -52,6 +52,8 @@ function Found({ data }: { data: any }) {
   // two pictures only: the river may have stood higher in the later one, so the server gives no speed
   const noSpeed = Boolean(data.two_pictures_only) || bends.every((b) => b.retreat_rate_m_yr == null);
   const short = !noSpeed && Number(data.span_years) < 0.75;
+  /** null: the server has no building data. 0: it looked and found none. */
+  const counted = bends.some((b) => b.buildings_at_risk != null || b.residents_at_risk != null);
   const homesKnown = bends.some((b) => b.buildings_at_risk || b.residents_at_risk || b.schools_at_risk || b.hospitals_at_risk);
   const [first, ...rest] = bends;
   const picture = (b: any) => say(`Satellite picture of place ${b.rank}; the marked part became water`, `${b.rank} নম্বর জায়গার স্যাটেলাইট ছবি; চিহ্নিত অংশ পানি হয়ে গেছে`);
@@ -61,7 +63,7 @@ function Found({ data }: { data: any }) {
       {b.retreat_rate_m_yr != null && <span className="block">
         {say(`about ${Math.round(b.retreat_rate_m_yr)} m a year at this pace`, `এই গতিতে বছরে প্রায় ${Math.round(b.retreat_rate_m_yr)} মিটার`)}
       </span>}
-      {homesKnown && (
+      {Boolean(b.buildings_at_risk || b.residents_at_risk || b.schools_at_risk || b.hospitals_at_risk) && (
         <span className="block">
           {say(`Within 150 m: ${count(b.buildings_at_risk, 'building')}, about ${count(roundPeople(Number(b.residents_at_risk ?? 0)), 'person', 'people')}, ${count(b.schools_at_risk, 'school')}, ${count(b.hospitals_at_risk, 'clinic')}`, `১৫০ মিটারের মধ্যে: ${b.buildings_at_risk}টি ভবন, প্রায় ${roundPeople(Number(b.residents_at_risk ?? 0))} জন মানুষ, ${b.schools_at_risk}টি স্কুল, ${b.hospitals_at_risk}টি ক্লিনিক`)}
         </span>
@@ -139,7 +141,7 @@ function Found({ data }: { data: any }) {
           {say(`The speeds are scaled up from only ${months} months. Rivers cut in bursts, so do not read them as what will happen in a year.`, `গতিগুলো মাত্র ${months} মাসের হিসাব থেকে বছরে টেনে বলা। নদী থেমে থেমে ভাঙে, তাই এক বছরে ঠিক এমনই হবে ধরে নেবেন না।`)}
         </p>
       )}
-      {!homesKnown && first && <p className="mt-4 max-w-3xl text-sm leading-relaxed text-mist">{say('Homes near these places are not counted here: this server gives no building data for them. That does not mean nobody lives there.', 'এই জায়গাগুলোর কাছের ঘরবাড়ি এখানে গোনা নেই: এই সার্ভার থেকে ভবনের তথ্য আসেনি। এর মানে সেখানে কেউ থাকেন না, তা নয়।')}</p>}
+      {!homesKnown && first && <p className="mt-4 max-w-3xl text-sm leading-relaxed text-mist">{!counted ? say('This server has no building data for these places, so homes were not counted. That does not mean nobody lives there.', 'এই সার্ভারে এসব জায়গার ভবনের তথ্য নেই, তাই ঘরবাড়ি গোনা যায়নি। এর মানে সেখানে কেউ থাকেন না, তা নয়।') : say('No homes were counted within 150 m of these places. The building data can be incomplete, so that does not mean nobody lives there.', 'এই জায়গাগুলোর ১৫০ মিটারের মধ্যে কোনো ঘরবাড়ি গোনা হয়নি। ভবনের তথ্য অসম্পূর্ণ হতে পারে, তাই এর মানে সেখানে কেউ থাকেন না, তা নয়।')}</p>}
       <SourceLine
         className="mt-6"
         source={say('Sentinel satellites, compared by HydroLens', 'Sentinel স্যাটেলাইট, HydroLens-এর তুলনা')}

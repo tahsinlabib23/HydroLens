@@ -130,6 +130,27 @@ export function withRivers(Base: MapClass): MapClass {
       return this.basemapRivers.filter((r: Waterway) => r.kilometres >= least);
     }
 
+    /** The search of the map knows places and rivers; the canals the map has by name come from here. */
+    searchRegions(query: string, limit = 8): any[] {
+      const found: any[] = super.searchRegions(query, limit);
+      const plain = (text: unknown) => String(text ?? '').normalize('NFC').toLowerCase().replace(/\s+/g, ' ').trim();
+      const wanted = plain(query);
+      if (wanted.length < 2 || found.length >= limit) return found;
+      const seen = new Set(found.map((item) => plain(item.name)));
+      for (const feature of this.basemap?.canals || []) {
+        const p = feature.properties || {};
+        const names = [p.name, p.name_en, p.name_bn, p.n].filter((name) => typeof name === 'string' && name.trim());
+        if (!names.some((name) => plain(name).includes(wanted))) continue;
+        const name = (this.language === 'bn' && p.name_bn) || names[0];
+        if (seen.has(plain(name)) || !feature._bbox) continue;
+        seen.add(plain(name));
+        const [west, south, east, north] = Array.isArray(feature._bbox) ? feature._bbox : [feature._bbox.minLng, feature._bbox.minLat, feature._bbox.maxLng, feature._bbox.maxLat];
+        found.push({ kind: 'canal', name, subtitle: '', center: [(west + east) / 2, (south + north) / 2] });
+        if (found.length >= limit) break;
+      }
+      return found;
+    }
+
     _countryCanals(): Waterway[] {
       return (this.basemapCanals ??= this._waterwaysOf(this.basemap?.canals || []));
     }

@@ -54,6 +54,8 @@ export function CaseBook({ onChanged }: { onChanged: () => void }) {
   const active = useMemo(() => (cases || []).filter((c) => !isClosed(c.status)), [cases]);
   const late = active.filter((c) => (c.days_open ?? daysBetween(c.created_at, Date.now())) >= LATE_DAYS).length;
   const oldest = active.reduce<OpsCase | null>((a, b) => (a && a.created_at <= b.created_at ? a : b), null);
+  // the server gave as many as it can: cases left alone for longest may be missing
+  const cut = (all?.length ?? 0) >= MOST;
   const column = 'mx-auto max-w-[1240px] px-5 sm:px-8';
   const name = activeRegion?.label ?? '';
 
@@ -64,12 +66,18 @@ export function CaseBook({ onChanged }: { onChanged: () => void }) {
           <h2 id="cases-title" className="text-[26px] font-extrabold leading-[1.15] tracking-[-0.02em] text-foam sm:text-[32px]">
             {!cases
               ? say('Cases', 'কেস')
-              : active.length
+              : active.length && cut
+                ? say(`At least ${active.length} cases need somebody`, `অন্তত ${active.length}টি কেসে কাজ বাকি`)
+                : active.length
                 ? say(`${active.length} ${active.length === 1 ? 'case needs' : 'cases need'} somebody`, `${active.length}টি কেসে কাজ বাকি`)
-                : say('No case is waiting', 'কোনো কেসে কাজ বাকি নেই')}
+                : cut
+                  ? say(`No case is waiting among the ${MOST} changed last`, `সর্বশেষ বদলানো ${MOST}টি কেসের কোনোটিতে কাজ বাকি নেই`)
+                  : say('No case is waiting', 'কোনো কেসে কাজ বাকি নেই')}
           </h2>
           <p className="mt-2 text-[15px] leading-relaxed text-mist">
-            {oldest ? (
+            {cut ? (
+              late > 0 && <span className="text-place-text">{say(`At least ${late} have been open for ${LATE_DAYS} days or more.`, `অন্তত ${late}টি ${LATE_DAYS} দিন বা তার বেশি সময় খোলা।`)}</span>
+            ) : oldest ? (
               <>
                 {say('The oldest:', 'সবচেয়ে পুরোনো:')}{' '}
                 <button type="button" onClick={() => changeDesk({ openCase: oldest.id, step: null })} className="-my-2.5 py-2.5 text-left font-semibold text-foam underline decoration-sand-deep underline-offset-4 hover:decoration-sand">

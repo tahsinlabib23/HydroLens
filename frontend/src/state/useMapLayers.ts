@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { api } from '../api/client';
 import type { LayerKey, ModuleId, ObservationItem } from '../types/canalwatch';
+import { useUser } from '../utils/session';
 import { useRemote, type LoadState, type Remote } from './useRemote';
 
 export const DEFAULT_LAYERS: Record<LayerKey, boolean> = {
@@ -60,7 +61,9 @@ export function useMapLayers(regionId: string | null, module: ModuleId) {
   const osmWetlands = useRemote<Shapes>(regionId, () => api.getOsmWetlandsGeoJson(regionId!));
   const adminBoundaries = useRemote<any>(regionId, () => api.getAdminBoundariesGeoJson(regionId!));
   const microzones = useRemote<Shapes>(regionId, () => api.getMicrozonesGeoJson(regionId!));
-  const observations = useRemote<ObservationItem[]>(regionId, () => api.getObservations(regionId!, 50));
+  // officials get names, notes and photos that others must not see: another login is another question
+  const userId = useUser()?.id ?? 'visitor';
+  const observations = useRemote<ObservationItem[]>(regionId && `${regionId}:${userId}`, () => api.getObservations(regionId!, 200));
   useRetry(visibleLayers['osm-waterways'], osmWaterways);
   useRetry(visibleLayers['osm-wetlands'], osmWetlands);
   useRetry(visibleLayers['admin-boundaries'], adminBoundaries);

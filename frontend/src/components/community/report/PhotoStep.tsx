@@ -4,7 +4,7 @@ import { useMedia } from '../../../hooks/useMedia';
 import { say } from '../../../i18n/localise';
 import { Waiting } from '../../ui/Notes';
 import { preparePhoto, type PhotoTrouble } from './preparePhoto';
-import { setPhoto } from './reportStore';
+import { setPending, setPhoto } from './reportStore';
 
 /** Shows a file the reporter picked; the address is given back when it is no longer needed. */
 export function usePicture(file: File | null): string | null {
@@ -44,10 +44,12 @@ export function PhotoPicker({ photo }: { photo: File | null }) {
     if (!file) return;
     const turn = ++latest.current;
     setBusy(true);
+    setPending({ photo: true });
     setTrouble(null);
     const ready = await preparePhoto(file);
     if (turn !== latest.current) return;
     setBusy(false);
+    setPending({ photo: false });
     if (typeof ready === 'string') setTrouble(ready);
     else setPhoto(ready);
   };

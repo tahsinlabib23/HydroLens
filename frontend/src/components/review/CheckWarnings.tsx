@@ -42,11 +42,12 @@ export function CheckWarnings({ check }: { check: AnalysisSummary }) {
 /** The limits of a check: the main ones in both languages, then the server's own list word for word. */
 export function CheckNotes({ check }: { check: AnalysisSummary }) {
   const own = check.limitations || [];
+  const dot = check.before?.collection?.startsWith('landsat') ? 30 : 10;
   return (
     <>
       <ul className="list-disc space-y-1 pl-4">
         <li>{say('It shows where the pictures differ, not why. Cloud, tide, plants, mud and buildings can all look like a change.', 'ছবি কোথায় আলাদা তা দেখায়, কেন তা নয়। মেঘ, জোয়ার, গাছপালা, কাদা ও ভবন সবই বদলের মতো দেখাতে পারে।')}</li>
-        <li>{say('Anything narrower than about 10 metres can be missed.', 'প্রায় ১০ মিটারের চেয়ে সরু কিছু ধরা না-ও পড়তে পারে।')}</li>
+        <li>{say(`Anything narrower than about ${dot} metres can be missed.`, `প্রায় ${dot} মিটারের চেয়ে সরু কিছু ধরা না-ও পড়তে পারে।`)}</li>
         <li>{say('The rules for water and land have not been tested against measurements at this place.', 'পানি ও মাটি আলাদা করার নিয়ম এই এলাকার মাপজোখের সাথে মিলিয়ে দেখা হয়নি।')}</li>
         <li>{say('It is not a survey, a forecast or proof for a court.', 'এটি জরিপ, পূর্বাভাস বা আদালতের প্রমাণ নয়।')}</li>
       </ul>

@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { api, ApiError, rawReason } from '../api/client';
 import { waitForJob, StoppedWaiting } from '../api/jobs';
 import type { RegionItem } from '../types/canalwatch';
+import { rememberScan } from './myScans.ts';
 
 export type ScanMode = 'fusion' | 'sar' | 'optical';
 
@@ -49,6 +50,31 @@ const problemOf = (error: unknown, spot: ScanAnywhereTarget | null): ScanProblem
   spot,
 });
 
+/** A running check, kept for the life of the tab: a reload of the page goes on waiting for it. */
+interface Started {
+  jobId: string;
+  analysisId: string | null;
+  region: RegionItem | null;
+  spot: ScanAnywhereTarget;
+}
+const KEPT = 'hydrolens_scan_job';
+const keep = (job: Started | null) => {
+  try {
+    if (job) sessionStorage.setItem(KEPT, JSON.stringify(job));
+    else sessionStorage.removeItem(KEPT);
+  } catch {
+    /* storage is switched off: the place itself is remembered by myScans when that works */
+  }
+};
+const kept = (): Started | null => {
+  try {
+    const job = JSON.parse(sessionStorage.getItem(KEPT) || 'null');
+    return job?.jobId && job.spot ? job : null;
+  } catch {
+    return null;
+  }
+};
+
 /** Scan Anywhere: look up a clicked spot, then have the server compare satellite images of it. */
 export function useScanAnywhere(onFinished: (scan: FinishedScan) => void) {
   const [scanTarget, setScanTarget] = useState<ScanAnywhereTarget | null>(null);
@@ -63,7 +89,6 @@ export function useScanAnywhere(onFinished: (scan: FinishedScan) => void) {
   const waiting = useRef<AbortController | null>(null);
   const onFinishedRef = useRef(onFinished);
   onFinishedRef.current = onFinished;
-  useEffect(() => () => waiting.current?.abort(), []);
 
   const inspectSpot = useCallback(async (lat: number, lon: number, radiusKm: number) => {
     const turn = ++asked.current;
@@ -73,7 +98,10 @@ export function useScanAnywhere(onFinished: (scan: FinishedScan) => void) {
       const found = await api.inspectAnywhere(lat, lon, radiusKm);
       if (turn === asked.current) setScanTarget(found);
     } catch (error) {
-      if (turn === asked.current) setScanError(problemOf(error, null));
+      if (turn !== asked.current) return;
+      // what the card showed was about another spot or size, and must not be started from here
+      setScanTarget(null);
+      setScanError(problemOf(error, null));
     } finally {
       if (turn === asked.current) setScanLooking(false);
     }
@@ -94,31 +122,59 @@ export function useScanAnywhere(onFinished: (scan: FinishedScan) => void) {
     setScanLooking(false);
   }, []);
 
-  const launchScan = useCallback(async () => {
-    if (!scanTarget || scanJob) return;
-    const spot = scanTarget;
+  const follow = useCallback(async ({ jobId, analysisId: expected, region, spot }: Started) => {
     const stop = (waiting.current = new AbortController());
-    setScanError(null);
     setScanJob({ percent: 0, message: '', spot });
     try {
-      const started = await api.launchAnywhereScan({ lat: spot.lat, lon: spot.lon, radius_km: scanRadiusKm, mode: scanMode, run_unet: true });
-      // asked again by its id: that answer also says who may see the place
-      const region: RegionItem | null = started.region ? await api.getRegion(started.region.id).catch(() => started.region) : null;
-      const job = await waitForJob(started.job_id, {
+      const job = await waitForJob(jobId, {
         signal: stop.signal,
         onProgress: (j) => setScanJob({ percent: j.progress ?? 0, message: j.message || '', spot }),
       });
-      const analysisId = job.result_json?.analysis_id || started.analysis_id;
+      keep(null);
+      const analysisId = job.result_json?.analysis_id || expected;
       const regionId = region?.id || job.result_json?.region_id;
-      const elsewhere = onCard.current !== null && onCard.current !== spot;
+      const elsewhere = onCard.current !== spot; // also when the card was closed
       if (!elsewhere) setScanTarget(null);
       if (regionId && analysisId) onFinishedRef.current({ regionId, analysisId, region, elsewhere });
+      setScanJob(null);
     } catch (error) {
-      if (!(error instanceof StoppedWaiting)) setScanError(problemOf(error, spot));
-    } finally {
+      if (error instanceof StoppedWaiting) return; // the page is closing: a reload takes it up again
+      keep(null);
+      setScanError(problemOf(error, spot));
       setScanJob(null);
     }
-  }, [scanTarget, scanRadiusKm, scanMode, scanJob]);
+  }, []);
+
+  // a check that was running when the page was loaded again
+  useEffect(() => {
+    const job = kept();
+    if (job) void follow(job);
+    return () => waiting.current?.abort();
+  }, [follow]);
+
+  const sending = useRef(false);
+  const launchScan = useCallback(async () => {
+    if (!scanTarget || scanJob || sending.current) return;
+    const spot = scanTarget;
+    sending.current = true;
+    setScanError(null);
+    setScanJob({ percent: 0, message: '', spot });
+    try {
+      const started = await api.launchAnywhereScan({ lat: spot.lat, lon: spot.lon, radius_km: spot.radius_km, mode: scanMode, run_unet: true });
+      // asked again by its id: that answer also says who may see the place
+      const region: RegionItem | null = started.region ? await api.getRegion(started.region.id).catch(() => started.region) : null;
+      // the public list leaves a new place out, so from here on only this browser knows where to find it
+      if (region?.aoi_source === 'visitor_scan') rememberScan(region.id);
+      const job: Started = { jobId: started.job_id, analysisId: started.analysis_id ?? null, region, spot };
+      keep(job);
+      void follow(job);
+    } catch (error) {
+      setScanError(problemOf(error, spot));
+      setScanJob(null);
+    } finally {
+      sending.current = false;
+    }
+  }, [scanTarget, scanMode, scanJob, follow]);
 
   return { scanTarget, scanRadiusKm, scanMode, setScanMode, scanLooking, scanJob, scanRunning: scanJob !== null, scanError, inspectSpot, changeScanRadius, launchScan, clearScan };
 }

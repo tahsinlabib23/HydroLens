@@ -4,7 +4,7 @@ import { say } from '../../../i18n/localise';
 import { useWorkspace } from '../../../state/Workspace';
 import type { BangladeshMapHandle } from '../BangladeshMap';
 
-/** Zoom, back to the place, the whole country, and the map as a picture. Phones zoom with two fingers. */
+/** Zoom, back to the place, the whole country, and the map as a picture. */
 export function MapButtons({ map, phone }: { map: RefObject<BangladeshMapHandle>; phone: boolean }) {
   const { mapViewMode, setMapViewMode, viewPlace } = useWorkspace();
   const [saving, setSaving] = useState(false);
@@ -29,12 +29,8 @@ export function MapButtons({ map, phone }: { map: RefObject<BangladeshMapHandle>
   };
 
   const buttons = [
-    ...(phone
-      ? []
-      : [
-          { name: say('Zoom in', 'কাছে আনুন'), icon: Plus, press: () => map.current?.zoomBy(1) },
-          { name: say('Zoom out', 'দূরে নিন'), icon: Minus, press: () => map.current?.zoomBy(-1) },
-        ]),
+    { name: say('Zoom in', 'কাছে আনুন'), icon: Plus, press: () => map.current?.zoomBy(1) },
+    { name: say('Zoom out', 'দূরে নিন'), icon: Minus, press: () => map.current?.zoomBy(-1) },
     { name: say('Back to the open place', 'খোলা এলাকায় ফিরুন'), icon: ScanSearch, press: place },
     { name: say('Show the whole country', 'সারা দেশ দেখান'), icon: Maximize2, press: country },
     { name: say('Save the map as a picture (PNG)', 'মানচিত্রটি ছবি হিসেবে রাখুন (PNG)'), icon: ImageDown, press: () => void save(), wait: saving },

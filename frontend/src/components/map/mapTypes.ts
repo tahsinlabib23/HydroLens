@@ -42,6 +42,8 @@ export interface MapStatus {
   hasStreets: boolean;
   /** the first picture is on screen */
   ready: boolean;
+  /** the river of the later picture of the open check is drawn */
+  riverSeen: boolean;
 }
 
 /** Pixels at each edge that are covered by panels: the map keeps what it shows clear of them. */

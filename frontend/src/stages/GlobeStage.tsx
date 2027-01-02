@@ -95,7 +95,10 @@ export default function GlobeStage() {
           below={choices}
           onPoint={(id) => setLit(id ? { id, outside: false } : null)}
           onPress={(id) => (id || flyingId) && pick(id || '')}
-          onFail={() => setFlat(true)}
+          onFail={() => {
+            setFlat(true);
+            if (flyingId) open(flyingId); // the flight ends with the picture, so its landing would never come
+          }}
         />
       )}
 

@@ -11,5 +11,6 @@ export function placeInLanguage(region: RegionItem, lang: UiLang): RegionItem {
     upazila: region.upazila_bn || region.upazila,
     district: region.district_bn || region.district,
     label_en: region.label,
+    district_en: region.district,
   };
 }

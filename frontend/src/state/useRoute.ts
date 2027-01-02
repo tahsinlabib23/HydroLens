@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { isWindowEntry } from './windowEntry.ts';
 import { readRoute, writeRoute, type Route } from './route.ts';
 
 /**
@@ -27,7 +28,9 @@ export function useRoute(onBrowse: (route: Route) => void) {
   const go = useCallback((next: Route, replace = false) => {
     const address = writeRoute(next);
     if (address !== (window.location.hash || '#/')) {
-      window.history[replace ? 'replaceState' : 'pushState'](null, '', address);
+      // the entry of a window is not a screen to come back to: the new screen takes its place
+      const ofWindow = isWindowEntry();
+      window.history[replace || ofWindow ? 'replaceState' : 'pushState'](replace && ofWindow ? window.history.state : null, '', address);
     }
     setRoute((now) => (now.stage === next.stage && now.place === next.place && now.area === next.area ? now : next));
   }, []);

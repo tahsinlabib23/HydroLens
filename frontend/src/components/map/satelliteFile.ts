@@ -21,12 +21,17 @@ const canShow = () => {
   return createImageBitmap(new Blob([bytes], { type: 'image/avif' })).then((picture) => picture.close());
 };
 
-/** Whether this installation has the file and this browser can show its pictures. Asked once. */
+/** Whether this installation has the file and this browser can show its pictures. Asked once, and again after a failure. */
 export function satelliteAvailable(): Promise<boolean> {
   file ??= new PMTiles(FILE);
   found ??= Promise.all([file.getHeader(), canShow()]).then(
     () => true,
-    () => false,
+    () => {
+      // the reader remembers a failed answer too: after a break in the connection both have to start afresh
+      file = null;
+      found = null;
+      return false;
+    },
   );
   return found;
 }

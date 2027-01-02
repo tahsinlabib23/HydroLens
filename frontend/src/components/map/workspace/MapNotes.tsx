@@ -44,7 +44,7 @@ export function CountryNote() {
     <div className="relative py-3 pl-5 pr-12">
       <p className="text-sm leading-relaxed text-mist">
         <strong className="font-bold text-foam">{viewedPlace.name}</strong>
-        {viewedPlace.subtitle ? ` · ${viewedPlace.subtitle}` : ''}. {say('No saved satellite check here yet.', 'এখানে এখনো কোনো সংরক্ষিত স্যাটেলাইট পর্যবেক্ষণ নেই।')}
+        {viewedPlace.subtitle ? ` · ${viewedPlace.subtitle}` : ''}. {say('This name is not one of the watched places.', 'এই নামটি নজরদারির জায়গার তালিকায় নেই।')}
       </p>
       <div className="mt-2 flex flex-wrap items-center gap-x-4 gap-y-1.5">
         <button type="button" onClick={() => startDrawing('scan-anywhere')} className="btn btn-sm btn-primary max-[720px]:min-h-[40px]">

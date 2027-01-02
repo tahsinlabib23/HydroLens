@@ -21,6 +21,7 @@ export function HowToGuide() {
   };
   return (
     <Sheet
+      reading
       size="wide"
       title={say('How to read the map', 'মানচিত্র যেভাবে পড়বেন')}
       intro={say('Three steps. You need no account and no training.', 'তিনটি ধাপ। অ্যাকাউন্ট বা প্রশিক্ষণ লাগে না।')}

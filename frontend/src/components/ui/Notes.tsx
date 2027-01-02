@@ -26,14 +26,14 @@ export function Nothing({ title, children, className = '' }: { title: ReactNode;
 }
 
 /** Something went wrong, in the server's own words, with a way to try again. */
-export function Problem({ message, onRetry, className = '' }: { message: ReactNode; onRetry?: () => void; className?: string }) {
+export function Problem({ message, onRetry, retryLabel, className = '' }: { message: ReactNode; onRetry?: () => void; retryLabel?: string; className?: string }) {
   return (
     <div role="alert" className={`border-l-2 border-loss py-1 pl-4 ${className}`}>
       <p className="text-sm leading-relaxed text-foam">{message}</p>
       {onRetry && (
         <button type="button" onClick={onRetry} className="btn btn-sm btn-quiet mt-2.5">
           <RotateCw className="h-3.5 w-3.5" aria-hidden="true" />
-          {say('Try again', 'আবার চেষ্টা করুন')}
+          {retryLabel ?? say('Try again', 'আবার চেষ্টা করুন')}
         </button>
       )}
     </div>

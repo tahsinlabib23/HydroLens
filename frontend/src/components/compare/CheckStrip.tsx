@@ -7,6 +7,7 @@ import { LOSS_AND_GAIN } from '../map/workspace/spotLook';
 import { axisOf, monsoons, monthName, monthTicks, placeOn } from '../map/workspace/timelineAxis.ts';
 import { areaDigits, useShownCheck } from '../map/workspace/useShownCheck';
 import { inMonsoon } from './dividerPlace.ts';
+import { isRadar } from './scenePhotos';
 import { radarFilled } from './words';
 
 /** Below this share the numbers describe only a part of the place. */
@@ -25,6 +26,8 @@ export function useCautions(short = false): string | null {
             `Only ${comparedPercent}% of the area was clear of cloud on both dates. In the rest only the radar could compare.`,
             `দুই তারিখেই মেঘমুক্ত ছিল এলাকার মাত্র ${comparedPercent}%। বাকি অংশে শুধু রাডার তুলনা করতে পেরেছে।`,
           )
+        : isRadar(check.before)
+          ? say(`Only ${comparedPercent}% of the area is in both radar pictures.`, `দুটি রাডার ছবিতেই আছে এলাকার মাত্র ${comparedPercent}%।`)
         : say(
             `Only ${comparedPercent}% of the area could be compared, the rest was under cloud or has no picture.`,
             `এলাকার মাত্র ${comparedPercent}% তুলনা করা গেছে, বাকি অংশে মেঘ ছিল বা ছবি নেই।`,
@@ -37,7 +40,7 @@ export function useCautions(short = false): string | null {
       : null,
   ].filter(Boolean);
   if (short && parts.length) {
-    const little = comparedPercent !== null && comparedPercent < ENOUGH_COMPARED && say(`Only ${comparedPercent}% clear on both dates.`, `দুই তারিখেই পরিষ্কার মাত্র ${comparedPercent}%।`);
+    const little = comparedPercent !== null && comparedPercent < ENOUGH_COMPARED && (isRadar(check.before) ? say(`Only ${comparedPercent}% is in both pictures.`, `দুই ছবিতেই আছে মাত্র ${comparedPercent}%।`) : say(`Only ${comparedPercent}% clear on both dates.`, `দুই তারিখেই পরিষ্কার মাত্র ${comparedPercent}%।`));
     return [little, seasons && say('Monsoon against dry months.', 'বর্ষার সঙ্গে শুকনা মৌসুমের তুলনা।')].filter(Boolean).join(' ');
   }
   return parts.length ? parts.join(' ') : null;
@@ -131,11 +134,11 @@ function DateLine() {
 
 export function Cautions({ short = false, className = '' }: { short?: boolean; className?: string }) {
   const text = useCautions(short);
-  const { comparedPercent } = useShownCheck();
+  const { check, comparedPercent } = useShownCheck();
   if (!text)
     return comparedPercent === null ? null : (
       <p className={`text-2xs leading-[1.45] text-mist ${className}`}>
-        {say(`Both pictures were clear over ${comparedPercent}% of the area.`, `দুই ছবিতেই এলাকার ${comparedPercent}% পরিষ্কার ছিল।`)}
+        {isRadar(check?.before) ? say(`Both radar pictures show ${comparedPercent}% of the area.`, `দুটি রাডার ছবিতেই এলাকার ${comparedPercent}% আছে।`) : say(`Both pictures were clear over ${comparedPercent}% of the area.`, `দুই ছবিতেই এলাকার ${comparedPercent}% পরিষ্কার ছিল।`)}
       </p>
     );
   return (

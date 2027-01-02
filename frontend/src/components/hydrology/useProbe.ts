@@ -19,8 +19,9 @@ export function useProbe({ count, left, right, start, page = 8 }: { count: numbe
     event.preventDefault();
     setAt(inside(next));
   };
+  // a finger leaves after every tap, and what it chose has to stay
   return {
     at: at === null ? null : inside(at),
-    handlers: { onPointerMove: pick, onPointerDown: pick, onPointerLeave: () => setAt(null), onFocus: () => setAt((now) => now ?? inside(start)), onBlur: () => setAt(null), onKeyDown },
+    handlers: { onPointerMove: pick, onPointerDown: pick, onPointerLeave: (event: PointerEvent) => event.pointerType === 'mouse' && setAt(null), onFocus: () => setAt((now) => now ?? inside(start)), onBlur: () => setAt(null), onKeyDown },
   };
 }

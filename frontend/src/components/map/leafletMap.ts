@@ -82,8 +82,16 @@ export function createLeafletMap(Classic: new (...args: any[]) => any): new (...
         pane.style.zIndex = z;
         pane.style.pointerEvents = 'none';
       });
+      this.askForGround();
+    }
+
+    /** Looks for the files of the ground; again when the first time nothing came, as after a break in the connection. */
+    askForGround() {
+      if (this.askingGround || this.has?.satellite) return;
+      this.askingGround = true;
       void Promise.all([satelliteAvailable(), mapFileAvailable(STREET_MAP_URL)]).then(([satellite, streets]) => {
-        if (this.gone) return;
+        this.askingGround = false;
+        if (this.gone || (this.has?.satellite === satellite && this.has?.streets === streets)) return;
         this.has = { satellite, streets, rivers: false };
         this._applyGround();
       });
@@ -156,7 +164,7 @@ export function createLeafletMap(Classic: new (...args: any[]) => any): new (...
 
     _sayStatus(ready: boolean) {
       this.ready = this.ready || ready;
-      if (!this.gone) this.calls.onStatus({ engine: 'leaflet', hasSatellite: this.has.satellite, hasStreets: this.has.streets, ready: this.ready });
+      if (!this.gone) this.calls.onStatus({ engine: 'leaflet', hasSatellite: this.has.satellite, hasStreets: this.has.streets, ready: this.ready, riverSeen: Boolean(this.observed) });
     }
 
     _showCredit() {

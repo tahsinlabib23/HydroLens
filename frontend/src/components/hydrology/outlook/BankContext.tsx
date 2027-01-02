@@ -53,7 +53,7 @@ export function BankContext({ result }: { result: any }) {
         </>
       )}
       {radar?.status === 'not_built' ? (
-        <p>{say('This November’s radar bank line has not been made for this place yet.', 'এই এলাকার জন্য এ বছরের নভেম্বরের রাডার তীররেখা এখনো তৈরি হয়নি।')}</p>
+        <p>{say('The radar bank line from after the last monsoon has not been made for this place yet.', 'এই এলাকার জন্য শেষ বর্ষার পরের রাডার তীররেখা এখনো তৈরি হয়নি।')}</p>
       ) : (
         radar?.status !== 'available' &&
         radar?.notice && (

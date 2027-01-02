@@ -6,7 +6,7 @@ import type { ObservationItem } from '../../../types/canalwatch';
 import { longDate } from '../../../utils/format';
 import { useUser } from '../../../utils/session';
 import { freshDraft, fromReport } from '../../ops/cases/newCaseDraft.ts';
-import { changeDesk, seenAtDesk } from '../../ops/deskStore.ts';
+import { changeDesk, seenAtDesk, useDesk } from '../../ops/deskStore.ts';
 import { KindPicture } from '../KindPicture';
 import { inOneLanguage, kindName } from '../reportKinds';
 import { SpotPicture } from '../SpotPicture';
@@ -17,6 +17,7 @@ import { ReviewButtons, ReviewState } from './ReviewState';
 export function ReportEntry({ report, official, onReviewed }: { report: ObservationItem; official: boolean; onReviewed: () => void }) {
   const { showOnMap, showLayer, goTo } = useWorkspace();
   const user = useUser();
+  const { newCase } = useDesk();
   const at = pointOf(report.geometry_json);
   const sent = longDate(report.created_at);
   const kind = kindName(report.category);
@@ -29,6 +30,8 @@ export function ReportEntry({ report, official, onReviewed }: { report: Observat
   };
 
   const openCase = () => {
+    const begun = newCase && (newCase.ownTitle || newCase.notes.trim() || newCase.spot || newCase.picked);
+    if (begun && !window.confirm(say('A new case that you have not saved yet is on the desk. Replace it with this report?', 'ডেস্কে একটি নতুন কেস লেখা আছে, এখনো রাখা হয়নি। এই রিপোর্ট দিয়ে সেটি বদলে দেবেন?'))) return;
     seenAtDesk(user?.id ?? null); // the desk is emptied for another person, so it has to know who comes before the case is put on it
     changeDesk({ part: 'cases', newCase: { ...fromReport({ ...freshDraft({ id: report.region_id }), from: 'report' }, report) } });
     goTo('ops');

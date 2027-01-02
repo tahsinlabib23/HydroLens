@@ -21,7 +21,7 @@ export function LoginForm({ ended }: { ended?: boolean }) {
       <h2 className="text-[26px] font-extrabold leading-tight tracking-[-0.02em] text-foam">{say('Log in for officials', 'কর্মকর্তাদের লগইন')}</h2>
       {ended && (
         <p role="status" className="mt-3 border-l-2 border-place py-0.5 pl-3.5 text-sm leading-relaxed text-foam">
-          {say('Your login has ended. Log in again: what you typed on the desk is still there.', 'আপনার লগইনের সময় শেষ। আবার লগইন করুন: ডেস্কে যা লিখেছিলেন তা আছে।')}
+          {say('Your login has ended. Log in again: the notes, visits and new case you were writing are still there.', 'আপনার লগইনের সময় শেষ। আবার লগইন করুন: যে মন্তব্য, মাঠে দেখার কথা বা নতুন কেস লিখছিলেন, তা আছে।')}
         </p>
       )}
       <Field label={say('Login name', 'লগইন নাম')} className="mt-5">

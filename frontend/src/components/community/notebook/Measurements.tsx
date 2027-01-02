@@ -113,6 +113,7 @@ export function Measurements() {
         </p>
         <RecordFile
           key={`m-${activeRegion.id}`}
+          onUnsure={list.reload}
           template={api.fileUrl.measurementTemplate(activeRegion.id)}
           name={say('measurements', 'মাপ')}
           onFile={
@@ -136,6 +137,7 @@ export function Measurements() {
             </p>
             <RecordFile
               key={`l-${activeRegion.id}`}
+              onUnsure={reloadObservations}
               template={api.fileUrl.fieldLabelTemplate(activeRegion.id)}
               name={say('what was seen', 'যা দেখা গেছে')}
               onFile={async (collection) => {

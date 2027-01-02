@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { api } from '../../api/client';
 import { usePhone } from '../../hooks/useMedia';
+import { sizeOf } from '../reports/download.ts';
 import type { AnalysisSummary } from '../../types/canalwatch';
 import type { Bounds } from './projection.ts';
 import { loadRaster, RasterFailed, type Pair, type RasterPictures } from './rasterPictures';
@@ -62,6 +63,7 @@ export function usePictures({ check, regionId, place, on }: { check: AnalysisSum
   const [photoTries, setPhotoTries] = useState(0);
   const [raster, setRaster] = useState<{ id: string; pictures: RasterPictures } | null>(null);
   const [photos, setPhotos] = useState<{ id: string; pair: Pair } | null>(null);
+  const [halfLost, setHalfLost] = useState<string | null>(null);
   const [photosFailed, setPhotosFailed] = useState<string | null>(null);
   const [sharp, setSharp] = useState<SharpState>({ state: 'none' });
 
@@ -91,14 +93,10 @@ export function usePictures({ check, regionId, place, on }: { check: AnalysisSum
     const stop = new AbortController();
     const url = api.fileUrl.analysisRaster(id);
     if (mustAsk) {
-      setSharp({ state: 'ask', bytes: null });
-      fetch(url, { method: 'HEAD', signal: stop.signal })
-        .then((answer) => {
-          if (stop.signal.aborted) return;
-          if (answer.status === 404) setSharp({ state: 'error', why: 'missing' });
-          else setSharp({ state: 'ask', bytes: Number(answer.headers.get('Content-Length')) || null });
-        })
-        .catch(() => undefined); // the question can be asked without the size
+      const known = Number((check as any)?.outputs?.raster_bytes) || null;
+      setSharp({ state: 'ask', bytes: known });
+      // the question can be asked without the size too
+      if (!known) void sizeOf(url, stop.signal).then((bytes) => !stop.signal.aborted && setSharp((now) => (now.state === 'ask' ? { state: 'ask', bytes } : now)));
       return () => stop.abort();
     }
     setSharp({ state: 'loading', bytes: 0, total: 0 });
@@ -139,10 +137,11 @@ export function usePictures({ check, regionId, place, on }: { check: AnalysisSum
     const stop = new AbortController();
     setPhotosFailed(null);
     loadPhotos(main.before, main.after, regionId, place, stop.signal).then(
-      (pair) => {
+      ({ pair, lost }) => {
         if (stop.signal.aborted) return;
-        keepFor(id).photos = pair;
+        if (!lost) keepFor(id).photos = pair; // one that only failed to arrive is asked for again next time
         setPhotos({ id, pair });
+        setHalfLost(lost ? id : null);
       },
       () => {
         if (!stop.signal.aborted) setPhotosFailed(id);
@@ -180,11 +179,14 @@ export function usePictures({ check, regionId, place, on }: { check: AnalysisSum
     sides,
     sharp,
     /** without small photos (Landsat) there is nothing to show before the sharp picture */
+    photoLost: halfLost === id && id !== null && Boolean(photosNow),
     photos: photosFailed === id && id ? ('failed' as const) : photosNow ? ('ready' as const) : needPhotos ? ('loading' as const) : ('none' as const),
     loadSharp: useCallback(() => setAgreed(id), [id]),
     retrySharp: useCallback(() => setTries((n) => n + 1), []),
     retryPhotos: useCallback(() => {
       setPhotosFailed(null);
+      setHalfLost(null);
+      setPhotos(null);
       setPhotoTries((n) => n + 1);
     }, []),
   };

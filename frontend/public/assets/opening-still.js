@@ -43,7 +43,8 @@
     var height = (still[2] * h) / Math.tan((angle * Math.PI) / 360);
     var width = (height * still[0]) / still[1];
     var img = box.querySelector('img');
-    img.style.cssText = 'width:' + width + 'px;height:' + height + 'px;left:' + (w - width) / 2 + 'px;top:' + (line * h - height / 2) + 'px';
+    // until now it was hidden: without its place it would be seen to jump
+    img.style.cssText = 'visibility:visible;width:' + width + 'px;height:' + height + 'px;left:' + (w - width) / 2 + 'px;top:' + (line * h - height / 2) + 'px';
     box.style.setProperty('--line', line * 100 + '%');
   }
   lay();

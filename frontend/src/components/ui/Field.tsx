@@ -23,6 +23,7 @@ export function Field({
     <div className={className}>
       <label htmlFor={id} className="field-label">
         {label}
+        {optional && ' '}
         {optional && <span className="ml-1.5 text-xs font-normal text-haze">{optional}</span>}
       </label>
       {children({ id, 'aria-describedby': hint || error ? noteId : undefined, 'aria-invalid': error ? true : undefined })}

@@ -52,10 +52,9 @@ export function ListenButton({ text, lang = say('en', 'bn') as 'en' | 'bn', abou
 
   return (
     <span className={`inline-flex flex-col items-start gap-1.5 print:hidden ${className}`}>
-      <button type="button" onClick={() => void press()} aria-pressed={on} className="btn btn-sm btn-quiet !min-h-[40px]">
+      <button type="button" onClick={() => void press()} aria-pressed={on} aria-label={about && `${on ? say('Stop', 'থামান') : say('Listen', 'শুনুন')}: ${about}`} className="btn btn-sm btn-quiet !min-h-[40px]">
         {on ? <Square className="h-4 w-4" aria-hidden="true" /> : <Volume2 className="h-4 w-4" aria-hidden="true" />}
         {on ? say('Stop', 'থামান') : say('Listen', 'শুনুন')}
-        {about && <span className="sr-only">: {about}</span>}
       </button>
       {problem && (
         <span role="status" className="max-w-xs text-xs leading-relaxed text-place-text">

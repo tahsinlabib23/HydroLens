@@ -61,3 +61,8 @@ test('points lie on the picture where the map projection puts them', () => {
   assert.equal(pointOf(null), null);
   assert.deepEqual([999, 480, 250, 40].map(roundLength), [500, 200, 200, 20]);
 });
+
+test('one number with a decimal comma is not taken for a pair', () => {
+  assert.equal(splitPair('24,86'), null);
+  assert.deepEqual(splitPair('24,86; 89,60'), ['24,86', '89,60']);
+});

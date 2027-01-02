@@ -26,11 +26,18 @@ type Look = 'photo' | 'radar' | 'close';
 /** Ground shown by the wide print, from side to side: a few times the place, but never so little that the coarse small picture blurs. */
 const WIDE_M = { times: 3.2, least: 24_000, most: 40_000 };
 
+/** As tall as the check that is coming, so that the page below does not jump. */
+const Opening = ({ children }: { children: string }) => (
+  <div className="min-h-[90svh]">
+    <Waiting>{children}</Waiting>
+  </div>
+);
+
 /** The check that is open, as two prints side by side, and a way to the other saved checks of the place. */
 export function OpenCheck({ onNew }: { onNew: () => void }) {
   const { analyses, checksState, checksMessage, reloadChecks, activeRegion } = useWorkspace();
   const { check, failed } = useShownCheck();
-  if (!activeRegion || checksState === 'loading' || checksState === 'idle') return <Waiting>{say('Fetching the saved checks…', 'সংরক্ষিত পর্যবেক্ষণ আনা হচ্ছে…')}</Waiting>;
+  if (!activeRegion || (!analyses.length && (checksState === 'loading' || checksState === 'idle'))) return <Opening>{say('Fetching the saved checks…', 'সংরক্ষিত পর্যবেক্ষণ আনা হচ্ছে…')}</Opening>;
   if (checksState === 'error' && !analyses.length) return <Problem message={checksMessage} onRetry={reloadChecks} />;
   if (!analyses.length)
     return (
@@ -45,7 +52,7 @@ export function OpenCheck({ onNew }: { onNew: () => void }) {
     );
   return (
     <>
-      {check ? <LightTable check={check} /> : failed ? <Problem message={say('This check could not be opened.', 'পর্যবেক্ষণটি খোলা যায়নি।')} onRetry={reloadChecks} /> : <Waiting>{say('Opening the check…', 'পর্যবেক্ষণ খোলা হচ্ছে…')}</Waiting>}
+      {check ? <LightTable check={check} /> : failed ? <Problem message={say('This check could not be opened.', 'পর্যবেক্ষণটি খোলা যায়নি।')} onRetry={reloadChecks} /> : <Opening>{say('Opening the check…', 'পর্যবেক্ষণ খোলা হচ্ছে…')}</Opening>}
       <SavedChecks className="mt-10" />
     </>
   );

@@ -33,7 +33,13 @@ interface Period {
 export function useRainPeriod(placeId: string) {
   /** null: the newest days the server has, whatever they are */
   const [shown, setShown] = useState<Period | null>(null);
-  const [draft, setDraft] = useState<Period>(() => newestFinalMonth(new Date()));
+  const [draft, fillDraft] = useState<Period>(() => newestFinalMonth(new Date()));
+  /** dates that somebody has typed are not replaced by the newest days when those arrive */
+  const typed = useRef(false);
+  const setDraft = (next: Period) => {
+    typed.current = true;
+    fillDraft(next);
+  };
   const [job, setJob] = useState<{ percent: number; message: string } | null>(null);
   const [importError, setImportError] = useState<string | null>(null);
   const waiting = useRef<AbortController | null>(null);
@@ -43,7 +49,7 @@ export function useRainPeriod(placeId: string) {
   // the date fields start with the days on screen
   const newest = shown === null ? rain.data : null;
   useEffect(() => {
-    if (newest?.start_date_utc && newest.end_date_utc) setDraft({ start: newest.start_date_utc, end: newest.end_date_utc });
+    if (newest?.start_date_utc && newest.end_date_utc && !typed.current) fillDraft({ start: newest.start_date_utc, end: newest.end_date_utc });
   }, [newest]);
   useEffect(() => () => waiting.current?.abort(), []);
 

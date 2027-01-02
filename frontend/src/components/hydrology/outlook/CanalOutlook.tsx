@@ -59,9 +59,11 @@ function Shown({ data }: { data: any }) {
   const score: number | null = checked?.points_checked && typeof checked.auc_real_vs_water_and_fields === 'number' ? checked.auc_real_vs_water_and_fields : null;
   /** without two pictures about a year apart the server measures no signs and sends 0 for them */
   const measured = !String(data.change_signal_source ?? '').startsWith('none');
-  const signs = (ha: unknown) =>
+  const signs = (ha: unknown, alongCanals: unknown) =>
     measured && ha != null
-      ? say(`${tenths(ha)} ha along the canals`, `খাল বরাবর ${tenths(ha)} হেক্টর`)
+      ? alongCanals != null && Math.abs(Number(alongCanals) - Number(ha)) < 0.01
+        ? say(`${tenths(ha)} ha along the canals`, `খাল বরাবর ${tenths(ha)} হেক্টর`)
+        : say(`${tenths(ha)} ha in the whole area, not only beside canals`, `পুরো এলাকায় ${tenths(ha)} হেক্টর, শুধু খালের পাশে নয়`)
       : measured
         ? say('The area is not measured here', 'আয়তন এখানে মাপা হয়নি')
         : say('The area is not measured yet: there are no two pictures about a year apart', 'আয়তন এখনো মাপা হয়নি: প্রায় এক বছরের ব্যবধানে দুটি ছবি নেই');
@@ -91,8 +93,8 @@ function Shown({ data }: { data: any }) {
                 className="mt-4"
                 about={say('canal water', 'খালের পানি')}
                 text={`${dateRange(lost.before_date, lost.after_date)}: ${say(
-                  `the water signal dropped on about ${Number(lost.water_lost_ha).toFixed(1)} hectares along mapped canals, ${areaLike(lost.water_lost_ha)}. Often it is only muddy water, so check on the ground.`,
-                  `মানচিত্রে থাকা খালের পাশে প্রায় ${Number(lost.water_lost_ha).toFixed(1)} হেক্টরে পানির সংকেত কমেছে, ${areaLike(lost.water_lost_ha, 'bn')}। অনেক সময় এটি শুধু ঘোলা পানি, তাই মাঠে যাচাই করুন।`,
+                  `the water signal dropped on about ${Number(lost.water_lost_ha).toFixed(1)} hectares along mapped canals${areaLike(lost.water_lost_ha) ? `, ${areaLike(lost.water_lost_ha)}` : ''}. Often it is only muddy water, so check on the ground.`,
+                  `মানচিত্রে থাকা খালের পাশে প্রায় ${Number(lost.water_lost_ha).toFixed(1)} হেক্টরে পানির সংকেত কমেছে${areaLike(lost.water_lost_ha) ? `, ${areaLike(lost.water_lost_ha, 'bn')}` : ''}। অনেক সময় এটি শুধু ঘোলা পানি, তাই মাঠে যাচাই করুন।`,
                 )}`}
               />
               <p className="mt-2 text-xs leading-relaxed text-haze">{say('The larger number on the map counts every spot in the whole area where water was no longer seen. This one counts only the edges of canals where the signal fell sharply.', 'মানচিত্রের বড় সংখ্যাটি পুরো এলাকায় যেখানে পানি আর দেখা যায়নি তা গোনে। এটি শুধু খালের কিনারা, যেখানে সংকেত অনেক কমেছে।')}</p>
@@ -142,7 +144,7 @@ function Shown({ data }: { data: any }) {
               score={data.earth_fill_risk_score}
               note={
                 <>
-                  {signs(data.drivers?.latest_bare_fill_ha)}
+                  {signs(data.drivers?.latest_bare_fill_ha, data.corridor_bare_fill_ha)}
                   {data.ml_fill_prob_pct != null && say(`. The experimental AI gives ${data.ml_fill_prob_pct}% chance that water shrinks within about 12 months of ${longDate(data.latest_scan_date)}`, `। পরীক্ষামূলক এআই বলছে, ${longDate(data.latest_scan_date)}-এর প্রায় ১২ মাসের মধ্যে পানি কমার সম্ভাবনা ${data.ml_fill_prob_pct}%`)}
                 </>
               }
@@ -152,7 +154,7 @@ function Shown({ data }: { data: any }) {
               score={data.vegetation_choking_risk_score}
               note={
                 <>
-                  {signs(data.drivers?.latest_vegetation_blockage_ha)}
+                  {signs(data.drivers?.latest_vegetation_blockage_ha, data.corridor_veg_blockage_ha)}
                   {data.ml_choke_prob_pct != null && say(`. The experimental AI gives ${data.ml_choke_prob_pct}% chance of more plants within about 12 months of ${longDate(data.latest_scan_date)}`, `। পরীক্ষামূলক এআই বলছে, ${longDate(data.latest_scan_date)}-এর প্রায় ১২ মাসের মধ্যে উদ্ভিদ বাড়ার সম্ভাবনা ${data.ml_choke_prob_pct}%`)}
                 </>
               }
@@ -190,7 +192,6 @@ function Shown({ data }: { data: any }) {
         className="mt-10"
         source={say('Sentinel satellites, OpenStreetMap and JRC water maps', 'Sentinel স্যাটেলাইট, OpenStreetMap ও JRC পানির মানচিত্র')}
         dates={data.latest_scan_date && say(`Newest picture ${longDate(data.latest_scan_date)}`, `সবচেয়ে নতুন ছবি ${longDate(data.latest_scan_date)}`)}
-        unit={data.osm_corridor_masked ? say('areas counted along canals only', 'আয়তন শুধু খাল বরাবর গোনা') : undefined}
         limits={say(
           'Signs in satellite pictures for people to check. They cannot tell unlawful filling from silt, seasonal fields or sandbars. Canals narrower than about 30 metres are too thin for these pictures.',
           'স্যাটেলাইট ছবির লক্ষণ, মানুষের যাচাইয়ের জন্য। অবৈধ ভরাটকে পলি, মৌসুমি জমি বা চর থেকে আলাদা করা যায় না। প্রায় ৩০ মিটারের চেয়ে সরু খাল এই ছবিতে ভালো বোঝা যায় না।',

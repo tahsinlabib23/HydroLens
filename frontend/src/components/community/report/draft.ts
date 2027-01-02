@@ -58,6 +58,8 @@ export function toNumber(text: string): number | null {
 export function splitPair(text: string): [lat: string, lng: string] | null {
   for (const between of [/\s*[,;]\s+|\s*;\s*|\s+/, /,/]) {
     const parts = text.trim().split(between);
+    // "24,86" is one number with a decimal comma: a bare comma stands between two numbers only when both have a point
+    if (between.source === ',' && !parts.every((p) => p.includes('.'))) continue;
     if (parts.length === 2 && parts.every((p) => toNumber(p) !== null)) return [parts[0].trim(), parts[1].trim()];
   }
   return null;

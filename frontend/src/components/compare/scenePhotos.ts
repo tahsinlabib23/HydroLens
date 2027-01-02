@@ -47,11 +47,15 @@ async function photoOf(scene: Scene, regionId: string, place: Bounds, signal: Ab
   return { canvas: canvasOf(warpColours(dots, grid, warp), warp.width, warp.height), bounds: warp.bounds, outline: warp.outline, metres: grid.dx };
 }
 
-/** The two small previews. One of them may be missing; when both are, the first error is thrown. */
-export async function loadPhotos(before: Scene, after: Scene, regionId: string, place: Bounds, signal: AbortSignal): Promise<Pair> {
+/**
+ * The two small previews. One of them may be missing; when both are, the first error is thrown.
+ * `lost`: one that should be there did not arrive, so asking again can help.
+ */
+export async function loadPhotos(before: Scene, after: Scene, regionId: string, place: Bounds, signal: AbortSignal): Promise<{ pair: Pair; lost: boolean }> {
   const one = (scene: Scene) => (canPlace(scene) ? photoOf(scene, regionId, place, signal) : Promise.reject(new Error('cannot be placed')));
   const [a, b] = await Promise.allSettled([one(before), one(after)]);
   signal.throwIfAborted();
   if (a.status === 'rejected' && b.status === 'rejected') throw a.reason;
-  return { before: a.status === 'fulfilled' ? a.value : null, after: b.status === 'fulfilled' ? b.value : null };
+  const lost = (a.status === 'rejected' && canPlace(before)) || (b.status === 'rejected' && canPlace(after));
+  return { pair: { before: a.status === 'fulfilled' ? a.value : null, after: b.status === 'fulfilled' ? b.value : null }, lost };
 }

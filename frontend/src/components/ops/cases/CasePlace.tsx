@@ -1,9 +1,11 @@
 import { useEffect, useState, type ReactNode } from 'react';
-import { FileDown, MapPin, SplitSquareHorizontal } from 'lucide-react';
+import { MapPin, SplitSquareHorizontal } from 'lucide-react';
 import { api } from '../../../api/client';
 import { say } from '../../../i18n/localise';
 import { useRemote } from '../../../state/useRemote';
 import { useWorkspace } from '../../../state/Workspace';
+import { useSending } from '../../account/useSending';
+import { SaveFile } from '../../review/SaveFile';
 import { dateRange, formatHectares, longDate } from '../../../utils/format';
 import { GroundPicture } from './GroundPicture';
 import { kindName as reportKindName } from '../../community/reportKinds.ts';
@@ -17,8 +19,15 @@ const WIDE = 9_000;
 
 /** Where the case is on the ground, and the facts it was opened with. */
 export function CasePlace({ item, place }: { item: OpsCase; place: string }) {
-  const { regions, activeRegionId, selectedAnalysisId, analysisGeoJson, selectPlace, openNewCheck, showOnMap } = useWorkspace();
+  const { regions, activeRegionId, selectedAnalysisId, analysisGeoJson, selectPlace, openNewCheck, showOnMap, addPlace } = useWorkspace();
+  const { busy, error, send } = useSending();
   const region = regions.find((r) => r.id === item.region_id);
+  // the public list leaves out scanned places that are not approved: such a place is fetched before it is opened
+  const atPlace = (then: () => void) =>
+    void send(async () => {
+      if (!region) addPlace(await api.getRegion(item.region_id), false);
+      then();
+    });
   const exact = item.latitude !== null && item.longitude !== null;
   const [lat, lon] = exact ? [item.latitude!, item.longitude!] : (region?.center ?? []);
 
@@ -47,7 +56,7 @@ export function CasePlace({ item, place }: { item: OpsCase; place: string }) {
       ? [
           say('Citizen report', 'নাগরিক রিপোর্ট'),
           <>
-            <span translate="no" className="font-mono">{item.report.code}</span>, {reportKindName(item.report.category)}
+            <code translate="no" className="font-mono">{item.report.code}</code>, {reportKindName(item.report.category)}
             {item.report.has_photo && item.observation_id && (
               <a href={api.fileUrl.observationPhoto(item.observation_id)} target="_blank" rel="noreferrer" className="btn-text ml-2 inline">
                 {say('See the photo', 'ছবি দেখুন')}
@@ -78,11 +87,14 @@ export function CasePlace({ item, place }: { item: OpsCase; place: string }) {
         {exact && (
           <button
             type="button"
+            disabled={busy}
             className="btn btn-sm btn-quiet min-h-[40px]"
-            onClick={() => {
-              selectPlace(item.region_id);
-              setGoing(true);
-            }}
+            onClick={() =>
+              atPlace(() => {
+                selectPlace(item.region_id);
+                setGoing(true);
+              })
+            }
           >
             <MapPin className="h-4 w-4" aria-hidden="true" />
             {say('Show on the map', 'মানচিত্রে দেখান')}
@@ -91,26 +103,31 @@ export function CasePlace({ item, place }: { item: OpsCase; place: string }) {
         {item.analysis_id && dates && (
           <button
             type="button"
+            disabled={busy}
             className="btn btn-sm btn-quiet min-h-[40px]"
-            onClick={() => {
-              openNewCheck(item.region_id, item.analysis_id!);
-              selectPlace(item.region_id, 'compare');
-            }}
+            onClick={() =>
+              atPlace(() => {
+                openNewCheck(item.region_id, item.analysis_id!);
+                selectPlace(item.region_id, 'compare');
+              })
+            }
           >
             <SplitSquareHorizontal className="h-4 w-4" aria-hidden="true" />
             {say('Before and after', 'আগে ও পরে')}
           </button>
         )}
-        <a href={api.fileUrl.caseDossier(item.id)} download className="btn btn-sm btn-quiet min-h-[40px]">
-          <FileDown className="h-4 w-4" aria-hidden="true" />
-          {say('Case file (PDF)', 'কেস ফাইল (পিডিএফ)')}
-        </a>
+        <SaveFile small url={api.fileUrl.caseDossier(item.id)} fileName={`hydrolens-case-${item.id.slice(0, 8)}.pdf`} name={say('Case file (PDF)', 'কেস ফাইল (পিডিএফ)')} />
         {exact && (
           <a href={`https://www.google.com/maps?q=${item.latitude},${item.longitude}`} target="_blank" rel="noreferrer" className="btn-text inline-flex items-center text-[13px] font-semibold">
             {say('Find the way (Google Maps)', 'পথ দেখুন (গুগল ম্যাপস)')}
           </a>
         )}
       </div>
+      {error && (
+        <p role="alert" className="mt-3 text-[13px] leading-relaxed text-loss-text">
+          {error}
+        </p>
+      )}
     </div>
   );
 }

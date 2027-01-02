@@ -5,7 +5,7 @@ import { megabytes } from './words';
 
 /** How far the sharp picture has come, the question before a large download, and what to do when it fails. */
 export function SharpNote({ pictures }: { pictures: Pictures }) {
-  const { sharp, kind, shown, photos, loadSharp, retrySharp, retryPhotos } = pictures;
+  const { sharp, kind, shown, photos, loadSharp, retrySharp, retryPhotos, photoLost } = pictures;
   const slab = 'glass pointer-events-auto rounded-[14px] px-4 py-2.5 text-[13px] leading-snug text-foam shadow-dock';
 
   if (kind === 'photo') {
@@ -20,6 +20,13 @@ export function SharpNote({ pictures }: { pictures: Pictures }) {
       return (
         <div role="alert" className={`${slab} flex items-center gap-3`}>
           <span>{say('The photos could not be fetched from the satellite archive.', 'স্যাটেলাইটের ভান্ডার থেকে ছবি আনা যায়নি।')}</span>
+          <Again onClick={retryPhotos} />
+        </div>
+      );
+    if (photoLost)
+      return (
+        <div role="alert" className={`${slab} flex items-center gap-3`}>
+          <span>{say('One of the two photos did not arrive.', 'দুটি ছবির একটি আসেনি।')}</span>
           <Again onClick={retryPhotos} />
         </div>
       );

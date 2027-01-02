@@ -1,4 +1,3 @@
-import { useState } from 'react';
 import { api, type ScannedPlace } from '../../../api/client';
 import { say } from '../../../i18n/localise';
 import { useRemote } from '../../../state/useRemote';
@@ -18,9 +17,7 @@ export function ScannedPlaces() {
   const { reloadPlaces } = useWorkspace();
   const places = useRemote('scanned-places', api.getScannedPlaces);
   const { busy, error, send } = useSending();
-  const [changing, setChanging] = useState<string | null>(null);
   const change = (id: string, listed: boolean) => {
-    setChanging(id);
     void send(async () => {
       await api.setPlaceListed(id, listed);
       places.reload();
@@ -49,7 +46,6 @@ export function ScannedPlaces() {
             rows.length ? (
               <ul className="border-t border-hair">
                 {rows.map((p) => {
-                  const wait = busy && changing === p.id;
                   return (
                     <li key={p.id} className="flex flex-wrap items-center gap-x-6 gap-y-2 border-b border-hair py-3.5">
                       <div className="min-w-[200px] flex-1">
@@ -61,12 +57,12 @@ export function ScannedPlaces() {
                       <span className={`text-[13px] font-semibold ${STATE[p.state].tone}`}>{say(...STATE[p.state].words)}</span>
                       <div className="flex gap-2">
                         {p.state !== 'listed' && (
-                          <button type="button" disabled={wait} onClick={() => change(p.id, true)} className="btn btn-sm btn-light !min-h-[40px]">
+                          <button type="button" disabled={busy} onClick={() => change(p.id, true)} className="btn btn-sm btn-light !min-h-[40px]">
                             {p.state === 'waiting' ? say('Approve', 'অনুমোদন দিন') : say('Put back', 'ফিরিয়ে আনুন')}
                           </button>
                         )}
                         {p.state !== 'removed' && (
-                          <button type="button" disabled={wait} onClick={() => change(p.id, false)} className="btn btn-sm btn-quiet !min-h-[40px]">
+                          <button type="button" disabled={busy} onClick={() => change(p.id, false)} className="btn btn-sm btn-quiet !min-h-[40px]">
                             {say('Remove', 'সরান')}
                           </button>
                         )}

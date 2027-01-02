@@ -12,7 +12,7 @@ import { checkSpot, hasContent, stepOfError, type Draft } from './report/draft';
 import { PhotoStep, usePicture } from './report/PhotoStep';
 import { PlaceStep } from './report/PlaceStep';
 import { PhotoMissing, ReportSent, ReportWaiting } from './report/ReportSent';
-import { clearDraft, editDraft, sendReport, startAgain, useReport } from './report/reportStore';
+import { clearDraft, editDraft, sendReport, setPending, startAgain, useReport } from './report/reportStore';
 import { Step } from './report/Step';
 import { useKeyboardInset } from './report/useKeyboardInset';
 import { WordsStep } from './report/WordsStep';
@@ -31,7 +31,9 @@ const placeRefused = () => say('The server did not take this spot. Mark it again
 export function ReportSheet() {
   const work = useWorkspace();
   const { activeRegion, regions, stage: screen, reportPoint, setReportPoint, closeDialog, openDialog, selectPlace, reloadObservations } = work;
-  const { draft, photo, stage, saved, sent, trouble } = useReport();
+  const { draft, photo, stage, saved, sent, trouble, pending } = useReport();
+  const waitingFor = pending.gps ? 'place' : pending.photo ? 'photo' : pending.voice ? 'words' : null;
+  const [held, setHeld] = useState(false);
   const placeId = activeRegion?.id ?? null;
   const [open, setOpen] = useState<StepName | null>(reportPoint ? 'place' : null);
   const [kindMissing, setKindMissing] = useState(false);
@@ -68,12 +70,20 @@ export function ReportSheet() {
     selectPlace(id, screen);
     editDraft({ regionId: id }, id);
   };
-  const send = () => {
+  useEffect(() => {
+    if (!waitingFor) setHeld(false);
+  }, [waitingFor]);
+  /** `anyway`: without what has not arrived yet. */
+  const send = (anyway = false) => {
     if (!placeId || sending || otherPlace) return;
     if (!draft.category) {
       setKindMissing(true);
       setOpen('words');
     } else if (badSpot) setOpen('place');
+    else if (waitingFor && !anyway) {
+      setOpen(waitingFor);
+      setHeld(true);
+    }
     else void sendReport(placeId, activeRegion?.label ?? placeId, reloadObservations);
   };
   const toggle = (step: StepName) => () => setOpen(open === step ? null : step);
@@ -81,7 +91,7 @@ export function ReportSheet() {
   if (stage === 'waiting' && sent) {
     return (
       <Sheet
-        title={say('Kept on this device', 'এই যন্ত্রে রাখা আছে')}
+        title={sent.code ? say('The photo is waiting', 'ছবিটি অপেক্ষায় আছে') : say('Kept on this device', 'এই যন্ত্রে রাখা আছে')}
         onClose={() => {
           startAgain();
           closeDialog();
@@ -139,7 +149,28 @@ export function ReportSheet() {
               {trouble.message} <span className="text-mist">{say('Your report is kept here. Press Send again later.', 'আপনার রিপোর্ট এখানে রাখা আছে। পরে আবার পাঠান।')} {photo && say('The photo stays only while this page is open.', 'ছবিটি থাকবে শুধু এই পাতা খোলা থাকা পর্যন্ত।')}</span>
             </p>
           )}
-          <button type="button" onClick={send} disabled={sending || !placeId || otherPlace} className="btn btn-primary min-h-[50px] w-full text-[15px] font-extrabold">
+          {held && waitingFor && (
+            <div role="alert" className="mb-3 flex flex-wrap items-center justify-between gap-2 text-[13px] leading-snug text-place-text">
+              <span>
+                {waitingFor === 'place'
+                  ? say('Your position has not been found yet.', 'আপনার অবস্থান এখনো পাওয়া যায়নি।')
+                  : waitingFor === 'photo'
+                    ? say('The picture is still being opened.', 'ছবিটি এখনো খোলা হচ্ছে।')
+                    : say('Still listening to you.', 'এখনো আপনার কথা শোনা হচ্ছে।')}
+              </span>
+              <button
+                type="button"
+                onClick={() => {
+                  setPending({ gps: false, photo: false, voice: false });
+                  send(true);
+                }}
+                className="btn btn-sm btn-quiet !min-h-[40px]"
+              >
+                {say('Send without it', 'এটি ছাড়াই পাঠান')}
+              </button>
+            </div>
+          )}
+          <button type="button" onClick={() => send()} disabled={sending || !placeId || otherPlace} className="btn btn-primary min-h-[50px] w-full text-[15px] font-extrabold">
             {sending ? null : <Send className="h-4 w-4" aria-hidden="true" />}
             {sending ? say('Sending…', 'পাঠানো হচ্ছে…') : say('Send report', 'রিপোর্ট পাঠান')}
           </button>

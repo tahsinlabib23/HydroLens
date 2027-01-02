@@ -16,7 +16,7 @@ import { useMarkedAreas } from './useMarkedAreas';
 export function ExecutiveBriefModal() {
   const { activeRegion, activeModule, detailState, checksState, checksMessage, reloadChecks, closeDialog, openDialog } = useWorkspace();
   const { check, waiting, failed } = useShownCheck();
-  const { shapes, failed: shapesFailed } = useMarkedAreas();
+  const { shapes, failed: shapesFailed, retry: retryShapes } = useMarkedAreas();
   // the page needs the names of the place in both languages; the open place has them only in the language of the app
   const places = useRemote('places-as-saved', api.getRegions);
   const region = useMemo(() => {
@@ -28,7 +28,7 @@ export function ExecutiveBriefModal() {
 
   const failure = checksState === 'error' ? checksMessage : failed ? say('The details of this check could not be loaded.', 'এই পর্যবেক্ষণের বিস্তারিত আনা যায়নি।') : null;
   const namesReady = places.state === 'ready' || places.state === 'error' || places.state === 'missing';
-  const complete = Boolean(region) && namesReady && !failure && !waiting && (checksState === 'ready' || checksState === 'missing') && (!check || detailState === 'ready');
+  const complete = Boolean(region) && namesReady && !failure && !waiting && checksState === 'ready' && (!check || detailState === 'ready');
   const page = `${region?.id}:${check?.id}`;
   const onDrawn = useCallback(() => setDrawnFor(page), [page]);
   const printable = complete && drawnFor === page && (!check || Boolean(shapes) || shapesFailed);
@@ -69,9 +69,14 @@ export function ExecutiveBriefModal() {
             <X className="h-5 w-5" aria-hidden="true" />
           </button>
         </div>
+        {complete && shapesFailed && check && (
+          <div className="mb-3 rounded-[20px] border border-line bg-[rgba(8,24,27,0.96)] p-5 print:hidden">
+            <Problem message={say('The marked areas could not be loaded, so the picture on this page has no marks. The page says so when it is printed.', 'চিহ্নিত জায়গাগুলো আনা যায়নি, তাই এই পাতার ছবিতে কোনো চিহ্ন নেই। ছাপলে পাতায় সেটি লেখা থাকবে।')} onRetry={retryShapes} />
+          </div>
+        )}
         {complete && region ? (
           <div className="shadow-sheet print:shadow-none">
-            <BriefPage region={region} module={region.module || activeModule} check={check} shapes={shapes} onDrawn={onDrawn} />
+            <BriefPage region={region} module={region.module || activeModule} check={check} shapes={shapes} marksMissing={shapesFailed} onDrawn={onDrawn} />
           </div>
         ) : (
           <div className="rounded-[20px] border border-line bg-[rgba(8,24,27,0.96)] p-7">

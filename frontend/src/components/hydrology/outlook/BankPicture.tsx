@@ -2,7 +2,7 @@ import { useId, useState, type KeyboardEvent, type PointerEvent } from 'react';
 import { say } from '../../../i18n/localise';
 import { AXIS_TEXT, LABEL_TEXT } from '../../ui/chart';
 import { useWidth } from '../useWidth';
-import { inWords, monthName } from '../words';
+import { inWords, monthName, monthYear } from '../words';
 import { ticksTo } from '../memory/waterYears';
 import type { BankForecast, BankRow } from './bankLine';
 import { horizonName, metres, periodName } from './words';
@@ -72,7 +72,7 @@ export function BankPicture({ years, months, latest, forecast, length }: { years
   }
   const latestYears = [...new Set(latest.map((r) => r.period.slice(0, 4)))].join('–');
   const seenEnd = y;
-  const horizons = forecast?.horizons.filter((h) => h.wide) ?? [];
+  const horizons = forecast?.horizons.filter((h) => h.wide && !h.passed) ?? [];
   const aheadAt = seenEnd + 40;
   const height = horizons.length ? aheadAt + horizons.length * AHEAD + 8 : seenEnd + 8;
 
@@ -106,7 +106,7 @@ export function BankPicture({ years, months, latest, forecast, length }: { years
       aria-valuetext={rows.length ? spoken(rows[at ?? rows.length - 1]) : ''}
       onPointerMove={pick}
       onPointerDown={pick}
-      onPointerLeave={() => setAt(null)}
+      onPointerLeave={(e) => e.pointerType === 'mouse' && setAt(null)}
       onBlur={() => setAt(null)}
       onKeyDown={onKeyDown}
       className="relative select-none rounded-md outline-offset-8"
@@ -194,7 +194,7 @@ export function BankPicture({ years, months, latest, forecast, length }: { years
                 return (
                   <g key={h.label} opacity={forecast.old ? 0.45 : 1}>
                     <text x={LEFT - 10} y={top + 15} textAnchor="end" fontSize="12" fontWeight="700" fill="#f4f8f7">
-                      {inWords(horizonName(h))}
+                      {inWords(h.due ? monthYear(h.due) : horizonName(h))}
                     </text>
                     <rect x={x(h.wide![0])} y={top + 1} width={x(h.wide![1]) - x(h.wide![0])} height={20} rx={4} fill="#ffc563" fillOpacity="0.2" stroke="#ffc563" strokeOpacity="0.6" strokeDasharray="3 3" />
                     {h.narrow && <rect x={x(h.narrow[0])} y={top + 6} width={x(h.narrow[1]) - x(h.narrow[0])} height={10} rx={3} fill="#ffc563" fillOpacity="0.6" />}

@@ -1,6 +1,6 @@
 /** Fetching a file with progress. The answer is checked first, so an error page is never saved as a "report". */
 
-export type FileProblem = 'offline' | 'gone' | 'not_made' | 'too_many' | 'broken_off';
+export type FileProblem = 'offline' | 'gone' | 'not_made' | 'too_many' | 'broken_off' | 'login';
 
 export class FileFailed extends Error {
   readonly problem: FileProblem;
@@ -18,6 +18,7 @@ export interface Progress {
 
 /** What a refused download means for the reader. */
 export function problemOf(status: number): FileProblem {
+  if (status === 401) return 'login';
   if (status === 404 || status === 410) return 'gone';
   if (status === 429) return 'too_many';
   return 'not_made';

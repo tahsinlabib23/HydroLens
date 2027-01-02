@@ -5,13 +5,12 @@ import { SATELLITE_CREDIT } from '../../map/satelliteFile';
 import { GroundPicture, Pin } from '../GroundPicture';
 import { placeOnPicture, pointOf, ringsOf, viewOfBox } from '../ground';
 import { kindName } from '../reportKinds';
-import { entryId } from './Reports';
 
 /** Height by width the view is planned for; a flatter box shows more ground at the sides, never less of the place. */
 const TALL = 1.2;
 
 /** All spots of the notebook on one picture of the place, with the watch zones around them. */
-export function Overview({ pointed }: { pointed: string | null }) {
+export function Overview({ pointed, onPick }: { pointed: string | null; onPick: (id: string) => void }) {
   const { activeRegion, observations, microzones, drawings } = useWorkspace();
   if (!activeRegion?.bbox) return null;
   const view = viewOfBox(activeRegion.bbox, TALL);
@@ -20,11 +19,6 @@ export function Overview({ pointed }: { pointed: string | null }) {
     return at ? [{ id: o.id, kind: o.category, at }] : [];
   });
   const zones = microzones?.features || [];
-  const goTo = (id: string) => {
-    const entry = document.getElementById(entryId({ id }));
-    const calm = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-    entry?.scrollIntoView({ behavior: calm ? 'auto' : 'smooth', block: 'center' });
-  };
 
   return (
     <figure>
@@ -51,7 +45,7 @@ export function Overview({ pointed }: { pointed: string | null }) {
                     <Pin at={at} small bright={pointed === spot.id} />
                     <button
                       type="button"
-                      onClick={() => goTo(spot.id)}
+                      onClick={() => onPick(spot.id)}
                       title={kindName(spot.kind)}
                       aria-label={say(`Go to the report: ${kindName(spot.kind)}`, `রিপোর্টে যান: ${kindName(spot.kind)}`)}
                       className="absolute h-8 w-8 -translate-x-1/2 -translate-y-[85%] rounded-full"

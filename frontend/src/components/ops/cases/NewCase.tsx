@@ -9,8 +9,9 @@ import { useSending } from '../../account/useSending';
 import { spotsOf } from '../../map/workspace/spotRows.ts';
 import { Choice } from '../../ui/Choice';
 import { Field } from '../../ui/Field';
+import { Problem } from '../../ui/Notes';
 import { AgencySelect } from '../AgencySelect';
-import { changeDesk, type NewCaseDraft } from '../deskStore.ts';
+import { ALL_CASES, changeDesk, type NewCaseDraft } from '../deskStore.ts';
 import { kindChoices } from './caseKinds.ts';
 import type { OpsCase } from './caseSteps.ts';
 import { GroundPicture } from './GroundPicture';
@@ -26,7 +27,7 @@ const FAR_KM = 40;
 
 /** An empty line of the register: what the case is about, where, and who is responsible. */
 export function NewCase({ draft, onOpened }: { draft: NewCaseDraft; onOpened: (made: OpsCase) => void }) {
-  const { activeRegion, activeRegionId, analysisGeoJson, currentAnalysis, selectedAnalysisId } = useWorkspace();
+  const { activeRegion, activeRegionId, analyses, analysisGeoJson, selectedAnalysisId, shapesState, reloadChecks, reloadObservations } = useWorkspace();
   const { busy, error, send } = useSending();
   const [checked, setChecked] = useState(false); // errors show after the first try, not while typing
   const change = (next: Partial<NewCaseDraft>) => changeDesk(({ newCase }) => ({ newCase: newCase && { ...newCase, ...next } }));
@@ -43,7 +44,10 @@ export function NewCase({ draft, onOpened }: { draft: NewCaseDraft; onOpened: (m
   const titleError = checked && draft.title.trim().length < 3 ? errorText('short_title') : undefined;
   const spotError = !checked || spot === null || exact ? undefined : spot === 'outside' ? errorText('spot_outside') : say('Write the spot as two numbers, for example 22.3352, 91.8475.', 'জায়গাটি দুটি সংখ্যায় লিখুন, যেমন 22.3352, 91.8475।');
   const far = exact && place ? Math.round(kmBetween(spot, place)) : 0;
-  const check = dateRange(currentAnalysis?.before?.datetime, currentAnalysis?.after?.datetime);
+  // a marked spot belongs to the check it was chosen from, also when another check has been opened since
+  const checkId = draft.from === 'mark' && draft.picked ? draft.checkId : selectedAnalysisId;
+  const ofCheck = analyses.find((a) => a.id === checkId);
+  const check = dateRange(ofCheck?.before?.datetime, ofCheck?.after?.datetime);
   const shown = exact ? spot : place;
 
   // the report is the evidence then, so the satellite check stays out
@@ -55,7 +59,7 @@ export function NewCase({ draft, onOpened }: { draft: NewCaseDraft; onOpened: (m
       if (draft.title.trim().length < 3 || (spot !== null && !exact)) return;
       const made = (await api.createOpsCase({
         region_id: draft.regionId,
-        analysis_id: draft.withCheck && !reportId ? selectedAnalysisId : null,
+        analysis_id: draft.withCheck && !reportId ? checkId : null,
         observation_id: reportId,
         title: draft.title.trim(),
         category: draft.category,
@@ -65,7 +69,8 @@ export function NewCase({ draft, onOpened }: { draft: NewCaseDraft; onOpened: (m
         latitude: exact ? spot.lat : null,
         longitude: exact ? spot.lon : null,
       })) as OpsCase;
-      changeDesk({ newCase: null, openCase: made.id, step: null });
+      changeDesk({ ...ALL_CASES, newCase: null, openCase: made.id });
+      if (reportId) reloadObservations(); // it has a case now, and must not be offered for a second one
       onOpened(made);
     });
 
@@ -103,7 +108,12 @@ export function NewCase({ draft, onOpened }: { draft: NewCaseDraft; onOpened: (m
               { value: 'other', label: say('Other', 'অন্য') },
             ]}
           />
-          {draft.from === 'mark' && <PickMark draft={draft} marks={marks} waiting={!analysisGeoJson && !!selectedAnalysisId} />}
+          {draft.from === 'mark' &&
+            (selectedAnalysisId && !analysisGeoJson && (shapesState === 'error' || shapesState === 'missing') ? (
+              <Problem message={say('The marked spots could not be fetched.', 'চিহ্নিত জায়গাগুলো আনা যায়নি।')} onRetry={reloadChecks} className="mt-5" />
+            ) : (
+              <PickMark draft={draft} marks={marks} waiting={!analysisGeoJson && !!selectedAnalysisId} />
+            ))}
           {draft.from === 'report' && <PickReport draft={draft} />}
 
           <div className="mt-7 grid gap-x-5 gap-y-5 sm:grid-cols-2">
@@ -143,7 +153,7 @@ export function NewCase({ draft, onOpened }: { draft: NewCaseDraft; onOpened: (m
             </Field>
           </div>
 
-          {selectedAnalysisId && !reportId && (
+          {checkId && !reportId && (
             <label className="mt-5 flex min-h-[44px] cursor-pointer items-center gap-3 text-sm text-foam">
               <input type="checkbox" checked={draft.withCheck} onChange={(e) => change({ withCheck: e.target.checked })} className="h-5 w-5 shrink-0 accent-accent" />
               <span>
@@ -170,7 +180,7 @@ export function NewCase({ draft, onOpened }: { draft: NewCaseDraft; onOpened: (m
 
         {shown && (
           <div className="order-first lg:order-none">
-            <GroundPicture lat={shown.lat} lon={shown.lon} metres={exact ? CLOSE : WIDE} exact={exact} shapes={draft.withCheck && !reportId ? analysisGeoJson : null} />
+            <GroundPicture lat={shown.lat} lon={shown.lon} metres={exact ? CLOSE : WIDE} exact={exact} shapes={draft.withCheck && !reportId && checkId === selectedAnalysisId ? analysisGeoJson : null} />
             <p className="mt-2 text-[13px] leading-relaxed text-mist">
               {exact ? say('The ring shows the spot of the case.', 'গোল চিহ্নটি কেসের জায়গা।') : say('No exact spot yet: the picture shows the whole place.', 'নির্দিষ্ট জায়গা এখনো নেই: ছবিতে পুরো এলাকা।')}
             </p>

@@ -30,11 +30,20 @@ function whyNot(error: unknown): string {
   return message;
 }
 
+/** What was typed for each place: drawing the outline again leaves this screen for the map. */
+const typed = new Map<string, { code: string; label: string }>();
+
 /** The form that waits for the outline drawn on the map. */
 function NewZone({ corners, taken }: { corners: LngLat[]; taken: string[] }) {
   const { activeRegion, setMicrozone, reloadMicrozones, showLayer, startDrawing } = useWorkspace();
-  const [code, setCode] = useState(() => freeCode(taken));
-  const [label, setLabel] = useState('');
+  const placeId = activeRegion?.id ?? '';
+  const [code, setCode] = useState(() => typed.get(placeId)?.code ?? freeCode(taken));
+  const [label, setLabel] = useState(() => typed.get(placeId)?.label ?? '');
+  const write = (next: { code: string; label: string }) => {
+    typed.set(placeId, next);
+    setCode(next.code);
+    setLabel(next.label);
+  };
   const [busy, setBusy] = useState(false);
   const [result, setResult] = useState<{ ok: boolean; text: string } | null>(null);
   const drawn = corners.length >= LEAST_CORNERS;
@@ -58,6 +67,7 @@ function NewZone({ corners, taken }: { corners: LngLat[]; taken: string[] }) {
       setResult({ ok: true, text: say(`Watch zone ${code.trim()} is saved for ${activeRegion.label}.`, `${activeRegion.label}: নজরদারি এলাকা ${code.trim()} সংরক্ষণ হয়েছে।`) });
       setCode(freeCode([...taken, code.trim()]));
       setLabel('');
+      typed.delete(placeId);
       setMicrozone([]);
       reloadMicrozones();
       showLayer('microzones', true);
@@ -87,9 +97,9 @@ function NewZone({ corners, taken }: { corners: LngLat[]; taken: string[] }) {
             {say(`Your outline has ${corners.length} corners. Give it a code and a name.`, `আপনার আঁকা এলাকায় ${corners.length}টি কোণ আছে। একটি কোড ও নাম দিন।`)}
           </p>
           <div className="grid gap-3 sm:grid-cols-[130px_1fr]">
-            <Field label={say('Code', 'কোড')}>{(ids) => <input {...ids} required maxLength={80} value={code} onChange={(e) => setCode(e.target.value)} className="control" />}</Field>
+            <Field label={say('Code', 'কোড')}>{(ids) => <input {...ids} required maxLength={80} value={code} onChange={(e) => write({ code: e.target.value, label })} className="control" />}</Field>
             <Field label={say('Name', 'নাম')} optional={say('optional', 'ঐচ্ছিক')}>
-              {(ids) => <input {...ids} maxLength={200} value={label} onChange={(e) => setLabel(e.target.value)} placeholder={say('North bank, by the school', 'উত্তর পাড়, স্কুলের পাশে')} className="control" />}
+              {(ids) => <input {...ids} maxLength={200} value={label} onChange={(e) => write({ code, label: e.target.value })} placeholder={say('North bank, by the school', 'উত্তর পাড়, স্কুলের পাশে')} className="control" />}
             </Field>
           </div>
           <div className="mt-4 flex flex-wrap gap-2">
@@ -99,7 +109,16 @@ function NewZone({ corners, taken }: { corners: LngLat[]; taken: string[] }) {
             <button type="button" disabled={busy} onClick={() => startDrawing('microzone')} className="btn btn-quiet">
               {say('Draw again', 'আবার আঁকুন')}
             </button>
-            <button type="button" disabled={busy} onClick={() => setMicrozone([])} className="btn btn-quiet">
+            <button
+              type="button"
+              disabled={busy}
+              onClick={() => {
+                typed.delete(placeId);
+                setCode(freeCode(taken));
+                setLabel('');
+                setMicrozone([]);
+              }}
+              className="btn btn-quiet">
               {say('Discard', 'বাতিল')}
             </button>
           </div>
@@ -192,6 +211,7 @@ export function WatchZones() {
             <div className="mt-5">
               <RecordFile
                 key={activeRegion.id}
+                onUnsure={reloadMicrozones}
                 template={api.fileUrl.microzoneTemplate(activeRegion.id)}
                 name={say('zones', 'এলাকা')}
                 onFile={async (collection) => {

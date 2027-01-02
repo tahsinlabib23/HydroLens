@@ -18,6 +18,7 @@ import { useHeight, usePlaceFile } from '../components/map/workspace/useRoom';
 import { useLow, useMedia, usePhone } from '../hooks/useMedia';
 import { say } from '../i18n/localise';
 import { useWorkspace } from '../state/Workspace';
+import { useUser } from '../utils/session';
 
 /** Header and dock in pixels, as --bar and --dock in index.css. */
 const FRAME = { phone: { bar: 112, dock: 84 }, wide: { bar: 84, dock: 96 }, low: { bar: 62, dock: 70 } };
@@ -40,6 +41,7 @@ export default function MapStage() {
   const [status, setStatus] = useState<MapStatus | null>(null);
   const [ground, setGround] = useState<MapGround>('satellite');
   const [picked, setPicked] = useState<MapPick | null>(null);
+  const [names, setNames] = useState<'asking' | 'here' | 'failed'>('asking');
   const [layersOpen, setLayersOpen] = useState(false);
   const [weakPonds, setWeakPonds] = useState(false);
   const [fileOpen, setFileOpen] = usePlaceFile(roomy, useMedia('(min-width: 1600px)'));
@@ -50,8 +52,13 @@ export default function MapStage() {
   const scanCard = Boolean(scanTarget || scanLooking || scanError);
   const [stack, stackHeight] = useHeight<HTMLDivElement>(phone && peekOpen);
 
-  // what was pressed belongs to one place, one check and one language
-  useEffect(() => setPicked(null), [activeRegionId, selectedAnalysisId, mapViewMode, drawMode, lang]);
+  const userId = useUser()?.id;
+  // what was pressed belongs to one place, one check, one language and one login
+  useEffect(() => setPicked(null), [activeRegionId, selectedAnalysisId, mapViewMode, drawMode, lang, userId]);
+  // a shape whose layer is switched off is no longer there to read about
+  const { visibleLayers } = work;
+  useEffect(() => setPicked((now) => (now && (visibleLayers as Partial<Record<string, boolean>>)[now.layer] === false ? null : now)), [visibleLayers]);
+  useEffect(() => setPicked((now) => (now?.layer === 'pond-loss' && !weakPonds ? null : now)), [weakPonds]);
   useEffect(() => setPeekOpen(false), [mapViewMode, drawing, phone]);
   useEffect(() => setWeakPonds(false), [activeRegionId]);
   useEffect(() => {
@@ -118,7 +125,7 @@ export default function MapStage() {
 
   const search = !drawing && (
     <div className={phone ? 'absolute inset-x-3 top-[var(--bar)] z-30' : 'relative z-30 shrink-0'}>
-      <PlaceSearch map={map} />
+      <PlaceSearch map={map} names={names} />
     </div>
   );
   const pills = !drawing && (
@@ -132,7 +139,7 @@ export default function MapStage() {
   );
   const theMap = (
     <div role="region" aria-label={say(`Map: ${placeName}. Use the zoom buttons, the places or the search to move around.`, `মানচিত্র: ${placeName}। সরাতে জুম বোতাম, জায়গার তালিকা বা খোঁজার ঘর ব্যবহার করুন।`)} className={`absolute inset-0 ${phone || medium || drawing ? '' : CREDITS_ABOVE_TIMELINE}`}>
-      <BangladeshMap ref={map} active={stage === 'map'} ground={ground} insets={insets} picked={picked} weakPonds={weakPonds} onPick={pick} onStatus={setStatus} />
+      <BangladeshMap ref={map} active={stage === 'map'} ground={ground} insets={insets} picked={picked} weakPonds={weakPonds} onPick={pick} onStatus={setStatus} onNames={setNames} />
       <div
         aria-hidden="true"
         className="pointer-events-none absolute inset-0 z-[5] bg-[radial-gradient(120%_95%_at_50%_45%,transparent_52%,rgba(4,16,15,0.55)_100%),linear-gradient(180deg,rgba(4,16,15,0.62)_0%,transparent_20%,transparent_76%,rgba(4,16,15,0.6)_100%)]"
@@ -225,7 +232,7 @@ export default function MapStage() {
               <LayersPanel phone={false} onClose={() => openLayers(false)} {...layers} />
             </div>
           ) : (
-            <LayerChips allOpen={false} onAll={() => openLayers(true)} />
+            <LayerChips riverSeen={Boolean(status?.riverSeen)} allOpen={false} onAll={() => openLayers(true)} />
           ))}
         <div className="w-[208px] shrink-0">
           <MapButtons map={map} phone={false} />

@@ -3,6 +3,7 @@ import { Bar, BarChart, CartesianGrid, ReferenceArea, ResponsiveContainer, Toolt
 import { Download } from 'lucide-react';
 import { usePhone } from '../../../hooks/useMedia';
 import { say } from '../../../i18n/localise';
+import { useWorkspace } from '../../../state/Workspace';
 import { longDate } from '../../../utils/format';
 import { useCan } from '../../../utils/session';
 import { NumberTable } from '../NumberTable';
@@ -22,7 +23,9 @@ const days = (n: number) => say(`${n} ${n === 1 ? 'day' : 'days'}`, `${n} দি
 /** Rain measured day by day (CHIRPS), with a free choice of dates. */
 export function RainSoFar({ placeId }: { placeId: string }) {
   const { rain, draft, setDraft, valid, show, job, importDays, importError } = useRainPeriod(placeId);
-  const canImport = useCan('upazila_reviewer');
+  const scanned = useWorkspace().activeRegion?.aoi_source === 'visitor_scan';
+  // the server fetches rain for the watched places only
+  const canImport = useCan('upazila_reviewer') && !scanned;
   const busy = rain.state === 'loading' || job !== null;
 
   return (
@@ -77,7 +80,7 @@ export function RainSoFar({ placeId }: { placeId: string }) {
                 </>
               ) : (
                 <Nothing title={say('This server has no rain for these days yet', 'এই দিনগুলোর বৃষ্টির তথ্য এই সার্ভারে এখনো নেই')}>
-                  {say('Choose other dates. Officials who may check results can also have the days fetched.', 'অন্য তারিখ বেছে নিন। যে কর্মকর্তারা ফলাফল যাচাই করেন, তাঁরা দিনগুলো আনাতেও পারেন।')}
+                  {scanned ? say('Day-by-day rain is only fetched for the watched places, not for places found with a scan.', 'দিনভিত্তিক বৃষ্টির তথ্য শুধু নজরদারির জায়গাগুলোর জন্য আনা হয়, স্ক্যান করা জায়গার জন্য নয়।') : say('Choose other dates. Officials who may check results can also have the days fetched.', 'অন্য তারিখ বেছে নিন। যে কর্মকর্তারা ফলাফল যাচাই করেন, তাঁরা দিনগুলো আনাতেও পারেন।')}
                 </Nothing>
               )}
             </div>

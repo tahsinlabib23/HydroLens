@@ -13,6 +13,10 @@ export interface BankRow {
 export interface BankHorizon {
   years: number;
   label: string;
+  /** the month this is about, 2027-12; null when the last bank is known by its year only */
+  due: string | null;
+  /** that time is over: the forecast says nothing about what is to come */
+  passed: boolean;
   /** the middle estimate; meaningless when the method gives none */
   at: number;
   shift: number;
@@ -55,6 +59,13 @@ function yearOf(period: string): number {
   return month ? year + (month - 0.5) / 12 : year + 0.5;
 }
 
+/** The server counts every horizon from the last bank it saw, not from today. */
+function dueOf(lastPeriod: string, years: number, now: number): Pick<BankHorizon, 'due' | 'passed'> {
+  const at = yearOf(lastPeriod) + years;
+  const month = /^\d{4}-\d{2}/.test(lastPeriod) ? Math.round(at * 12 - 0.5) : null;
+  return { due: month === null ? null : `${Math.floor(month / 12)}-${String((month % 12) + 1).padStart(2, '0')}`, passed: at < now - 0.5 / 12 };
+}
+
 const pair = (value: any): [number, number] | null => (Array.isArray(value) && value.length === 2 && value.every((v) => Number.isFinite(Number(v))) ? [Number(value[0]), Number(value[1])] : null);
 
 export function readForecast(result: any, today: Date): BankForecast | null {
@@ -75,6 +86,7 @@ export function readForecast(result: any, today: Date): BankForecast | null {
       return {
         years: Number(h.horizon_years) || 0,
         label: String(h.label ?? h.horizon_label ?? h.horizon ?? ''),
+        ...dueOf(lastPeriod, Number(h.horizon_years) || 0, now),
         at: Number(h.predicted_position_m ?? lastAt + shift),
         shift,
         wide: pair(h.band_90_m),
@@ -91,9 +103,11 @@ export function readForecast(result: any, today: Date): BankForecast | null {
  */
 export function horizonsForMap(forecast: BankForecast | null): any[] {
   if (!forecast || !forecast.givesDistance || forecast.old) return [];
-  return forecast.horizons.map((h) => ({
+  // a date that is over is no outlook
+  return forecast.horizons.filter((h) => !h.passed).map((h) => ({
     ...h.raw,
     horizon_label: h.label,
+    horizon_due: h.due,
     predicted_coordinate_wgs84: h.raw.predicted_point_wgs84 ?? h.raw.predicted_coordinate_wgs84,
     predicted_shift_m: h.shift,
     lower_m: h.wide ? h.wide[0] - forecast.lastAt : h.raw.lower_m,

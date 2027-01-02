@@ -8,7 +8,20 @@ import { kindChoices } from './caseKinds.ts';
 import { fileNumber } from './caseSteps.ts';
 import { writeSpot, type Spot } from './spotText.ts';
 
-const EMPTY = { picked: null, title: '', ownTitle: false, category: 'other', spot: '', areaHa: null };
+const EMPTY = { picked: null, title: '', ownTitle: false, category: 'other', spot: '', areaHa: null, checkId: null, reportNote: '' };
+
+/** The note without the words that came from a field report. */
+function ownNotes({ notes, reportNote }: NewCaseDraft): string {
+  if (!reportNote || notes.includes(reportNote)) return notes.replace(reportNote, '').trim();
+  // corrected by hand, or cut off at the end: what still stands under the number of that report goes
+  const head = reportNote.slice(0, reportNote.indexOf(':') + 1);
+  const words = new Set(reportNote.split('\n').filter(Boolean));
+  return notes
+    .split('\n')
+    .filter((line) => !line.startsWith(head) && !words.has(line))
+    .join('\n')
+    .trim();
+}
 
 export const freshDraft = (region: Pick<RegionItem, 'id'>): NewCaseDraft => ({ ...EMPTY, regionId: region.id, from: 'mark', agency: AGENCIES[0], notes: '', withCheck: true });
 
@@ -17,7 +30,7 @@ export const startFrom = (draft: NewCaseDraft, from: NewCaseDraft['from'], regio
   ...draft,
   ...EMPTY,
   ...(draft.ownTitle ? { title: draft.title, ownTitle: true } : {}),
-  notes: draft.from === 'report' && draft.picked ? '' : draft.notes,
+  notes: ownNotes(draft),
   regionId,
   from,
 });
@@ -26,13 +39,14 @@ const kindName = (id: string) => kindChoices().find((kind) => kind.id === id)?.n
 const titled = (draft: NewCaseDraft, suggestion: string) => (draft.ownTitle ? {} : { title: String(localise(suggestion)) });
 
 /** A marked spot gives the case its kind, its exact place and its area. */
-export function fromMark(draft: NewCaseDraft, mark: MarkedSpot, inside: { lat: number; lng: number }): NewCaseDraft {
+export function fromMark(draft: NewCaseDraft, mark: MarkedSpot, inside: { lat: number; lng: number }, checkId: string | null = null): NewCaseDraft {
   const category = mark.kind === 'loss' ? 'water_to_land' : 'land_to_water';
   const areaHa = mark.areaM2 === null ? null : Math.round(mark.areaM2) / 10_000;
   return {
     ...draft,
     ...titled(draft, [kindName(category), areaHa === null ? '' : formatHectares(areaHa)].filter(Boolean).join(', ')),
     picked: String(mark.index),
+    checkId,
     category,
     areaHa,
     spot: writeSpot({ lat: inside.lat, lon: inside.lng }),
@@ -51,6 +65,7 @@ export function fromReport(draft: NewCaseDraft, report: ObservationItem): NewCas
   const spot = spotOfReport(report);
   const number = fileNumber(report.id);
   const seen = longDate(report.observed_at || report.created_at);
+  const words = `${say(`Field report ${number}, ${seen}`, `মাঠের রিপোর্ট ${number}, ${seen}`)}: ${report.note ?? ''}`.trim();
   return {
     ...draft,
     ...titled(draft, known ? kindName(report.category) : (report.note ?? '')),
@@ -58,6 +73,7 @@ export function fromReport(draft: NewCaseDraft, report: ObservationItem): NewCas
     category: known ? report.category : 'other',
     areaHa: null,
     spot: spot ? writeSpot(spot) : '',
-    notes: `${say(`Field report ${number}, ${seen}`, `মাঠের রিপোর্ট ${number}, ${seen}`)}: ${report.note ?? ''}`.slice(0, 2000),
+    reportNote: words,
+    notes: [ownNotes(draft), words].filter(Boolean).join('\n').slice(0, 2000),
   };
 }

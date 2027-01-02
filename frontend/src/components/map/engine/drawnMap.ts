@@ -56,8 +56,9 @@ export function createDrawnMap(Classic: MapClass): MapClass {
       this.crossEl = document.createElement('div');
       this.crossEl.className = 'cw-map-cross';
       this.container.append(this.ringEl, this.crossEl);
+      // the scale and the running coordinates say nothing without the picture; the credits are for everybody
+      for (const part of this.hudEl.children) part.setAttribute('aria-hidden', 'true');
       this.hudEl.append(this.attrEl);
-      this.hudEl.setAttribute('aria-hidden', 'true');
       this.attrEl.removeAttribute('aria-hidden');
 
       this.calls = { onPick() {}, onPress() {}, onPlace() {}, onStatus() {} } as MapCalls;
@@ -194,7 +195,8 @@ export function createDrawnMap(Classic: MapClass): MapClass {
     }
 
     setPicked(pick: MapPick | null) {
-      if (pick?.key === this.picked?.key) return;
+      const before: MapPick | null = this.picked;
+      if (pick?.key === before?.key && pick?.at[0] === before?.at[0] && pick?.at[1] === before?.at[1]) return;
       this.picked = pick;
       this._findPicked();
       this.scheduleRender();
@@ -250,12 +252,15 @@ export function createDrawnMap(Classic: MapClass): MapClass {
       this._useWater(null);
       if (!url) return;
       const water = await readObservedWater(url, stop.signal).catch(() => null);
-      if (!stop.signal.aborted && water) this._useWater(water);
+      if (stop.signal.aborted) return;
+      if (water) this._useWater(water);
+      else this.waterUrl = null; // it may be asked for again
     }
 
     _useWater(water: ObservedWater | null) {
       this.observed = water;
       this.waterCount = (this.waterCount || 0) + 1;
+      this._sayStatus?.(false);
       this._planSoon();
       this._touch();
     }
@@ -411,4 +416,3 @@ export function createDrawnMap(Classic: MapClass): MapClass {
   }
   return DrawnMap as unknown as MapClass;
 }
-

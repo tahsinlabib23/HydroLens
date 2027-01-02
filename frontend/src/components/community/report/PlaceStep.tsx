@@ -87,20 +87,30 @@ export function PlaceStep({ draft, spot, error, edit, movePlace }: { draft: Draf
         </p>
       )}
 
-      {gps.looking ? (
-        <Waiting>{say('The phone is looking for your position…', 'ফোন আপনার অবস্থান খুঁজছে…')}</Waiting>
-      ) : (
-        <div className="grid gap-2 min-[400px]:grid-cols-2">
+      {gps.looking && <Waiting>{say('The phone is looking for your position…', 'ফোন আপনার অবস্থান খুঁজছে…')}</Waiting>}
+      <div className="grid gap-2 min-[400px]:grid-cols-2">
+        {gps.looking ? (
+          <button type="button" onClick={gps.cancel} className="btn btn-quiet !px-3">
+            {say('Stop looking', 'খোঁজা বন্ধ করুন')}
+          </button>
+        ) : (
           <button type="button" onClick={gps.ask} className={`btn !px-3 ${at ? 'btn-quiet' : 'btn-light'}`}>
             <LocateFixed className="h-[18px] w-[18px] shrink-0" aria-hidden="true" />
             {at ? say('Find me again', 'আবার খুঁজুন') : say('I am standing here', 'আমি এখানেই আছি')}
           </button>
-          <button type="button" onClick={() => startDrawing('report-point')} className="btn btn-quiet !px-3">
-            <Crosshair className="h-[18px] w-[18px] shrink-0" aria-hidden="true" />
-            {say('Press on the map', 'মানচিত্রে দেখান')}
-          </button>
-        </div>
-      )}
+        )}
+        <button
+          type="button"
+          onClick={() => {
+            if (gps.looking) gps.cancel();
+            startDrawing('report-point');
+          }}
+          className="btn btn-quiet !px-3"
+        >
+          <Crosshair className="h-[18px] w-[18px] shrink-0" aria-hidden="true" />
+          {say('Press on the map', 'মানচিত্রে দেখান')}
+        </button>
+      </div>
       {gps.trouble && (
         <p role="alert" className="text-[13px] font-semibold leading-snug text-loss-text">
           {gps.trouble}

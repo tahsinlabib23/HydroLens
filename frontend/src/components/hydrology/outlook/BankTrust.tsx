@@ -18,7 +18,7 @@ export function BankTrust({ result, forecast }: { result: any; forecast: BankFor
         value: levelName(risk.level),
         note: (
           <>
-            {risk.p_retreat_gt50m_pct != null && say(`Chance of losing more than 50 m by next year: ${risk.p_retreat_gt50m_pct}%. `, `আগামী বছরের মধ্যে ৫০ মিটারের বেশি ভাঙার সম্ভাবনা ${risk.p_retreat_gt50m_pct}%। `)}
+            {risk.p_retreat_gt50m_pct != null && say(`Chance of losing more than 50 m within a year of the last clear bank: ${risk.p_retreat_gt50m_pct}%. `, `শেষ স্পষ্ট তীরের পর এক বছরের মধ্যে ৫০ মিটারের বেশি ভাঙার সম্ভাবনা ${risk.p_retreat_gt50m_pct}%। `)}
             {say('From an AI map of next year’s erosion, the biggest recent loss, the recent speed and how much this bank usually moves. ', 'আগামী বছরের ভাঙনের এআই মানচিত্র, সাম্প্রতিক সবচেয়ে বড় ভাঙন, সাম্প্রতিক গতি ও তীর সাধারণত কতটা সরে, তা মিলিয়ে। ')}
             {s.weak
               ? say(`On the Teesta it did only slightly better than chance (score ${s.held_out_auc}; 0.5 is a guess), so take it as a rough guide.`, `তিস্তায় এটি আন্দাজের চেয়ে সামান্য ভালো (স্কোর ${s.held_out_auc}; ০.৫ মানে আন্দাজ), তাই মোটামুটি ধারণা হিসেবে নিন।`)

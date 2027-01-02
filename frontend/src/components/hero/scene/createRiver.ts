@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { buildBoat, madeMaterial } from './boats.ts';
-import { createShared, drawNoise, drawWaves } from './glsl.ts';
+import { createShared, drawNoise, drawWaves, shadersReady } from './glsl.ts';
 import { bankEdge, BOAT_COURSE, FAR_COURSE, groundAt } from './ground.ts';
 import { createLand, heightTexture, measureGround } from './land.ts';
 import { createPlanter, growPlants, hyacinthRaft, shadeOf, type Plant, type Sheet } from './plants.ts';
@@ -392,16 +392,15 @@ export async function createRiver(canvas: HTMLCanvasElement, { month, still, sig
     scene.traverse((o) => {
       if (o instanceof THREE.Mesh) meshes.push(o);
     });
-    const ready: Array<Promise<unknown>> = [];
     for (const mesh of meshes) {
       const material = mesh.material as THREE.Material;
       if (done.has(material)) continue;
       done.add(material);
-      ready.push(renderer.compileAsync(mesh, camera, scene));
+      renderer.compile(mesh, camera, scene);
       await pause();
       if (signal.aborted || lost) return false;
     }
-    await Promise.all(ready);
+    await shadersReady(renderer, () => signal.aborted || lost);
     if (signal.aborted || lost) return false;
     const programs = (renderer.info.programs ?? []).map((p) => (p as unknown as { program: WebGLProgram }).program);
     return programs.every((p) => context!.getProgramParameter(p, context!.LINK_STATUS));

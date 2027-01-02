@@ -58,6 +58,9 @@ test('a field report brings its place, kind and words, and leaves nothing behind
   assert.deepEqual([draft.category, draft.spot, draft.areaHa], ['bank_erosion', '24.83800, 89.63700', null]);
   assert.match(draft.notes, /643F5F4D.*20 metres fell/);
   assert.equal(startFrom(draft, 'other').notes, '');
+  // also when the official has corrected the words of the report, and the official's own words stay
+  const corrected = { ...draft, notes: `Call the chairman first\n${draft.notes.replace('metres', 'm')}` };
+  assert.equal(startFrom(corrected, 'other').notes, 'Call the chairman first');
 });
 
 test('the middle of the ground picture is the spot, and its scale is a round length', () => {
@@ -68,7 +71,7 @@ test('the middle of the ground picture is the spot, and its scale is a round len
 });
 
 test('places without a check are counted, unknown ones keep their short name', () => {
-  const places = placeCounts([{ id: 'a', label: 'A', center: [24, 89] }, { id: 'b', label: 'B', center: [23, 90] }], { b: 2, old_place: 1 });
+  const places = placeCounts([{ id: 'a', label: 'A', center: [24, 89] }, { id: 'b', label: 'B', center: [23, 90] }], { a: 0, b: 2, old_place: 1 });
   assert.deepEqual(places.map((p) => [p.label, p.checks, p.at !== null]), [['B', 2, true], ['old place', 1, false], ['A', 0, true]]);
 });
 

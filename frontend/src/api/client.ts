@@ -58,7 +58,8 @@ export interface Account extends SessionUser { active: boolean; created_at: stri
 
 /** The server's short code is kept in `code`; the message is ready to show. */
 export class ApiError extends Error {
-  constructor(message: string, readonly code: string, readonly status: number) {
+  /** `waitS`: how many seconds the server asks us to wait, when it says so. */
+  constructor(message: string, readonly code: string, readonly status: number, readonly waitS: number | null = null) {
     super(message);
   }
 }
@@ -95,26 +96,69 @@ function fetchJson<T>(url: string, init?: RequestInit): Promise<T> {
   return answer;
 }
 
+/** Short questions that are asked again by themselves anyway: a slow answer is given up soon and not repeated here. */
+const QUICK = /^\/api\/v1\/(jobs\/|refresh-status|health$|auth\/me$)/;
+
+/** How long an answer may take. Some questions make the server ask others first, and uploads need time on a weak line. */
+export function patience(url: string, method = 'GET'): number {
+  if (QUICK.test(url)) return 20_000;
+  if (/^\/api\/v1\/observations\/[^/]+\/photo$/.test(url)) return 600_000; // half a megabyte over 2G
+  return method === 'GET' && !url.endsWith('/ml-predict') ? 90_000 : 180_000;
+}
+
+/** Waits before a question is asked again after a broken connection or a gateway without an answer. */
+const AGAIN_AFTER_MS = [500, 1500];
+
+/** Only questions are repeated. Something that changes data is sent once: the first one may have arrived. */
 async function request<T>(url: string, init?: RequestInit): Promise<T> {
-  let res: Response;
-  try {
-    res = await fetch(url, init);
-  } catch {
-    throw new ApiError(errorText('offline'), 'offline', 0);
+  const repeatable = (!init?.method || init.method === 'GET') && !QUICK.test(url) && !url.endsWith('/ml-predict');
+  for (let turn = 0; ; turn += 1) {
+    try {
+      return await once<T>(url, init);
+    } catch (error) {
+      const passing = error instanceof ApiError && (error.code === 'offline' || error.status === 502 || error.status === 504);
+      const wait = AGAIN_AFTER_MS[turn];
+      if (!repeatable || !passing || wait === undefined || globalThis.navigator?.onLine === false) throw error;
+      await new Promise((resolve) => setTimeout(resolve, wait * (1 + Math.random() * 0.3)));
+    }
   }
-  const text = await res.text();
+}
+
+async function once<T>(url: string, init?: RequestInit): Promise<T> {
+  let res: Response;
+  let text: string;
+  const stop = new AbortController();
+  let late = false;
+  const timer = setTimeout(() => {
+    late = true;
+    stop.abort();
+  }, patience(url, init?.method));
+  try {
+    res = await fetch(url, { ...init, signal: stop.signal });
+    text = await res.text(); // the connection can also break while the answer is being read
+  } catch {
+    const code = late ? 'timeout' : 'offline';
+    throw new ApiError(errorText(code), code, 0);
+  } finally {
+    clearTimeout(timer);
+  }
   let data: any = null;
+  let readable = true;
   try {
     data = text ? JSON.parse(text) : null;
   } catch {
+    readable = false;
     // the bare "Internal Server Error" or the web page of a proxy is no message for people
     data = res.status >= 500 || text.trimStart().startsWith('<') ? null : { detail: text };
   }
   if (!res.ok) {
-    const code = typeof data?.detail === 'string' ? data.detail : res.status === 422 ? 'bad_form' : res.status >= 500 ? 'server_error' : `Request failed (${res.status})`;
+    const code = typeof data?.detail === 'string' && data.detail ? data.detail : res.status === 422 ? 'bad_form' : res.status >= 500 ? 'server_error' : `Request failed (${res.status})`;
     if (code === 'login_required') window.dispatchEvent(new Event('login-ended'));
-    throw new ApiError(errorText(code, res.status), code, res.status);
+    const wait = Number(res.headers.get('Retry-After'));
+    throw new ApiError(errorText(code, res.status), code, res.status, wait > 0 ? wait : null);
   }
+  // a web page or cut-off text with the status 200: something between us and the server answered, or the answer broke
+  if (!readable) throw new ApiError(errorText('server_error'), 'server_error', 502);
   return data as T;
 }
 
@@ -145,8 +189,8 @@ export const api = {
     fetchJson<FieldCheckRow>('/api/v1/ops/field-checks', sendJson('POST', body)),
   getScannedPlaces: () => fetchJson<ScannedPlace[]>('/api/v1/ops/scanned-places'),
   setPlaceListed: (id: string, listed: boolean) => fetchJson<{ id: string }>(`/api/v1/ops/scanned-places/${encodeURIComponent(id)}`, sendJson('PATCH', { listed })),
-  getSuggestedPair: (params: { region_id: string; collection: string; start: string; end: string }) =>
-    fetchJson<{ before: Record<string, any> | null; after: Record<string, any> | null }>(`/api/v1/scenes/suggested-pair?${new URLSearchParams(params)}`),
+  getSuggestedPair: ({ max_cloud, ...params }: { region_id: string; collection: string; start: string; end: string; max_cloud?: number }) =>
+    fetchJson<{ before: Record<string, any> | null; after: Record<string, any> | null }>(`/api/v1/scenes/suggested-pair?${new URLSearchParams({ ...params, ...(max_cloud === undefined ? {} : { max_cloud: String(max_cloud) }) })}`),
   me: () => fetchJson<{ user: SessionUser | null }>('/api/v1/auth/me'),
   login: (username: string, password: string) =>
     fetchJson<{ user: SessionUser }>('/api/v1/auth/login', sendJson('POST', { username, password })),
@@ -338,12 +382,13 @@ export const api = {
     photoKeys.set(saved.id, saved.photo_key);
     return saved;
   },
-  uploadObservationPhoto: (observationId: string, file: File) => {
+  /** `key`: the secret the report was sent with, for a report that was stored before this page was opened. */
+  uploadObservationPhoto: (observationId: string, file: File, key?: string) => {
     const fd = new FormData();
     fd.append('file', file);
     return fetchJson<{ observation_id: string; photo_url: string; size_bytes: number }>(
       `/api/v1/observations/${encodeURIComponent(observationId)}/photo`,
-      { method: 'POST', body: fd, headers: { 'X-Photo-Key': photoKeys.get(observationId) || '' } }
+      { method: 'POST', body: fd, headers: { 'X-Photo-Key': photoKeys.get(observationId) || key || '' } }
     );
   },
   reviewObservation: (observationId: string, status: string) =>

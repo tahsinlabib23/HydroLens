@@ -1,4 +1,4 @@
-import { useState, type KeyboardEvent, type PointerEvent } from 'react';
+import { useState, type KeyboardEvent, type MouseEvent } from 'react';
 import { say } from '../../../i18n/localise';
 import type { LngLat } from '../../../state/useMapDrawing.ts';
 import { placeOnPicture, ringsOf, viewOfBox } from '../../community/ground';
@@ -51,7 +51,7 @@ export function WaterPlan({ bbox, collection, wetlands, label, onPick, coord, pi
     // straight between the corners of the frame: exact enough for a spot that is on no canal
     return [bbox[0] + ((x - left) / (right - left)) * (bbox[2] - bbox[0]), bbox[3] - ((y - top) / (bottom - top)) * (bbox[3] - bbox[1])];
   };
-  const press = (event: PointerEvent<SVGSVGElement>) => {
+  const press = (event: MouseEvent<SVGSVGElement>) => {
     const box = event.currentTarget.getBoundingClientRect();
     const scale = WIDE / box.width;
     onPick?.(nearest((event.clientX - box.left) * scale, (event.clientY - box.top) * scale, SNAP * scale));
@@ -86,7 +86,7 @@ export function WaterPlan({ bbox, collection, wetlands, label, onPick, coord, pi
                       role: 'application',
                       tabIndex: 0,
                       'aria-label': say('Choose a spot on a canal: arrow keys move the cross, Enter blocks the canal there', 'খালের একটি জায়গা বাছুন: তীর চিহ্নে ক্রস সরান, Enter চাপলে সেখানে খাল আটকানো ধরা হবে'),
-                      onPointerDown: press,
+                      onClick: press, // not on pointer down: that is also how a finger begins to scroll
                       onKeyDown,
                       onFocus: (e: any) => e.currentTarget.matches(':focus-visible') && setCross((c) => c ?? [WIDE / 2, (WIDE * tall) / 2]),
                       onBlur: () => setCross(null),

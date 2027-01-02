@@ -55,16 +55,22 @@ export interface Forecast {
   /** where the present moment lies among the steps, for example 5.7; null when it is outside the forecast */
   now: number | null;
   next24: { mm: number | null; chance: number | null };
+  /** the present date in Bangladesh */
+  today: string;
 }
 
 /** Sorts the hourly numbers into days and into steps of three hours. The hours that have passed do not count for a day. */
 export function readForecast(hourly: Partial<HourlyForecast> | null | undefined, now: Date): Forecast | null {
-  const time = hourly?.time;
-  if (!time?.length) return null;
-  const mm = hourly?.precipitation ?? [];
-  const chance = hourly?.precipitation_probability ?? [];
-  const cloud = hourly?.cloud_cover ?? [];
+  if (!hourly?.time?.length) return null;
   const hour = dhakaHour(now);
+  const today = hour.slice(0, 10);
+  // a forecast that was fetched yesterday starts with a day that is over
+  const start = Math.max(0, hourly.time.findIndex((t) => t.slice(0, 10) >= today));
+  const time = hourly.time.slice(start);
+  // Open-Meteo gives the rain of the hour that ENDS at each time; here every hour carries its own rain
+  const mm = time.map((_, i) => hourly.precipitation?.[start + i + 1]);
+  const chance = time.map((_, i) => hourly.precipitation_probability?.[start + i + 1]);
+  const cloud = (hourly.cloud_cover ?? []).slice(start);
   const first = time.findIndex((t) => t >= hour);
   const from = first === -1 ? time.length : first;
 
@@ -79,6 +85,7 @@ export function readForecast(hourly: Partial<HourlyForecast> | null | undefined,
     steps.push({ start: time[i], mm: sum(mm.slice(i, end)), chance: highest(chance.slice(i, end)), cloud: mean(cloud.slice(i, end)), past: end <= from });
   }
   return {
+    today,
     days,
     steps,
     now: first === -1 || time[0] > hour ? null : from / HOURS_PER_STEP,

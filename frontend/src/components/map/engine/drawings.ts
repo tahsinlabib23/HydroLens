@@ -1,5 +1,6 @@
 import { localise, say } from '../../../i18n/localise.ts';
 import { horizonName } from '../../hydrology/outlook/words.ts';
+import { monthYear } from '../../hydrology/words.ts';
 import type { MapDrawings, MapDrawMode } from '../../../state/useMapDrawing';
 import type { ScanAnywhereTarget } from '../../../state/useScanAnywhere';
 import { flatX, flatY, type View } from './geo.ts';
@@ -99,7 +100,7 @@ export function drawDrawn(ctx: CanvasRenderingContext2D, { drawings, reportPoint
         }
         line([[x - uy * 17, y + ux * 17], [x + uy * 17, y - ux * 17]], 2.6, PALE);
         const shift = Number(h.predicted_shift_m);
-        const when = localise(horizonName({ label: String(h.horizon_label) }));
+        const when = localise(h.horizon_due ? monthYear(h.horizon_due) : horizonName({ label: String(h.horizon_label) }));
         const text = `${when}: ${localise(`${shift.toFixed(0)} m`)}`;
         pill(ctx, text, x - uy * (i % 2 ? -26 : 26) + (uy * (i % 2 ? -1 : 1) > 0 ? -110 : 0), y + ux * (i % 2 ? -26 : 26), SMALL);
         const [from, to] = [Number(h.lower_m).toFixed(1), Number(h.upper_m).toFixed(1)];

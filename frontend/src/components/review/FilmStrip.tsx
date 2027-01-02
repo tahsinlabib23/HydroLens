@@ -68,6 +68,7 @@ export function FilmStrip({ scenes, regionId, place, beforeId, afterId, onPick, 
   const axis = useMemo(() => axisOf(scenes.map((s) => s.datetime)), [scenes]);
   if (!axis) return null;
   const onKey = (e: KeyboardEvent) => {
+    if (e.ctrlKey || e.metaKey || e.altKey) return; // a shortcut of the browser
     const i = ordered.findIndex((s) => s.id === at);
     const key = e.key.toLowerCase();
     if (e.code === 'KeyE' || e.code === 'KeyL') {

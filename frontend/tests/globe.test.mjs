@@ -87,3 +87,10 @@ test('a place without coordinates is left out instead of breaking the globe', ()
 test('numbers in the headline are words up to twelve', () => {
   assert.deepEqual([1, 11, 12, 13].map(numberWord), ['One', 'Eleven', 'Twelve', '13']);
 });
+
+test('when the server gives as many checks as it can, a place without one among them is "not known", not "none"', () => {
+  const options = [{ region: { id: 'a', label: 'A', module: 'charlife', center: [24, 89] }, label: 'A' }, { region: { id: 'b', label: 'B', module: 'charlife', center: [24, 90] }, label: 'B' }];
+  const checks = (n) => Array.from({ length: n }, () => ({ region_id: 'a' }));
+  assert.deepEqual(globePlaces(options, 'charlife', checks(3)).map((p) => [p.checks, p.more]), [[3, false], [0, false]]);
+  assert.deepEqual(globePlaces(options, 'charlife', checks(200)).map((p) => [p.checks, p.more]), [[200, true], [null, true]]);
+});

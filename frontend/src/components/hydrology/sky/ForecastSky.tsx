@@ -31,7 +31,7 @@ function cloudPath(steps: ForecastStep[], width: number): string {
 /** The next days as a strip of sky: cloud above, rain falling from it, the sum of each day written below. */
 export function ForecastSky({ forecast }: { forecast: Forecast }) {
   const [box, width] = useWidth<HTMLDivElement>();
-  const { days, steps } = forecast;
+  const { days, steps, today } = forecast;
   const probe = useProbe({ count: steps.length, left: 0, right: width, start: Math.floor(forecast.now ?? 0), page: 24 / HOURS_PER_STEP });
 
   const most = Math.max(...steps.map((s) => s.mm ?? 0));
@@ -62,7 +62,7 @@ export function ForecastSky({ forecast }: { forecast: Forecast }) {
         {days.map((day, i) => (
           <li key={day.date} className={`border-l border-hair pb-2 pl-2 sm:pl-3 ${i === 0 ? 'border-l-transparent !pl-0' : ''}`}>
             <span className="block truncate text-[13px] font-bold text-foam sm:text-sm">
-              {i === 0 ? (
+              {day.date === today ? (
                 say('Today', 'আজ')
               ) : (
                 <>

@@ -41,6 +41,8 @@ export class PictureMap {
   private share = 50;
   private still = false;
   private again: (() => void) | null = null;
+  /** under way to a view that was asked for here, not by a gesture */
+  private moving = false;
   private readonly listening = new AbortController();
 
   constructor(box: HTMLElement, middle: [lat: number, lng: number], label: string, events: PictureMapEvents) {
@@ -81,6 +83,10 @@ export class PictureMap {
       this.marks.setUnder(thing);
       box.style.cursor = thing ? 'pointer' : '';
       this.events.onUnder(thing, e.containerPoint.x, e.containerPoint.y);
+    });
+    // any move that did not come from here was made by the person, by whatever gesture or key
+    this.map.on('movestart zoomstart', () => {
+      if (!this.moving) this.again = null;
     });
     this.map.on('dragstart boxzoomstart', () => (this.again = null));
     box.addEventListener('wheel', () => (this.again = null), { passive: true, signal: this.listening.signal });
@@ -182,8 +188,16 @@ export class PictureMap {
     // Leaflet ignores a new view while it glides to another zoom: let it arrive first
     const map = this.map as any;
     if (map._animatingZoom) map._onZoomTransitionEnd();
+    this.moving = true;
+    this.map.once('moveend', () => (this.moving = false));
     if (glide && !this.still) this.map.flyTo(middle, zoom, { duration: 0.9 });
     else this.map.setView(middle, zoom, { animate: false });
+  }
+
+  /** Once the map stands still: before that a longitude has no lasting place in the window. */
+  whenStill(then: () => void) {
+    if (this.moving) this.map.once('moveend', then);
+    else then();
   }
 
   zoomBy(steps: number) {

@@ -17,6 +17,7 @@ import { useRoute } from './useRoute';
 import { useSavedChecks } from './useSavedChecks';
 import { useScanAnywhere, type FinishedScan } from './useScanAnywhere';
 import { useSpotHistory } from './useSpotHistory';
+import { isWindowEntry, useWindowEntry } from './windowEntry.ts';
 
 /** Windows that open over the current screen; one at a time. */
 export type DialogId = 'more' | 'report' | 'evidence' | 'brief' | 'guide' | 'privacy' | 'open-data';
@@ -77,7 +78,11 @@ function useWorkspaceState() {
   }, []);
 
   // ---- screen and place (both live in the address)
+  /** the card of a pressed spot belongs to the view it was pressed in; Scan Anywhere itself stands further down */
+  const clearScanRef = useRef(() => {});
   const { route, go } = useRoute((next) => {
+    if (dialog && !isWindowEntry()) setDialog(null); // Back closes the window first
+    if (next.place !== route.place) clearScanRef.current(); // closing a window comes by here too, at the same address
     if (next.place && next.place !== placeId) clearDrawings(); // a line or zone belongs to the place it was drawn at
     else if (next.stage !== 'map' && drawMode !== 'none' && drawMode !== 'scan-anywhere') stopDrawing(); // Back instead of Cancel
     if (next.place) setPlaceId(next.place);
@@ -87,14 +92,16 @@ function useWorkspaceState() {
   const areaId = route.area ?? null;
   /** The area screen, with the area it answers for; null opens it with the search. */
   const openArea = useCallback((id: string | null, replace = false) => go({ stage: 'area', place: null, area: id }, replace), [go]);
-  const places = usePlaces(lang);
-  const { regions, addPlace } = places;
   const [placeId, setPlaceId] = useState(route.place || FLAGSHIP.charlife);
+  const places = usePlaces(lang, placeId);
+  const { regions, addPlace, wantedPlace } = places;
   const [mapViewMode, setMapViewMode] = useState<MapViewMode>(() => viewOf(route));
   const activeRegion = useMemo(() => {
     const byId = (id: string) => regions.find((r) => r.id === id);
-    return byId(placeId) || byId(FLAGSHIP.charlife) || regions.at(0) || null;
-  }, [regions, placeId]);
+    // another place may stand in only once the server has said that it does not know this one
+    const standIn = wantedPlace === 'missing' ? byId(FLAGSHIP.charlife) || regions.at(0) : null;
+    return byId(placeId) || standIn || null;
+  }, [regions, placeId, wantedPlace]);
   // data is asked for once the list of places confirms the place exists
   const activeRegionId = activeRegion?.id ?? null;
   const activeModule: ModuleId = activeRegion?.module || 'charlife';
@@ -119,11 +126,11 @@ function useWorkspaceState() {
   const spot = useSpotHistory(checks.selectedAnalysisId);
   const status = useDataStatus();
   // the places could not be read while the server was away: read them as soon as it answers again
-  const { apiOnline } = status;
+  const { apiOnline, freshness } = status;
   const { placesState, reloadPlaces } = places;
   useEffect(() => {
     if (apiOnline && (placesState === 'error' || placesState === 'missing')) reloadPlaces();
-  }, [apiOnline]);
+  }, [apiOnline, freshness]); // `freshness` is new after every successful check of the minute
   const outbox = useOutbox(apiOnline, layers.reloadObservations);
   // how many checks each place has, for the globe
   const recentChecks = useRemote(stage === 'globe' ? 'recent-checks' : null, () => api.getRecentAnalyses());
@@ -144,6 +151,7 @@ function useWorkspaceState() {
   const [dialog, setDialog] = useState<DialogId | null>(null);
   const openDialog = useCallback((id: DialogId) => setDialog(id), []);
   const closeDialog = useCallback(() => setDialog(null), []);
+  useWindowEntry(dialog !== null);
   const [tourStep, setTourStep] = useState<number | null>(null);
   const [assistantOpen, setAssistantOpen] = useState(false);
   const [guideSeen, setGuideSeenState] = useState(() => stored('hydrolens_guide_dismissed') === '1');
@@ -158,6 +166,7 @@ function useWorkspaceState() {
       setViewedPlace(null);
       setMapViewMode('pilot');
       if (id !== placeId) clearDrawings();
+      clearScanRef.current();
       setPlaceId(id);
       go({ stage: next || (stage === 'hero' || stage === 'globe' ? 'map' : stage), place: id });
     },
@@ -170,12 +179,13 @@ function useWorkspaceState() {
       const first = firstPlaceOf(regions, module);
       if (!first) return;
       clearDrawings();
+      clearScanRef.current();
       setViewedPlace(null);
       setMapViewMode((mode) => (stage === 'map' && mode === 'bangladesh' ? mode : 'pilot'));
       setPlaceId(first.id);
-      go({ stage, place: first.id });
+      go({ stage, place: first.id, area: route.area });
     },
-    [activeModule, regions, stage, go, clearDrawings],
+    [activeModule, regions, stage, route.area, go, clearDrawings],
   );
 
   const showOnMap = useCallback(
@@ -215,27 +225,32 @@ function useWorkspaceState() {
     },
     [openNewCheck, selectPlace],
   );
-  const doing = useRef({ stage, drawMode });
-  doing.current = { stage, drawMode };
+  const doing = useRef({ stage, drawMode, dialog });
+  doing.current = { stage, drawMode, dialog };
   const scan = useScanAnywhere((done) => {
-    const { stage: at, drawMode: mode } = doing.current;
+    const { stage: at, drawMode: mode, dialog: window } = doing.current;
     const drawsSomethingElse = done.elsewhere || (mode !== 'none' && mode !== 'scan-anywhere');
     if (done.region) addPlace(done.region);
     if (!drawsSomethingElse) endDrawing();
-    if (at === 'map' && !drawsSomethingElse) openScan(done);
+    if (at === 'map' && !drawsSomethingElse && !window) openScan(done);
     else setFinishedScan(done); // the user is busy with something else: offer it, do not jump
   });
   const { inspectSpot, scanRadiusKm, clearScan } = scan;
+  clearScanRef.current = clearScan;
 
   // ---- drawing on the map for other screens
   const startDrawing = useCallback(
     (mode: MapDrawMode) => {
       beginDrawing(mode, mode === 'scan-anywhere' ? null : mode === 'report-point' ? stage : stage === 'map' ? null : stage);
-      if (mode !== 'scan-anywhere') setMapViewMode('pilot');
+      if (mode !== 'scan-anywhere') {
+        setMapViewMode('pilot');
+        clearScan();
+      }
       if (mode === 'report-point') setDialog(null);
-      goTo('map');
+      // a spot can be picked in the view of the whole country: the address then stays as it is
+      if (mode !== 'scan-anywhere' || stage !== 'map') goTo('map');
     },
-    [beginDrawing, goTo, stage],
+    [beginDrawing, goTo, stage, clearScan],
   );
   /** Leave the map again for the screen (or the report window) that asked for the drawing. */
   const finishDrawing = useCallback(() => {
@@ -247,7 +262,7 @@ function useWorkspaceState() {
   }, [drawingFor, drawMode, endDrawing, goTo]);
   /** Gives up the unfinished line or zone. */
   const stopDrawing = useCallback(() => {
-    if (drawMode === 'scan-anywhere') clearScan();
+    clearScan();
     if (drawMode === 'bank-transect') setTransect([]);
     if (drawMode === 'microzone') setMicrozone([]);
     if (drawMode === 'report-point') setDialog('report');
@@ -287,7 +302,10 @@ function useWorkspaceState() {
       const screens: Record<string, StageId> = { overview: 'map', area: 'area', review: 'review', hydrology: 'hydrology', community: 'community', ops: 'ops' };
       const next = screens[action.section || 'overview'] || 'map';
       const place = regions.find((r) => r.id === action.place_id);
-      if (place) selectPlace(place.id, next);
+      if (place && next === 'area') {
+        selectPlace(place.id, 'area');
+        openArea(`place:${place.id}`, true);
+      } else if (place) selectPlace(place.id, next);
       else goTo(next);
       if (action.lat !== undefined && action.lon !== undefined) {
         // a river stretch without a page of its own: show it on the country map
@@ -296,10 +314,11 @@ function useWorkspaceState() {
         setMapTarget({ lat: action.lat, lng: action.lon, zoom: 10.5 });
       }
     },
-    [regions, selectPlace, goTo, showLayer],
+    [regions, selectPlace, openArea, goTo, showLayer],
   );
 
   return {
+    placeId,
     lang, setLang, toggleLang,
     stage, goTo, areaId, openArea, showWarning,
     simple, setSimple, textSize, setTextSize,

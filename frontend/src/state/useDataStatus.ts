@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
-import { api } from '../api/client';
+import { api, isOffline } from '../api/client';
 
 export type Freshness = Awaited<ReturnType<typeof api.getRefreshStatus>>;
 
@@ -16,7 +16,8 @@ export function useDataStatus() {
       },
       () => {
         setFreshness(null);
-        api.getHealth().then(() => setApiOnline(true), () => setApiOnline(false));
+        // a refusal or an error is an answer too: only silence means that there is no connection
+        api.getHealth().then(() => setApiOnline(true), (error) => setApiOnline(!isOffline(error)));
       },
     );
   }, []);

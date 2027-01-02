@@ -53,12 +53,17 @@ function Ponds({ data }: { data: any }) {
   const order = (f: any) => (f.properties?.recheck_status === 'water_back' ? 2 : f.properties?.tier === 'possible' ? 1 : 0);
   const sorted = [...all].sort((a, b) => order(a) - order(b));
   const { before, after } = all[0].properties ?? {};
+  /** the file holds only the largest places; the server says how many there were */
+  const found = Number(data.meta?.spots_found) || all.length;
   return (
     <div>
       <div className="flex flex-wrap gap-x-14 gap-y-6">
         <Reading size="large" mark="place" label={say('Places to check', 'যাচাইয়ের জায়গা')} value={open.length} note={tiered && say(`${strong} with a strong sign`, `${strong}টির লক্ষণ জোরালো`)} />
         <Reading size="large" label={say('Together', 'মোট আয়তন')} value={hectares.toFixed(1)} unit="ha" note={back > 0 && say(`without ${back} more where water came back`, `আরও ${back}টিতে আবার পানি এসেছে, সেগুলো বাদে`)} />
       </div>
+      {found > all.length && (
+        <p className="mt-4 text-sm leading-relaxed text-mist">{say(`${found} places were found here. This list and the area above hold ${all.length} of them.`, `এখানে মোট ${found}টি জায়গা পাওয়া গেছে। এই তালিকা ও উপরের আয়তনে আছে ${all.length}টি।`)}</p>
+      )}
       <ol className="mt-9">
         {sorted.slice(0, shown).map((f, i) => {
           const at = featureInsidePoint(f);

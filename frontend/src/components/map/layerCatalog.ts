@@ -479,11 +479,16 @@ function canalStretches(forecast: any): string[] {
   return [words('Nothing is marked here. The forecast is made for canal places that have satellite checks.', 'এখানে কিছু চিহ্নিত নেই। যেসব খাল এলাকার স্যাটেলাইট পর্যবেক্ষণ আছে, পূর্বাভাস তাদের জন্য করা হয়।')];
 }
 
+/** The server gives no more at once (useMapLayers). */
+const MOST_REPORTS = 200;
+
 function reportCount({ observations, observationsState }: LayerData): string[] {
   if (!observations || (observationsState !== undefined && observationsState !== 'ready')) return [];
   if (!observations.length) return [words('No report from here yet.', 'এখান থেকে এখনো কোনো রিপোর্ট আসেনি।')];
   const checked = observations.filter((o) => o?.status === 'field_verified').length;
+  const cut = observations.length >= MOST_REPORTS;
   return [
+    ...(cut ? [words(`Only the newest ${MOST_REPORTS} are shown.`, `শুধু সর্বশেষ ${MOST_REPORTS}টি দেখানো হচ্ছে।`)] : []),
     words(
       `${plural(observations.length, 'report', 'reports')} from here, ${checked} checked by an official.`,
       `এখান থেকে ${observations.length}টি রিপোর্ট, কর্মকর্তা যাচাই করেছেন ${checked}টি।`,

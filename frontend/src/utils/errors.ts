@@ -3,6 +3,7 @@ import { say, toBangla } from '../i18n/localise.ts';
 /** What the server's short codes mean, in English and Bangla. Other messages are translated in bangla.ts. */
 const WORDS: Record<string, [string, string]> = {
   offline: ['Cannot reach the HydroLens server. Check your connection and try again.', 'HydroLens সার্ভারে পৌঁছানো যাচ্ছে না। সংযোগ দেখে আবার চেষ্টা করুন।'],
+  timeout: ['The server took too long to answer. Please try again.', 'সার্ভার উত্তর দিতে অনেক দেরি করছে। আবার চেষ্টা করুন।'],
   server_error: ['The server had a problem and gave no answer. Please try again.', 'সার্ভারে সমস্যা হয়েছে, উত্তর আসেনি। আবার চেষ্টা করুন।'],
   login_required: ['Please log in first.', 'আগে লগইন করুন।'],
   role_too_low: ['Your account cannot do this. Ask an admin or a reviewer.', 'আপনার অ্যাকাউন্টে এটি করা যায় না। অ্যাডমিন বা পর্যালোচককে বলুন।'],
@@ -42,6 +43,14 @@ const KIND_BN = (status?: number) =>
     : status === 413 ? 'ফাইলটি অনেক বড়।'
       : status && status < 500 ? 'এটি করা যায়নি। যা লিখেছেন বা বাছাই করেছেন, দেখে আবার চেষ্টা করুন।'
         : 'এখন এটি করা যাচ্ছে না। কিছুক্ষণ পরে আবার চেষ্টা করুন।';
+
+/** The words for a problem that was caught, in the language of the page now. */
+export function problemWords(error: unknown): string | null {
+  if (error === null || error === undefined) return null;
+  const { code, status } = error as { code?: unknown; status?: unknown };
+  if (typeof code === 'string' && typeof status === 'number') return errorText(code, status);
+  return error instanceof Error ? error.message : String(error);
+}
 
 export function errorText(code: string, status?: number): string {
   if (WORDS[code]) return say(...WORDS[code]);

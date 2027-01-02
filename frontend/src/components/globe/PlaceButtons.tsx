@@ -49,7 +49,7 @@ export function PlaceButtons({ places, litId, flyingId, onLight, onPick }: Place
                   {place.name}
                   {place.needsDetail && <span className="font-medium text-mist"> {place.detail}</span>}
                 </span>
-                <span className="sr-only">{checksText(place.checks)}</span>
+                <span className="sr-only">{checksText(place.checks, place.more)}</span>
               </button>
             );
           })}

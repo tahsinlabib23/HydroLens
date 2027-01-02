@@ -12,7 +12,7 @@ import { AssistantMark } from './AssistantMark';
 import { examples, problemText } from './assistantWords';
 
 /** `problem` holds the server's code, so that the words follow the language of the page. */
-type Turn = { role: 'user' | 'model'; text: string; problem?: string; opened?: boolean };
+type Turn = { role: 'user' | 'model'; text: string; problem?: string; opened?: boolean; action?: AssistantAction };
 
 /** How many earlier messages go along with a question. The server takes no more. */
 const REMEMBERED = 8;
@@ -65,7 +65,7 @@ interface ChatWindowProps {
 }
 
 function ChatWindow({ status, turns, setTurns, busy, setBusy, phone }: ChatWindowProps) {
-  const { lang, mapViewMode, activeRegionId, runAssistantAction, setAssistantOpen, dialog, openDialog } = useWorkspace();
+  const { lang, mapViewMode, activeRegionId, runAssistantAction, setAssistantOpen, dialog, openDialog, drawMode } = useWorkspace();
   const [text, setText] = useState('');
   const box = useDialogFocus<HTMLDivElement>(true, () => !dialog && setAssistantOpen(false), phone);
   const end = useRef<HTMLDivElement>(null);
@@ -78,6 +78,8 @@ function ChatWindow({ status, turns, setTurns, busy, setBusy, phone }: ChatWindo
 
   const act = useRef(runAssistantAction);
   act.current = runAssistantAction;
+  const drawing = useRef(drawMode);
+  drawing.current = drawMode;
   const send = async (question: string) => {
     const message = question.trim();
     if (!message || busy) return;
@@ -89,14 +91,17 @@ function ChatWindow({ status, turns, setTurns, busy, setBusy, phone }: ChatWindo
     setTurns((before) => [...before, { role: 'user', text: message }]);
     setText('');
     setBusy(true);
+    const from = window.location.hash;
     try {
       const answer = await api.askAssistant({ message, history, lang, place_id: mapViewMode === 'pilot' ? activeRegionId || '' : '' });
       const action: AssistantAction | null = answer.action;
-      setTurns((before) => [...before, { role: 'model', text: answer.answer, opened: Boolean(action) }]);
-      if (action) act.current(action);
+      // the person has closed the window, moved on or is drawing: offer it, do not pull them away
+      const still = box.current !== null && window.location.hash === from && drawing.current === 'none';
+      setTurns((before) => [...before, { role: 'model', text: answer.answer, opened: Boolean(action) && still, action: (!still && action) || undefined }]);
+      if (action && still) act.current(action);
     } catch (error: any) {
       setTurns((before) => [...before, { role: 'model', text: '', problem: error?.code || 'offline' }]);
-      setText(message);
+      setText((now) => (now.trim() ? now : message)); // not over what has been typed meanwhile
     } finally {
       setBusy(false);
       field.current?.focus();
@@ -150,7 +155,20 @@ function ChatWindow({ status, turns, setTurns, busy, setBusy, phone }: ChatWindo
               </div>
             )}
             {turns.map((turn, i) => (
-              <Said key={i} turn={turn} onLook={phone && turn.opened ? () => setAssistantOpen(false) : undefined} />
+              <Said
+                key={i}
+                turn={turn}
+                onLook={
+                  turn.action
+                    ? () => {
+                        act.current(turn.action!);
+                        if (phone) setAssistantOpen(false);
+                      }
+                    : phone && turn.opened
+                      ? () => setAssistantOpen(false)
+                      : undefined
+                }
+              />
             ))}
             {busy && (
               <div className="w-28 pt-1">

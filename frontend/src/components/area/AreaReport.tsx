@@ -11,6 +11,23 @@ import { AreaDownloads } from './AreaDownloads';
 import { AreaList, kindWord } from './AreaList';
 import { ShareCardDialog } from './ShareCardDialog';
 
+/**
+ * No marked pond is no proof that all is well: small ponds are not judged at all. The map says so for the same facts, and
+ * this page must not look greener. (A good result for a riverbank is a result, and stays.)
+ */
+function carefully(area: AreaPage): Pick<AreaPage, 'answer' | 'message'> {
+  if (area.banks || area.answer.en.tone !== 'ok') return area;
+  const limit = { en: 'That does not prove all is well: ponds smaller than 0.3 hectares cannot be judged from these pictures.', bn: 'এতে সব ঠিক আছে তা প্রমাণ হয় না: ০.৩ হেক্টরের ছোট পুকুর এই ছবি থেকে বোঝা যায় না।' };
+  const of = (l: 'en' | 'bn') => ({ ...area.answer[l], tone: 'unknown' as const, lines: [...area.answer[l].lines, limit[l]] });
+  // the message that is passed on must not promise more than the page: the limit follows the last line of the answer
+  const told = (l: 'en' | 'bn') => {
+    const last = area.answer[l].lines.at(-1);
+    const text = area.message[l];
+    return last && text.includes(last) ? text.replace(last, () => `${last}\n${limit[l]}`) : `${text}\n${limit[l]}`;
+  };
+  return { answer: { en: of('en'), bn: of('bn') }, message: { en: told('en'), bn: told('bn') } };
+}
+
 const h2 = 'text-xl font-extrabold tracking-[-0.01em] text-foam';
 
 /** One union, upazila, district or watched place: the answer, the spots to visit, and files to take along. */
@@ -21,8 +38,9 @@ export function AreaReport({ area, near, onOpen }: { area: AreaPage; near: boole
   const title = useRef<HTMLHeadingElement>(null);
   useEffect(() => title.current?.focus({ preventScroll: true }), []);
 
-  const answer = area.answer[lang];
-  const message = say(area.message.en, area.message.bn);
+  const careful = carefully(area);
+  const answer = careful.answer[lang];
+  const message = careful.message[lang];
   const name = say(area.name, area.name_bn);
   const within = say(area.within, area.within_bn);
   const change = area.banks?.change;
@@ -44,7 +62,7 @@ export function AreaReport({ area, near, onOpen }: { area: AreaPage; near: boole
               {change && (
                 <p>
                   {say(
-                    `Between the pictures after the ${change.from} and ${change.to} monsoons, the river took more than 50 m of land at ${change.lost_over_50m} of the ${change.measured} points measured here.`,
+                    `Between the pictures after the ${change.from} and ${change.to} monsoons, the river took more than 50 m of land at ${change.measured === 1 && change.lost_over_50m === 1 ? 'the one point' : `${change.lost_over_50m} of the ${change.measured} points`} measured here.`,
                     `${change.from} ও ${change.to} সালের বর্ষার পরের ছবির মধ্যে, এখানে মাপা ${change.measured}টি জায়গার মধ্যে ${change.lost_over_50m}টিতে নদী ৫০ মিটারের বেশি জমি নিয়েছে।`,
                   )}
                 </p>
@@ -117,7 +135,7 @@ export function AreaReport({ area, near, onOpen }: { area: AreaPage; near: boole
           placeId={area.id.replace(/[^a-z0-9]/gi, '-')}
           onClose={() => setSharing(false)}
           link={`tab=area&area=${encodeURIComponent(area.id)}`}
-          content={(l) => ({ place: l === 'bn' ? area.name_bn : area.name, district: l === 'bn' ? area.within_bn : area.within, answer: area.answer[l] })}
+          content={(l) => ({ place: l === 'bn' ? area.name_bn : area.name, district: l === 'bn' ? area.within_bn : area.within, answer: careful.answer[l] })}
         />
       )}
     </div>

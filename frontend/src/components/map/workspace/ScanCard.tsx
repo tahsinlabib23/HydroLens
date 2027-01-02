@@ -115,7 +115,7 @@ export function ScanCard() {
         {scanTarget.exposure?.available && (
           <div className="mt-4 border-t border-line pt-3">
             <h3 className="mb-1.5 text-sm font-bold text-foam">{say('Who and what is nearby', 'আশেপাশে কারা ও কী আছে')}</h3>
-            <NearbyCounts counts={scanTarget.exposure} scope={say(`Within the ${scanRadiusKm} km you chose.`, `আপনার বাছাই করা ${scanRadiusKm} কিমির মধ্যে।`)} />
+            <NearbyCounts counts={scanTarget.exposure} scope={say(`Within ${scanTarget.radius_km} km of the spot.`, `জায়গাটির ${scanTarget.radius_km} কিমির মধ্যে।`)} />
           </div>
         )}
       </div>

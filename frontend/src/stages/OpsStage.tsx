@@ -1,19 +1,19 @@
-import { useEffect, useRef } from 'react';
+import { useEffect } from 'react';
 import { api } from '../api/client';
 import { LoginDesk } from '../components/account/LoginDesk';
 import { PasswordForm } from '../components/account/PasswordForm';
+import { useSending } from '../components/account/useSending';
 import { Desk } from '../components/ops/Desk';
-import { seenAtDesk, useDesk } from '../components/ops/deskStore.ts';
+import { clearDesk, seenAtDesk, useDesk } from '../components/ops/deskStore.ts';
 import { StageHeader } from '../components/shell/StageHeader';
 import { Waiting } from '../components/ui/Notes';
 import { say } from '../i18n/localise';
-import { useWorkspace } from '../state/Workspace';
 import { setUser, useSession } from '../utils/session';
 import '../components/ops/desk.css';
 
 /** The official desk: visitors find the login and what the desk is for, officials their cases. */
 export default function OpsStage() {
-  const { apiOnline } = useWorkspace();
+  const { busy, error, send } = useSending();
   const { user, ready } = useSession();
   const { ended } = useDesk();
   const working = !!user && !user.must_change_password;
@@ -21,16 +21,6 @@ export default function OpsStage() {
   useEffect(() => {
     if (ready) seenAtDesk(user?.id ?? null);
   }, [ready, user?.id]);
-
-  // the page was opened while the server was away: once it answers, ask again who is logged in
-  const wasAway = useRef(false);
-  useEffect(() => {
-    if (apiOnline === false) wasAway.current = true;
-    else if (apiOnline && wasAway.current) {
-      wasAway.current = false;
-      if (!user) void api.me().then((answer) => setUser(answer.user), () => {});
-    }
-  }, [apiOnline, user]);
 
   return (
     <>
@@ -61,6 +51,27 @@ export default function OpsStage() {
                 {say(`Welcome, ${user.name}. The desk opens as soon as you have a password that only you know.`, `স্বাগতম, ${user.name}। শুধু আপনি জানেন এমন একটি পাসওয়ার্ড দিলেই ডেস্ক খুলবে।`)}
               </p>
               <PasswordForm user={user} />
+              <p className="mt-6 border-t border-hair pt-4">
+                <button
+                  type="button"
+                  disabled={busy}
+                  onClick={() =>
+                    void send(async () => {
+                      await api.logout();
+                      clearDesk();
+                      setUser(null);
+                    })
+                  }
+                  className="btn btn-quiet"
+                >
+                  {say('Log out', 'লগ আউট')}
+                </button>
+              </p>
+              {error && (
+                <p role="alert" className="mt-3 text-sm text-loss-text">
+                  {error}
+                </p>
+              )}
             </section>
           </div>
         ) : (

@@ -15,8 +15,11 @@
     <style>
       body { margin: 0; background: #04100f; }
       #opening-still { position: fixed; inset: 0; overflow: hidden; background: linear-gradient(180deg, #586c76 0%, #6b797e calc(var(--line, 48%) - 12%), #a5a994 var(--line, 48%), #838b77 calc(var(--line, 48%) + 8%), #767c6d 100%); }
-      #opening-still img { position: absolute; max-width: none; }
+      #opening-still img { position: absolute; max-width: none; visibility: hidden; }
       #opening-still::after { content: ''; position: absolute; inset: 0; background: linear-gradient(180deg, rgba(4, 20, 27, 0.42) 0%, rgba(4, 20, 27, 0.06) 22%, transparent 34%, transparent 72%, rgba(4, 18, 20, 0.5) 100%); }
+      #slow { position: fixed; z-index: 1; left: 16px; right: 16px; bottom: 24px; margin: 0; color: #fff; font: 16px/1.7 system-ui, sans-serif; text-align: center; visibility: hidden; animation: slow 0s 15s forwards; }
+      #slow a { color: inherit; }
+      @keyframes slow { to { visibility: visible; } }
     </style>
   </head>
   <body>
@@ -27,8 +30,14 @@
         <img src="/src/assets/river/still/wide.webp" alt="" decoding="sync" fetchpriority="high" />
       </picture>
     </div>
-    <script src="/assets/opening-still.js?v=20270102"></script>
-    <div id="root"></div>
+    <script src="/assets/opening-still.js?v=20270102b"></script>
+    <div id="root">
+      <!-- shown only when the app has not started after 15 seconds, or cannot start; the app takes its place -->
+      <p id="slow">
+        <span lang="bn">এখনো খুলছে। ইন্টারনেট ধীর, না ফোনটি পুরোনো? <a href="/lite">হালকা সংস্করণ খুলুন</a></span><br />
+        <span>Still loading. Slow internet or an old phone? <a href="/lite">Open the light version</a></span>
+      </p>
+    </div>
     <script type="module" src="/src/main.tsx"></script>
   </body>
 </html>

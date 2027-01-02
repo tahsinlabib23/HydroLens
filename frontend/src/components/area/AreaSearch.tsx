@@ -1,17 +1,22 @@
-import { useRef, useState, type FormEvent } from 'react';
+import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { LocateFixed, Search } from 'lucide-react';
-import { api, type AreaBrief, type AreaPage } from '../../api/client';
+import { api, ApiError, type AreaBrief, type AreaPage } from '../../api/client';
 import { say } from '../../i18n/localise';
 import { Nothing, Problem, Waiting } from '../ui/Notes';
 import { AreaList } from './AreaList';
 
 /** Find a union, upazila or district by its name, or by where the reader stands. */
-export function AreaSearch({ onOpen, onLocated }: { onOpen: (id: string) => void; onLocated: (area: AreaPage) => void }) {
+export function AreaSearch({ areaId, onOpen, onLocated }: { areaId: string | null; onOpen: (id: string) => void; onLocated: (area: AreaPage) => void }) {
   const [text, setText] = useState('');
   const [found, setFound] = useState<AreaBrief[] | null>(null);
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
   const turn = useRef(0); // only the last question may answer
+  // whoever has opened an area or left the page no longer waits for the location
+  useEffect(() => {
+    setBusy(false);
+    return () => void (turn.current += 1);
+  }, [areaId]);
 
   const ask = async <T,>(question: () => Promise<T>, then: (answer: T) => void) => {
     const mine = ++turn.current;
@@ -42,7 +47,10 @@ export function AreaSearch({ onOpen, onLocated }: { onOpen: (id: string) => void
       const p = await position().catch(() => {
         throw new Error(say('Your location could not be read. Allow it in the browser, or write the name instead.', 'আপনার অবস্থান জানা যায়নি। ব্রাউজারে অনুমতি দিন, অথবা নাম লিখে খুঁজুন।'));
       });
-      return api.getAreaAt(p.coords.latitude, p.coords.longitude);
+      return api.getAreaAt(p.coords.latitude, p.coords.longitude).catch((error) => {
+        if (!(error instanceof ApiError) || error.code !== 'spot_outside') throw error;
+        throw new Error(say('You seem to be outside Bangladesh. Write the name of a union, upazila or district instead.', 'মনে হচ্ছে আপনি বাংলাদেশের বাইরে আছেন। ইউনিয়ন, উপজেলা বা জেলার নাম লিখে খুঁজুন।'));
+      });
     }, onLocated);
   };
 

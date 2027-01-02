@@ -3,7 +3,7 @@ import { say } from '../../i18n/localise';
 import type { Remote } from '../../state/useRemote';
 import { useWorkspace } from '../../state/Workspace';
 import { bdDateTime, longDate } from '../../utils/format';
-import { changeDesk } from './deskStore.ts';
+import { ALL_CASES, changeDesk } from './deskStore.ts';
 import { COUNT_RUN, lastRun } from './duties/pipelineRuns.ts';
 
 /** The numbers the server gives for the whole country, in one line of the ledger. Each leads to where the work is. */
@@ -14,7 +14,7 @@ export function DeskNumbers({ overview }: { overview: Remote<any> }) {
   const pool = now.gov_connectors?.active_learning_pool ?? {};
   const counted = lastRun(now.recent_pipeline_runs, COUNT_RUN);
   const entries: Array<{ id: string; number: ReactNode; words: string; go: () => void }> = [
-    { id: 'cases', number: now.open_cases_count, words: say(now.open_cases_count === 1 ? 'case not closed' : 'cases not closed', 'কেস এখনো খোলা'), go: () => changeDesk({ part: 'cases', everywhere: true, step: null }) },
+    { id: 'cases', number: now.open_cases_count, words: say(now.open_cases_count === 1 ? 'case not closed' : 'cases not closed', 'কেস এখনো খোলা'), go: () => changeDesk({ part: 'cases', everywhere: true, ...ALL_CASES }) },
     {
       id: 'reports',
       number: pool.total_field_observations,

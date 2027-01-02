@@ -11,15 +11,15 @@ import { WaitingReports } from '../components/community/notebook/WaitingReports'
 import { StageHeader } from '../components/shell/StageHeader';
 import { say } from '../i18n/localise';
 import { useWorkspace } from '../state/Workspace';
-import { useUser } from '../utils/session';
 
 /** The field notebook of a place: what people saw, where officials keep watch, what was measured, and how to warn others. */
 export default function CommunityStage() {
   const { activeRegionId, openDialog, reloadObservations } = useWorkspace();
   const [pointed, setPointed] = useState<string | null>(null);
-  const userId = useUser()?.id;
-  // officials are shown more than visitors; and somebody may have reported since the map asked
-  useEffect(() => reloadObservations(), [userId, reloadObservations]);
+  const [wanted, setWanted] = useState<{ id: string } | null>(null);
+  useEffect(() => setWanted(null), [activeRegionId]);
+  // somebody may have reported since the map asked
+  useEffect(() => reloadObservations(), [reloadObservations]);
 
   return (
     <>
@@ -32,12 +32,12 @@ export default function CommunityStage() {
       <div className="mx-auto grid max-w-[1240px] gap-x-10 gap-y-10 px-5 pt-4 sm:px-8 lg:grid-cols-[minmax(0,1fr)_270px] xl:gap-x-14 xl:grid-cols-[minmax(0,1fr)_330px]">
         <aside className="lg:order-2">
           <div className="lg:sticky lg:top-2">
-            <Overview pointed={pointed} />
+            <Overview pointed={pointed} onPick={(id) => setWanted({ id })} />
           </div>
         </aside>
         <NotebookPage key={activeRegionId}>
           <WaitingReports />
-          <Reports onPoint={setPointed} />
+          <Reports onPoint={setPointed} wanted={wanted} />
           <ReportLookup />
           <WatchZones />
           <Measurements />

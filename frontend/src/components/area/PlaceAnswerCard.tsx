@@ -62,7 +62,7 @@ export function PlaceAnswerCard() {
           // a scanned place can be opened by others only after an official has approved it
           link={activeRegion.aoi_source === 'visitor_scan' ? null : `place=${encodeURIComponent(activeRegion.id)}`}
           content={(l) => {
-            const region = placeInLanguage({ ...activeRegion, label: activeRegion.label_en || activeRegion.label }, l);
+            const region = placeInLanguage({ ...activeRegion, label: activeRegion.label_en || activeRegion.label, district: activeRegion.district_en || activeRegion.district }, l);
             return { place: region.label, district: region.district || '', answer: placeAnswer(facts, check, l) };
           }}
         />

@@ -43,6 +43,8 @@ function Contents({ doc }: { doc: OpenDataDoc }) {
     if (river && kind === 'banks') q.set('river', river);
     return `/api/v1/open-data/${kind}.${form}${q.size ? `?${q}` : ''}`;
   };
+  // a part of the data must not look like all of it once it is saved
+  const fileName = (kind: Kind, form: string) => `hydrolens-${[kind, district, kind === 'banks' ? river : ''].filter(Boolean).join('-').replace(/[^\w-]+/g, '_')}.${form}`;
   const feed = (url: string) => `${url}?lang=${say('en', 'bn')}${district ? `&district=${encodeURIComponent(district)}` : ''}`;
   const heading = 'text-lg font-extrabold tracking-[-0.01em] text-foam';
   return (
@@ -82,8 +84,8 @@ function Contents({ doc }: { doc: OpenDataDoc }) {
             </h3>
             <p className="mt-1 text-[13px] leading-relaxed text-mist">{say(...kind.about)}</p>
             <ul className="mt-1">
-              <FileRow key={`csv${link(kind.id, 'csv')}`} ending="CSV" name={say('Table', 'টেবিল')} about={say('For Excel and other tables', 'এক্সেল ও অন্য টেবিলের জন্য')} url={link(kind.id, 'csv')} fileName={`hydrolens-${kind.id}.csv`} />
-              <FileRow key={`geo${link(kind.id, 'geojson')}`} ending="GEO" name={say('Map (GeoJSON)', 'মানচিত্র (GeoJSON)')} about={say('For QGIS and other map programs', 'QGIS ও মানচিত্রের অন্য প্রোগ্রামের জন্য')} url={link(kind.id, 'geojson')} fileName={`hydrolens-${kind.id}.geojson`} />
+              <FileRow key={`csv${link(kind.id, 'csv')}`} ending="CSV" name={say('Table', 'টেবিল')} about={say('For Excel and other tables', 'এক্সেল ও অন্য টেবিলের জন্য')} url={link(kind.id, 'csv')} fileName={fileName(kind.id, 'csv')} />
+              <FileRow key={`geo${link(kind.id, 'geojson')}`} ending="GEO" name={say('Map (GeoJSON)', 'মানচিত্র (GeoJSON)')} about={say('For QGIS and other map programs', 'QGIS ও মানচিত্রের অন্য প্রোগ্রামের জন্য')} url={link(kind.id, 'geojson')} fileName={fileName(kind.id, 'geojson')} />
             </ul>
           </section>
         ))}
@@ -99,7 +101,7 @@ function Contents({ doc }: { doc: OpenDataDoc }) {
           <Address label={say('For programs (JSON)', 'প্রোগ্রামের জন্য (JSON)')} url={feed(doc.json_feed_url)} />
         </section>
         <section>
-          <h3 className={heading}>{say('Show it live in QGIS', 'QGIS-এ সরাসরি দেখুন')}</h3>
+          <h3 className={heading}>{say('Open it in QGIS', 'QGIS-এ খুলুন')}</h3>
           <p className="mt-1.5 text-[13px] leading-relaxed text-mist">
             {say('In QGIS: Layer, Add Layer, then “WMS” for pictures or “OGC API - Features” for shapes. Paste the address.', 'QGIS-এ: Layer, Add Layer, তারপর ছবির জন্য “WMS” অথবা আকৃতির জন্য “OGC API - Features”। ঠিকানাটি বসান।')}
           </p>

@@ -51,7 +51,22 @@ export function useDialogFocus<T extends HTMLElement>(open: boolean, onClose: ()
       }
     };
     document.addEventListener('keydown', onKey);
+
+    // What had the focus may be replaced (a list by the answer it waited for) or switched off. The browser then drops the
+    // focus to the page behind; it stays in the window instead.
+    let later = 0;
+    const keepInside = () => {
+      if (onTop() === me && (!document.activeElement || document.activeElement === document.body)) ref.current?.focus({ preventScroll: true });
+    };
+    const watch = new MutationObserver(() => {
+      keepInside();
+      window.clearTimeout(later);
+      later = window.setTimeout(keepInside, 60); // a button that was switched off loses the focus only after the next drawing
+    });
+    if (modal && box) watch.observe(box, { childList: true, subtree: true, attributes: true, attributeFilter: ['disabled'] });
     return () => {
+      watch.disconnect();
+      window.clearTimeout(later);
       opened.splice(opened.indexOf(me), 1);
       document.removeEventListener('keydown', onKey);
       if (opener && document.contains(opener)) opener.focus();

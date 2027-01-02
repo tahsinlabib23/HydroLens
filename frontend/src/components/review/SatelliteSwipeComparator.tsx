@@ -131,12 +131,15 @@ export function SatelliteSwipeComparator({ analysis, regionId, layout = 'page', 
   const lineMovedFor = useRef('');
   const { line } = pictures;
   useEffect(() => {
-    if (!pictures.pair || pictures.shown === 'photo' || !map.current || lineMovedFor.current === key) return;
+    if (!pictures.pair || pictures.shown === 'photo' || !map.current || lineMovedFor.current.startsWith(key)) return;
     lineMovedFor.current = key;
-    setShare(openingShare(line === null ? null : map.current.shareOf(line)));
+    const made = map.current;
+    made.whenStill(() => {
+      if (map.current === made && lineMovedFor.current === key) setShare(openingShare(line === null ? null : made.shareOf(line)));
+    });
   }, [key, line, pictures.pair]);
   const moveLine = (to: number) => {
-    lineMovedFor.current = key;
+    lineMovedFor.current = `${key} by hand`;
     setShare(to);
   };
 

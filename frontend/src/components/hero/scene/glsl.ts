@@ -106,6 +106,15 @@ void main(){
   gl_FragColor=vec4(a,b)*.5+.5;
 }`;
 
+/**
+ * Waits until the card has translated every shader handed to it. three's own compileAsync() goes on asking after the
+ * renderer is gone, and then throws where nobody can catch it; this stops when `left` says so or the context is lost.
+ */
+export async function shadersReady(renderer: THREE.WebGLRenderer, left: () => boolean = () => false): Promise<void> {
+  const waiting = () => (renderer.info.programs ?? []).some((p) => !(p as unknown as { isReady(): boolean }).isReady());
+  while (!left() && !renderer.getContext().isContextLost() && waiting()) await new Promise((next) => setTimeout(next, 10));
+}
+
 async function drawOnce(renderer: THREE.WebGLRenderer, fragmentShader: string): Promise<THREE.WebGLRenderTarget> {
   const target = new THREE.WebGLRenderTarget(512, 512, {
     wrapS: THREE.RepeatWrapping,
@@ -120,7 +129,8 @@ async function drawOnce(renderer: THREE.WebGLRenderer, fragmentShader: string): 
   quad.frustumCulled = false;
   const scene = new THREE.Scene().add(quad);
   const camera = new THREE.Camera();
-  await renderer.compileAsync(scene, camera);
+  renderer.compile(scene, camera);
+  await shadersReady(renderer);
   renderer.setRenderTarget(target);
   renderer.render(scene, camera);
   renderer.setRenderTarget(null);

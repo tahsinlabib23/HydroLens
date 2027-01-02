@@ -7,6 +7,9 @@ import type { BankHorizon } from './bankLine.ts';
 export const horizonName = ({ label }: Pick<BankHorizon, 'label'>) =>
   say(label, label.replace(/(\d+)\s*days?/i, '$1 দিন').replace(/(\d+)\s*years?/i, '$1 বছর').replace(/(\d+)\s*months?/i, '$1 মাস'));
 
+/** The time a horizon is about: "December 2027", or "1 year after 2025" when only the year of the last bank is known. */
+export const dueName = (h: Pick<BankHorizon, 'label' | 'due'>, lastPeriod: string) => (h.due ? monthYear(h.due, 'long') : say(`${horizonName(h)} after ${periodName(lastPeriod)}`, `${periodName(lastPeriod)}-এর ${horizonName(h)} পর`));
+
 /** "2006", "March 2026" or a full date, whatever the server knows */
 export const periodName = (period: string) => (/^\d{4}-\d{2}$/.test(period) ? monthYear(period, 'long') : /^\d{4}-\d{2}-\d{2}/.test(period) ? longDate(period) : period || say('an unknown date', 'অজানা সময়'));
 

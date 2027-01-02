@@ -42,7 +42,7 @@ export function SkyLevel() {
 function Weather({ data }: { data: any }) {
   const forecast = readForecast(data.hourly, new Date());
   const now = data.current ?? {};
-  // The server's own "next 24 hours" starts at midnight, so it is counted again from the present hour where that is possible.
+  // counted from the present hour; the server's own figure is from the moment the forecast was fetched
   const next24 = forecast ? forecast.next24 : { mm: data.next_24h_precipitation_mm ?? null, chance: data.next_24h_max_precipitation_probability_percent ?? null };
   const wettest = forecast && wettestDay(forecast.days);
   const last = forecast?.days[forecast.days.length - 1];
@@ -55,7 +55,7 @@ function Weather({ data }: { data: any }) {
     : !known
       ? say('The forecast has no rain figures at the moment', 'পূর্বাভাসে এখন বৃষ্টির হিসাব নেই')
       : wettest
-        ? wettest === forecast.days[0]
+        ? wettest.date === forecast.today
           ? say(`Most rain is expected today: about ${rainAmount(wettest.mm!)} mm`, `সবচেয়ে বেশি বৃষ্টি হতে পারে আজ: প্রায় ${rainAmount(wettest.mm!)} মিমি`)
           : say(`Most rain is expected on ${weekday(wettest.date)}: about ${rainAmount(wettest.mm!)} mm`, `সবচেয়ে বেশি বৃষ্টি হতে পারে ${weekday(wettest.date)}: প্রায় ${rainAmount(wettest.mm!)} মিমি`)
         : say(`Hardly any rain is expected up to ${weekday(last!.date)}`, `${weekday(last!.date)} পর্যন্ত বৃষ্টি প্রায় হবে না`);

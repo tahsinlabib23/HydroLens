@@ -16,12 +16,14 @@ interface SheetProps {
   place?: 'centre' | 'side';
   /** Stays at the bottom while the content scrolls: the main action. */
   footer?: ReactNode;
+  /** Only text, nothing to press: the text itself then takes the focus, so that the arrow keys can scroll it. */
+  reading?: boolean;
 }
 
 const WIDTH = { narrow: 'sm:max-w-[440px]', medium: 'sm:max-w-[640px]', wide: 'sm:max-w-[980px]' };
 
 /** A window over the current screen. On phones it rises from the bottom edge, where the thumb is. */
-export function Sheet({ title, intro, onClose, children, size = 'narrow', place = 'centre', footer }: SheetProps) {
+export function Sheet({ title, intro, onClose, children, size = 'narrow', place = 'centre', footer, reading }: SheetProps) {
   const titleId = useId();
   const ref = useDialogFocus<HTMLDivElement>(true, onClose);
   const side = place === 'side';
@@ -55,7 +57,12 @@ export function Sheet({ title, intro, onClose, children, size = 'narrow', place 
             <X className="h-5 w-5" aria-hidden="true" />
           </button>
         </header>
-        <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-6 pb-6 sm:px-7">{children}</div>
+        <div
+          {...(reading ? { tabIndex: 0, role: 'region', 'aria-labelledby': titleId } : {})}
+          className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-6 pb-6 focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-accent-text sm:px-7"
+        >
+          {children}
+        </div>
         {footer && <footer className="border-t border-hair px-6 pt-4 pb-[calc(1rem+var(--safe-bottom))] sm:px-7">{footer}</footer>}
       </div>
     </div>,

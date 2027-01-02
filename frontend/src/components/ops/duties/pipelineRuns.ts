@@ -23,11 +23,12 @@ export interface PlaceCount {
 }
 
 /**
- * How many satellite checks each place has, most first. Places without one count too: they are the ones to look at.
+ * How many satellite checks each place has, most first. The server also counts places without one: they are the ones to
+ * look at. A place it did not count yet (added since the last run) is left out: nothing is known about it.
  * A place the server counted but the app does not know (removed since) keeps its short name.
  */
 export function placeCounts(regions: Array<{ id: string; label: string; center: [number, number] }>, counted: Record<string, number>): PlaceCount[] {
-  const known = regions.map((r) => ({ id: r.id, label: r.label, checks: counted[r.id] ?? 0, at: r.center }));
+  const known = regions.filter((r) => r.id in counted).map((r) => ({ id: r.id, label: r.label, checks: counted[r.id], at: r.center }));
   const others = Object.entries(counted)
     .filter(([id]) => !regions.some((r) => r.id === id))
     .map(([id, checks]) => ({ id, label: id.replaceAll('_', ' '), checks, at: null }));
