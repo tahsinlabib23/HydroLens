@@ -33,7 +33,7 @@ The v4.0 grid places the last two candidate cells near local HydroRIVERS Jamuna 
 
 ### CEMS access and operational limit
 
-The owner reported an EWDS account and acceptance of the CEMS-FLOODS licence on 2026-11-07. A private EWDS API token is not configured in this workspace and no CEMS forecast has been downloaded. The local setup and request guide is `docs/guides/ewds-api-setup.md`; it instructs the owner to keep the personal token in `%USERPROFILE%\.cdsapirc`. The official dataset page says EWDS/CDS access is not advised or supported for time-critical operation. These files and the Open-Meteo preview are for manual review only; the operational route remains disabled.
+The owner reported an EWDS account and acceptance of the CEMS-FLOODS licence on 2026-11-07. A private EWDS API token is not configured in this workspace and no CEMS forecast has been downloaded. The local setup and request guide is `archive/flood/docs/ewds-api-setup.md`; it instructs the owner to keep the personal token in `%USERPROFILE%\.cdsapirc`. The official dataset page says EWDS/CDS access is not advised or supported for time-critical operation. These files and the Open-Meteo preview are for manual review only; the operational route remains disabled.
 
 ### Attribution
 

@@ -78,7 +78,7 @@ test('the still covers every usual screen', () => {
 
 test('only the opening screen shows it', () => {
   for (const hash of ['', '#/', '#', '#/mapping']) assert.equal(openPage(1440, 900, 'en', hash).removed, false, hash);
-  for (const hash of ['#/map', '#/map/sariakandi', '#/globe', '#/ops/teesta_dalia']) assert.equal(openPage(1440, 900, 'en', hash).removed, true, hash);
+  for (const hash of ['#/map', '#/map/sariakandi', '#/globe', '#/ops/teesta_dalia', '#/area', '#/area/5.1']) assert.equal(openPage(1440, 900, 'en', hash).removed, true, hash);
 });
 
 test('the page chooses the picture by the same limits', () => {

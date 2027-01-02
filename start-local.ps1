@@ -38,7 +38,7 @@ $installedHash = if (Test-Path -LiteralPath $requirementsStamp) {
 
 $dependenciesAvailable = $false
 try {
-    & $venvPython -c "import fastapi, uvicorn, earthaccess, harmony, rasterio, scipy" 2>$null
+    & $venvPython -c "import fastapi, uvicorn, earthaccess, harmony, rasterio, scipy, sklearn, joblib, PIL" 2>$null
     if ($LASTEXITCODE -eq 0) { $dependenciesAvailable = $true }
 } catch {
     # First run: packages are not installed yet, so the import fails and

@@ -33,6 +33,15 @@ export interface OpsCase {
   created_at: string;
   updated_at: string;
   next_steps: CaseStep[];
+  /** the name of the place, also of one that is not on the public list */
+  label?: string | null;
+  label_bn?: string | null;
+  district?: string | null;
+  district_bn?: string | null;
+  days_open?: number | null;
+  /** the citizen's report the case was opened from */
+  observation_id?: string | null;
+  report?: { code: string; category: string; has_photo: boolean } | null;
   /** only when one case is asked for */
   events?: CaseEvent[];
 }

@@ -1,5 +1,6 @@
 import { say } from '../../i18n/localise';
 import { useWorkspace } from '../../state/Workspace';
+import { PublicSummary } from '../ops/PublicSummary';
 import { StepRiver } from '../ops/river/StepRiver';
 import { LoginForm } from './LoginForm';
 import { RoleTable } from './RoleTable';
@@ -51,6 +52,8 @@ export function LoginDesk({ ended }: { ended: boolean }) {
           </div>
         </section>
       </div>
+
+      <PublicSummary />
 
       <section aria-labelledby="desk-roles" className="mt-14 grid gap-x-16 gap-y-6 border-t border-line pt-8 lg:grid-cols-[minmax(0,1fr)_minmax(0,2fr)]">
         <div>

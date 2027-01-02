@@ -6,6 +6,7 @@ import { usePhone } from '../../hooks/useMedia';
 import { say } from '../../i18n/localise';
 import { useRemote } from '../../state/useRemote';
 import { useWorkspace } from '../../state/Workspace';
+import { ListenButton } from '../common/ListenButton';
 import { Nothing, Problem, Waiting } from '../ui/Notes';
 import { AssistantMark } from './AssistantMark';
 import { examples, problemText } from './assistantWords';
@@ -214,6 +215,7 @@ function Said({ turn, onLook }: { turn: Turn; onLook?: () => void }) {
         <span className="sr-only">{mine ? say('You:', 'আপনি:') : say('Assistant:', 'সহকারী:')} </span>
         {turn.problem ? problemText(turn.problem) : turn.text}
       </p>
+      {!mine && !turn.problem && <ListenButton text={turn.text} lang={/[\u0980-\u09ff]/.test(turn.text) ? 'bn' : 'en'} className="mt-2" />}
       {onLook && (
         <button type="button" onClick={onLook} className="btn btn-quiet mt-2.5">
           {say('Show it to me', 'আমাকে দেখান')}

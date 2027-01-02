@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ArrowLeftRight, Search, X } from 'lucide-react';
-import { api } from '../../api/client';
+import { api, rawReason } from '../../api/client';
 import { say } from '../../i18n/localise';
 import { useWorkspace } from '../../state/Workspace';
 import type { Bounds } from '../compare/projection.ts';
@@ -50,14 +50,19 @@ export function OwnPictures() {
       if (mine !== asked.current) return;
       const all = (answer.scenes || []) as CatalogScene[];
       // the archive applies the cloud limit to Sentinel-2 only
-      const scenes = collection === LANDSAT ? all.filter((s) => s.cloud_cover == null || s.cloud_cover < cloud) : all;
-      const pair = suggestPair(scenes, place);
+      let scenes = collection === LANDSAT ? all.filter((s) => s.cloud_cover == null || s.cloud_cover < cloud) : all;
+      // the server knows which pictures show the whole place at the same river level; it has no proposal for Landsat
+      const advised = collection === LANDSAT ? null : await api.getSuggestedPair({ region_id: activeRegion.id, collection, start: period.start, end: period.end }).catch(() => null);
+      if (mine !== asked.current) return;
+      const chosen = advised?.before && advised.after ? ([advised.before, advised.after] as CatalogScene[]) : null;
+      if (chosen) scenes = [...scenes, ...chosen.filter((s) => !scenes.some((known) => known.id === s.id))];
+      const pair = chosen && !pairProblem(chosen[0], chosen[1]) ? { before: chosen[0].id, after: chosen[1].id } : suggestPair(scenes, place);
       setBeforeId(pair?.before ?? '');
       setAfterId(pair?.after ?? '');
       setRadar(NO_RADAR);
-      setFound({ state: 'ready', scenes, hidden: all.length - scenes.length, cut: all.length >= MOST, collection });
+      setFound({ state: 'ready', scenes, hidden: all.filter((s) => !scenes.some((kept) => kept.id === s.id)).length, cut: all.length >= MOST, collection });
     } catch (error) {
-      if (mine === asked.current) setFound({ state: 'error', message: refusalWords({ text: error instanceof Error ? error.message : String(error) }) });
+      if (mine === asked.current) setFound({ state: 'error', message: refusalWords({ text: rawReason(error) }) });
     }
   };
 
@@ -123,7 +128,13 @@ export function OwnPictures() {
       >
         <Field label={say('Satellite', 'স্যাটেলাইট')} hint={aboutSatellite(collection)}>
           {(ids) => (
-            <select {...ids} value={collection} onChange={(e) => setCollection(e.target.value as Collection)} className="control">
+            <select {...ids} value={collection} onChange={(e) => {
+                asked.current += 1; // an answer about the other satellite no longer fits
+                setFound({ state: 'none' });
+                setBeforeId('');
+                setAfterId('');
+                setCollection(e.target.value as Collection);
+              }} className="control">
               <option value={SENTINEL_2}>{say('Sentinel-2: photos, every 2 to 5 days', 'Sentinel-2: ছবি, ২ থেকে ৫ দিন পরপর')}</option>
               <option value={LANDSAT}>{say('Landsat: photos, every 8 days', 'Landsat: ছবি, ৮ দিন পরপর')}</option>
               <option value={RADAR}>{say('Sentinel-1: radar, sees through cloud', 'Sentinel-1: রাডার, মেঘ ভেদ করে দেখে')}</option>

@@ -695,15 +695,15 @@
       ctx.strokeStyle = '#c5d1c3';
       ctx.lineWidth = 1;
       ctx.beginPath();
-      ctx.roundRect(12, 12, Math.min(this.width - 24, 340), 34, 6);
+      ctx.roundRect(12, 12, Math.min(this.width - 24, 420), 44, 6);
       ctx.fill();
       ctx.stroke();
       ctx.fillStyle = '#24392f';
       ctx.font = '600 12px "Segoe UI", system-ui, sans-serif';
       ctx.fillText(titleText, 22, 30);
       ctx.fillStyle = '#627469';
-      ctx.font = '500 9px "Segoe UI", system-ui, sans-serif';
-      ctx.fillText(`${this.center[0].toFixed(4)}°N, ${this.center[1].toFixed(4)}°E · Self-rendered vector map`, 22, 41);
+      ctx.font = '500 12px "Segoe UI", system-ui, sans-serif';
+      ctx.fillText(`${this.center[0].toFixed(4)}°N, ${this.center[1].toFixed(4)}°E · Self-rendered vector map`, 22, 47);
 
       // Legend & attribution footer bar
       const footerH = 26;
@@ -715,7 +715,7 @@
       ctx.lineTo(this.width, this.height - footerH);
       ctx.stroke();
       ctx.fillStyle = '#475b50';
-      ctx.font = '500 9px "Segoe UI", system-ui, sans-serif';
+      ctx.font = '500 12px "Segoe UI", system-ui, sans-serif';
       ctx.fillText(`${this.scaleTextEl.textContent || ''}  |  ${this.attrEl.textContent || ''}`, 12, this.height - 9);
       ctx.restore();
 
@@ -1556,8 +1556,12 @@
       const maxLng = viewBox[2] + padLng;
       const maxLat = viewBox[3] + padLat;
 
-      const tryPlace = (text, px, py, font, fillStyle, haloStyle, lineH, padX = 6, dotColor = null) => {
+      // Names follow the reader's text size (the A+ button changes the page's base size)
+      const textScale = 1.2 * (parseFloat(getComputedStyle(document.documentElement).fontSize) || 16) / 16;
+      const tryPlace = (text, px, py, baseFont, fillStyle, haloStyle, baseLineH, padX = 6, dotColor = null) => {
         if (!text) return false;
+        const font = baseFont.replace(/([\d.]+)px/, (_, n) => `${(n * textScale).toFixed(1)}px`);
+        const lineH = baseLineH * textScale;
         for (let i = 0; i < placedNames.length; i += 1) {
           const n = placedNames[i];
           if (n[0] === text && Math.abs(n[1] - px) < SAME_NAME_PX && Math.abs(n[2] - py) < SAME_NAME_PX) return false;
@@ -1565,7 +1569,7 @@
         ctx.font = font;
         const tw = ctx.measureText(text).width;
         const halfW = tw * 0.5 + padX;
-        const cy = dotColor ? py - 9 : py;
+        const cy = dotColor ? py - 9 * textScale : py;
         const box = [px - halfW, cy - lineH * 0.5 - 2, px + halfW, cy + lineH * 0.5 + 2];
         for (let i = 0; i < placedBoxes.length; i += 1) {
           const b = placedBoxes[i];
@@ -1812,7 +1816,7 @@
             ctx.stroke();
           } else if (item.kind === 'badge' && this.zoom >= 10.2) {
             const [px, py] = this.lngLatToPixel(item.lng, item.lat);
-            ctx.font = '700 10.5px "Segoe UI", system-ui, sans-serif';
+            ctx.font = '700 13px "Segoe UI", system-ui, sans-serif';
             const label = String(item.text || '');
             const tw = ctx.measureText(label).width;
             const bw = tw + 16;
@@ -1858,7 +1862,7 @@
       const seenNames = new Set();
       const placedBoxes = [];
       ctx.save();
-      ctx.font = "italic 600 11px 'Inter Variable', 'Noto Sans Bengali', system-ui, sans-serif";
+      ctx.font = "italic 600 14px 'Inter Variable', 'Noto Sans Bengali', system-ui, sans-serif";
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
       ctx.lineJoin = 'round';
@@ -1901,7 +1905,7 @@
     _renderPilotPins(ctx) {
       if (!this.pilots.length || this.zoom > 10.6) return;
       ctx.save();
-      ctx.font = '600 10px "Segoe UI", system-ui, sans-serif';
+      ctx.font = '600 12px "Segoe UI", system-ui, sans-serif';
       ctx.textBaseline = 'middle';
       for (const pilot of this.pilots) {
         if (!Array.isArray(pilot.center)) continue;

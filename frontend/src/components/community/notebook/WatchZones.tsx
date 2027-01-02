@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { MapPin, PenTool } from 'lucide-react';
-import { api, ApiError } from '../../../api/client';
+import { api, ApiError, rawReason } from '../../../api/client';
 import { say } from '../../../i18n/localise';
 import { useWorkspace } from '../../../state/Workspace';
 import type { LngLat } from '../../../state/useMapDrawing';
@@ -23,9 +23,10 @@ function freeCode(taken: string[]): string {
 
 function whyNot(error: unknown): string {
   const message = error instanceof Error ? error.message : String(error);
+  const said = rawReason(error);
   if (error instanceof ApiError && error.status === 409) return say('This code is already used here. Choose another one.', 'এই কোড এখানে আগে থেকেই আছে। অন্য একটি দিন।');
-  if (/envelope/i.test(message)) return say('The zone reaches too far outside this place. Draw it again, closer in.', 'এলাকাটি এই জায়গার অনেক বাইরে চলে গেছে। আরও ভেতরে আবার আঁকুন।');
-  if (/valid|intersect/i.test(message)) return say('The lines of the zone cross each other. Draw the corners again, one after another.', 'এলাকার রেখাগুলো একটি আরেকটিকে কেটেছে। কোণগুলো একের পর এক আবার আঁকুন।');
+  if (/envelope/i.test(said)) return say('The zone reaches too far outside this place. Draw it again, closer in.', 'এলাকাটি এই জায়গার অনেক বাইরে চলে গেছে। আরও ভেতরে আবার আঁকুন।');
+  if (/valid|intersect/i.test(said)) return say('The lines of the zone cross each other. Draw the corners again, one after another.', 'এলাকার রেখাগুলো একটি আরেকটিকে কেটেছে। কোণগুলো একের পর এক আবার আঁকুন।');
   return message;
 }
 

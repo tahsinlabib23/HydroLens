@@ -18,7 +18,7 @@ export function setUiLang(lang: 'en' | 'bn') {
 export const say = (en: string, bn: string) => (bangla ? bn : en);
 
 const UNITS: Record<string, string> = {
-  ha: 'হেক্টর', km: 'কিমি', m: 'মি', mm: 'মিমি', 'mm/day': 'মিমি/দিন', 'mm/d': 'মিমি/দিন', 'm/yr': 'মি/বছর', dec: 'শতাংশ',
+  ha: 'হেক্টর', 'ha/yr': 'হেক্টর/বছর', km: 'কিমি', m: 'মি', mm: 'মিমি', 'mm/day': 'মিমি/দিন', 'mm/d': 'মিমি/দিন', 'm/yr': 'মি/বছর', dec: 'শতাংশ',
   katha: 'কাঠা', 'g/kg': 'গ্রাম/কেজি', 'm²': 'বর্গমিটার',
 };
 const UNIT_RE = /(\d)(\s?)(ha\/yr|mm\/day|mm\/d|m\/yr|g\/kg|katha|dec|ha|km|mm|m²|m)(?![A-Za-z²/])/g;

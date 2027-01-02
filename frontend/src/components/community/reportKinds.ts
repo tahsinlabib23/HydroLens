@@ -78,10 +78,15 @@ export const REPORT_KINDS: readonly KindText[] = [
 
 export const kindText = (id: string) => REPORT_KINDS.find((k) => k.id === id);
 
-/** Kinds that only come in with field records an official uploads. */
+/** Kinds that come in another way: with field records an official uploads, or from the light version. */
 const RECORD_KINDS: Record<string, Words> = {
   seasonal_waterway: ['Water only part of the year', 'বছরের কিছু সময় পানি থাকে'],
   unchanged_reference: ['Nothing has changed', 'কিছু বদলায়নি'],
+  // sent from the light version of the site
+  bank_or_channel_change: ['Bank or river change', 'তীর বা নদীর পরিবর্তন'],
+  blockage_or_dumping: ['Blocked or dumped on', 'খাল বন্ধ বা মাটি ফেলা'],
+  flooding: ['Flood', 'বন্যা'],
+  other: ['Other', 'অন্যান্য'],
 };
 
 export function kindName(id: string): string {

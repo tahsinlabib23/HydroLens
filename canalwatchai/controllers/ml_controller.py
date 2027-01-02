@@ -38,7 +38,7 @@ def _get_region(region_id: str) -> dict[str, Any]:
 def bank_shift_forecast_reference(region_id: str, payload: BankShiftForecastRequest) -> dict[str, Any]:
     region = _get_region(region_id)
     if region.get("module") != "charlife":
-        raise HTTPException(422, "Bank-shift forecasting is available only for Sariakandi and Kazipur.")
+        raise HTTPException(422, "Riverbank prediction is only for river places, not canals.")
     try:
         result = bank_forecast.forecast_transect(region, payload.coordinates, payload.name)
     except FileNotFoundError as exc:

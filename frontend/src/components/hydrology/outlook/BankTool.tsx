@@ -1,11 +1,11 @@
 import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react';
 import { PenLine, X } from 'lucide-react';
-import { api } from '../../../api/client';
+import { api, rawReason } from '../../../api/client';
 import { say } from '../../../i18n/localise';
 import { useWorkspace } from '../../../state/Workspace';
 import { ChartTable } from '../../common/ChartTable';
 import { SourceLine } from '../../ui/Data';
-import { Problem, Waiting } from '../../ui/Notes';
+import { Nothing, Problem, Waiting } from '../../ui/Notes';
 import { useBringBack } from '../useBringBack';
 import { horizonsForMap, lineLength, monthRows, readForecast, yearRows, type BankRow } from './bankLine';
 import { BankPicture, LAND, WATER, rowWords } from './BankPicture';
@@ -19,12 +19,13 @@ let kept: { key: string; result: any } | null = null;
 
 /** The server answers in English sentences; these are the ones a user can do something about. */
 const REFUSED = /no longer than|at least 60 m|inside the selected|enabled for/;
-function explain(message: string): string {
+function explain(error: unknown): string {
+  const message = rawReason(error);
   if (/no longer than/.test(message)) return say('The line is too long: keep it under 5 km. Draw it across one riverbank, from water to land.', 'রেখাটি অনেক লম্বা: ৫ কিমির কম রাখুন। একটি তীরের আড়াআড়ি, পানি থেকে মাটির দিকে আঁকুন।');
   if (/at least 60 m/.test(message)) return say('The line is too short: make it at least 60 m, from the water across the bank onto land.', 'রেখাটি খুব ছোট: পানি থেকে তীর পেরিয়ে মাটি পর্যন্ত অন্তত ৬০ মিটার করুন।');
   if (/inside the selected/.test(message)) return say('The line runs out of the watched area. Keep both ends inside the frame on the map.', 'রেখাটি পর্যবেক্ষণের এলাকার বাইরে চলে গেছে। দুই মাথাই মানচিত্রের চারকোনা সীমার ভেতরে রাখুন।');
   if (/enabled for/.test(message)) return say('This tool works only for the river places that HydroLens has bank maps for.', 'এই হিসাব শুধু সেসব নদী এলাকায় চলে, যেগুলোর তীরের মানচিত্র HydroLens-এ আছে।');
-  return message || say('The bank could not be worked out.', 'তীরের হিসাব করা যায়নি।');
+  return (error instanceof Error && error.message) || say('The bank could not be worked out.', 'তীরের হিসাব করা যায়নি।');
 }
 
 /** Draw a line across one bank; see where the bank has been along it, and how far it may move. */
@@ -52,7 +53,7 @@ export function BankTool() {
         setAnswer(kept);
         setTransect(coords, horizonsForMap(readForecast(found, new Date())));
       },
-      (e) => !dropped && setError({ text: explain(String(e?.message || '')), refused: REFUSED.test(String(e?.message)) }),
+      (e) => !dropped && setError({ text: explain(e), refused: REFUSED.test(rawReason(e)) }),
     );
     return () => {
       dropped = true;
@@ -67,6 +68,16 @@ export function BankTool() {
     setError(null);
     setTransect([]);
   };
+
+  if (activeRegion?.has_bank_history === false)
+    return (
+      <div>
+        <h3 className="max-w-2xl text-[22px] font-extrabold leading-snug tracking-[-0.01em] text-foam">{say('How far may this bank move?', 'এই তীর কতদূর সরতে পারে?')}</h3>
+        <Nothing className="mt-5 max-w-2xl" title={say('Riverbank prediction is not available here', 'এখানে নদীতীরের পূর্বাভাস নেই')}>
+          {say('It needs about 40 years of riverbank lines, which are only prepared for the built-in river places.', 'এর জন্য প্রায় ৪০ বছরের তীররেখা লাগে, যা শুধু আগে থেকে রাখা নদীর জায়গাগুলোর জন্য তৈরি আছে।')}
+        </Nothing>
+      </div>
+    );
 
   return (
     <div ref={top} className="scroll-mt-24">

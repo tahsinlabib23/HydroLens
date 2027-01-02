@@ -76,7 +76,7 @@ def test_score_erosion(monkeypatch):
     monkeypatch.setattr(sfl, "_region", lambda rid: {"id": rid})
     # an edge measured 2026-12-10 at 160 m: inside the 1-year band, nothing near the 90-day target
     monkeypatch.setattr(bank_forecast, "_sample_multiyr_sentinel2_masks",
-                        lambda rid, reg, coords: [{"year_float": 2026 + 343 / 365.25, "shoreline_position_m": 160.0}])
+                        lambda rid, reg, coords, **kw: [{"year_float": 2026 + 343 / 365.25, "shoreline_position_m": 160.0}])
     monkeypatch.setattr(bank_forecast, "_sample_recent_analyses_along_transect", lambda rid, reg, coords: [])
     (row,) = fl.rows("erosion")
     status, out = sfl.score_erosion(row, date(2027, 1, 30))
@@ -85,3 +85,20 @@ def test_score_erosion(monkeypatch):
     assert one["abs_err_m"] == 30.0 and one["no_change_abs_err_m"] == 60.0 and one["inside_90_band"] is True
     ninety = [h for h in out["horizons"] if h["horizon"] == "90_days"][0]
     assert ninety["observed"] is None
+    # once measured, an outcome stays even when the check it came from is gone
+    monkeypatch.setattr(bank_forecast, "_sample_multiyr_sentinel2_masks", lambda rid, reg, coords, **kw: [])
+    _, again = sfl.score_erosion({**row, "outcome_json": out}, date(2027, 2, 28))
+    assert one in again["horizons"]
+    # never measured: not "scored"; and days before the forecast was made are not forecasts
+    assert sfl.score_erosion(row, date(2027, 2, 28))[0] == "unscorable"
+    assert sfl.score_erosion({**row, "issued_on": "2027-01-01"}, date(2027, 1, 30))[0] == "unscorable"
+
+
+def test_sand_belt_rivers_are_not_scored_on_the_water_edge(monkeypatch):
+    import score_forecast_log as sfl
+    from canalwatchai import bank_forecast as bf
+    monkeypatch.setattr(bf, "_long_mask_dir", lambda region: None)
+    monkeypatch.setattr(bf, "_sample_multiyr_sentinel2_masks", lambda *a, **k: [{"year_float": 2026.9, "shoreline_position_m": 1.0}])
+    monkeypatch.setattr(bf, "_sample_recent_analyses_along_transect", lambda *a: [])
+    assert sfl._bank_positions({"id": "t", "bank_edge": "active_belt"}, []) == []
+    assert len(sfl._bank_positions({"id": "s"}, [])) == 1

@@ -13,8 +13,8 @@ from fastapi.responses import Response
 from pydantic import BaseModel, Field
 from sqlalchemy import select
 
-from .. import anywhere_scan, exposure, ml_classifier, sar_fusion, security, settings
-from ..analysis import run_analysis_and_persist
+from .. import anywhere_scan, exposure, ml_classifier, rbac, sar_fusion, security, settings
+from ..analysis import job_error, run_analysis_and_persist
 from ..database import analyses, engine, jobs, regions, row_dict, update_job
 
 logger = logging.getLogger("canalwatchai.intelligence")
@@ -56,7 +56,7 @@ def _run_intelligent_scan_job(
         job_id,
         state="running",
         progress=12,
-        message=f"Downloading satellite bands ({resolved_mode.replace('_', ' ')})…",
+        message="Downloading satellite pictures…",
     )
     try:
         outcome = run_analysis_and_persist(analysis_id, region["id"], region, request_data)
@@ -70,7 +70,7 @@ def _run_intelligent_scan_job(
                     job_id,
                     state="running",
                     progress=78,
-                    message="Running 12-channel PyTorch U-Net AI inference…",
+                    message="AI is checking land and water…",
                 )
                 try:
                     ml_res = ml_classifier.predict_analysis(
@@ -81,7 +81,7 @@ def _run_intelligent_scan_job(
                         engine="auto",
                     )
                     ml_summary = {
-                        "model_type": ml_res.get("model_type") or ml_res.get("architecture"),
+                        "model_type": ml_res.get("checkpoint") or ml_res.get("engine_used"),
                         "feature_count": len((ml_res.get("geojson") or {}).get("features", [])),
                     }
                 except Exception as exc:
@@ -91,7 +91,7 @@ def _run_intelligent_scan_job(
             job_id,
             state="running",
             progress=92,
-            message="Computing OSM building, school, embankment & resident exposure…",
+            message="Counting homes, schools and embankments nearby…",
         )
         exp_summary = None
         try:
@@ -107,7 +107,7 @@ def _run_intelligent_scan_job(
             job_id,
             state="complete",
             progress=100,
-            message=f"All-weather screening complete ({resolved_mode.replace('_', ' ')})",
+            message="Check finished",
             result={
                 "analysis_id": analysis_id,
                 "region_id": region["id"],
@@ -123,8 +123,8 @@ def _run_intelligent_scan_job(
             job_id,
             state="failed",
             progress=100,
-            message="Satellite screening failed",
-            error=f"{type(exc).__name__}: {str(exc)[:1000]}",
+            message="Check failed",
+            error=job_error(exc),
         )
 
 
@@ -251,7 +251,7 @@ def create_auto_fusion_analysis(
                 region_id=region["id"],
                 state="queued",
                 progress=0,
-                message=f"Queued ({picked['resolved_mode'].replace('_', ' ')})",
+                message="Waiting to start",
                 request_json=picked["request_data"],
                 result_json={"analysis_id": analysis_id, "resolved_mode": picked["resolved_mode"]},
                 error=None,
@@ -314,17 +314,16 @@ class AnywhereScanRequest(BaseModel):
 def launch_anywhere_scan(
     payload: AnywhereScanRequest,
     background_tasks: BackgroundTasks,
+    actor: dict[str, Any] = Depends(rbac.resolve_actor),
 ) -> dict[str, Any]:
     """Register any clicked river/canal/upazila in Bangladesh and launch live
     Sentinel-2 + Sentinel-1 SAR Fusion + PyTorch U-Net + OSM Exposure screening."""
     try:
-        region, location = anywhere_scan.register_dynamic_region(
-            payload.lat,
-            payload.lon,
-            radius_km=payload.radius_km,
-            custom_name=payload.name,
-            module_override=None if payload.module == "auto" else payload.module,
-        )
+        # a reviewer's place is listed at once; anyone else's waits for approval, and only under its automatic name
+        trusted = rbac.ROLE_RANK.get(actor["role"], 0) >= rbac.ROLE_RANK["upazila_reviewer"]
+        place = {"lat": payload.lat, "lon": payload.lon, "radius_km": payload.radius_km, "custom_name": payload.name if trusted else None,
+                 "module_override": None if payload.module == "auto" else payload.module}
+        region, location = anywhere_scan.register_dynamic_region(**place, save=False, listed=trusted)
     except ValueError as exc:
         raise HTTPException(422, str(exc)) from exc
 
@@ -341,6 +340,8 @@ def launch_anywhere_scan(
     except Exception as exc:
         logger.exception("Click-anywhere STAC search failed")
         raise HTTPException(502, f"Satellite catalog search failed: {type(exc).__name__}") from exc
+    # saved only now: a scan without pictures must not leave an empty place on the list
+    region, location = anywhere_scan.register_dynamic_region(**place, location=location, listed=trusted)
 
     job_id, analysis_id = str(uuid4()), str(uuid4())
     stamp = _now_iso()
@@ -352,7 +353,7 @@ def launch_anywhere_scan(
                 region_id=region["id"],
                 state="queued",
                 progress=0,
-                message=f"Queued nationwide scan for {region['label']} ({picked['resolved_mode'].replace('_', ' ')})",
+                message="Waiting to start",
                 request_json=picked["request_data"],
                 result_json={
                     "analysis_id": analysis_id,

@@ -39,3 +39,14 @@ def test_pdf_survives_ampersands_in_names():
     result["screened_candidate_locations"]["classes"][0]["label"] = "Sediment & bars"
     result["screened_candidate_locations"]["classes"][0]["class"] = "sediment"
     assert build_analysis_pdf(region, result).startswith(b"%PDF")
+
+
+def test_radar_only_pdf_says_why_plants_are_missing():
+    import io
+
+    import pytest
+    PdfReader = pytest.importorskip("pypdf").PdfReader
+    region, result = _minimal()
+    result["metrics"]["possible_vegetation_blockage"] = None
+    text = " ".join(" ".join(p.extract_text() for p in PdfReader(io.BytesIO(build_analysis_pdf(region, result))).pages).split())
+    assert "radar alone cannot see plants" in text

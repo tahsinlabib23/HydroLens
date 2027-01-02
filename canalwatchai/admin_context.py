@@ -93,7 +93,7 @@ def provider_status() -> dict[str, Any]:
         "adm4_download_command": "python scripts/download_union_boundaries.py" if not adm4_provenance or not adm4_collection else None,
         "notice": (
             f"{len(collection['features'])} simplified ADM3 polygons (vintage {provenance.get('boundary_year_represented')}); "
-            + (f"{adm4_count} ADM4 union/city-context polygons across {sum(int(count) > 0 for count in adm4_regions.values())}/5 pilots "
+            + (f"{adm4_count} ADM4 union/city-context polygons across {sum(int(count) > 0 for count in adm4_regions.values())}/{len(adm4_regions)} places "
                f"(vintage {(adm4_provenance or {}).get('boundary_year_represented')}). " if adm4_count else
                "ADM4 union/city context is not installed. ")
             + "Names and simplified boundaries need local confirmation; this context is not mouza, parcel, cadastral, or legally authoritative canal geometry."

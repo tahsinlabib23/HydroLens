@@ -71,7 +71,7 @@ export function withPointing(Base: MapClass): MapClass {
           if (away < least) [least, nameBn] = [away, label.name_bn];
         }
       }
-      return { module: this.module, check: this.check, index: thing.index, collection: this.sheets.get(thing.layer)?.collection, nameBn };
+      return { module: this.module, check: this.check, index: thing.index, collection: this.sheets.get(thing.layer)?.collection, nameBn, simple: this.simple };
     }
 
     _handleHover(px: number, py: number, lng: number, lat: number) {

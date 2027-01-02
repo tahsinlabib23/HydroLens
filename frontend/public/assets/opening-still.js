@@ -4,8 +4,9 @@
 (function () {
   var box = document.getElementById('opening-still');
   if (!box) return;
-  // only the opening screen shows the river; the address of every other screen has its name after the #
-  if (/^#\/?(globe|map|compare|review|hydrology|community|ops)(?![^/?])/.test(location.hash)) {
+  // only the opening screen shows the river; the address of every other screen has its name after the #,
+  // and a link that somebody sent (/?place=sariakandi) opens one of those too
+  if (/^#\/?(globe|map|area|compare|review|hydrology|community|ops)(?![^/?])/.test(location.hash) || /[?&](place|tab|area)=/.test(location.search || '')) {
     box.remove();
     return;
   }

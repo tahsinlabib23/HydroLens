@@ -1,14 +1,16 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { api, type AssistantAction } from '../api/client';
 import { setUiLang } from '../i18n/localise';
-import type { MapViewMode, ModuleId, SearchRegionResult } from '../types/canalwatch';
+import type { LayerKey, MapViewMode, ModuleId, SearchRegionResult } from '../types/canalwatch';
 import { downloadBlob } from '../utils/format';
 import type { UiLang } from '../utils/i18n';
+import { applyTextSize, savedSimple, savedTextSize, saveSimple, SIMPLE_LAYERS } from '../utils/viewMode';
 import { ABOUT_A_PLACE, type Route, type StageId } from './route.ts';
 import { useAiCheck } from './useAiCheck';
 import { useDataStatus } from './useDataStatus';
 import { useMapDrawing, type LngLat, type MapDrawMode } from './useMapDrawing';
 import { useMapLayers } from './useMapLayers';
+import { useOutbox } from './useOutbox';
 import { firstPlaceOf, FLAGSHIP, usePlaces } from './usePlaces';
 import { useRemote } from './useRemote';
 import { useRoute } from './useRoute';
@@ -17,7 +19,7 @@ import { useScanAnywhere, type FinishedScan } from './useScanAnywhere';
 import { useSpotHistory } from './useSpotHistory';
 
 /** Windows that open over the current screen; one at a time. */
-export type DialogId = 'more' | 'report' | 'evidence' | 'brief' | 'guide' | 'privacy';
+export type DialogId = 'more' | 'report' | 'evidence' | 'brief' | 'guide' | 'privacy' | 'open-data';
 
 /** Asks the map to go somewhere. A new object each time, so the same spot can be asked for twice. */
 export interface MapTarget {
@@ -62,6 +64,18 @@ function useWorkspaceState() {
   }, []);
   const toggleLang = useCallback(() => setLang(lang === 'en' ? 'bn' : 'en'), [lang, setLang]);
 
+  // ---- how much is shown, and how large
+  const [simple, setSimpleState] = useState(savedSimple);
+  const setSimple = useCallback((next: boolean) => {
+    saveSimple(next);
+    setSimpleState(next);
+  }, []);
+  const [textSize, setTextSizeState] = useState(savedTextSize);
+  const setTextSize = useCallback((next: number) => {
+    applyTextSize(next);
+    setTextSizeState(next);
+  }, []);
+
   // ---- screen and place (both live in the address)
   const { route, go } = useRoute((next) => {
     if (next.place && next.place !== placeId) clearDrawings(); // a line or zone belongs to the place it was drawn at
@@ -70,6 +84,9 @@ function useWorkspaceState() {
     if (next.stage === 'map') setMapViewMode(viewOf(next));
   });
   const { stage } = route;
+  const areaId = route.area ?? null;
+  /** The area screen, with the area it answers for; null opens it with the search. */
+  const openArea = useCallback((id: string | null, replace = false) => go({ stage: 'area', place: null, area: id }, replace), [go]);
   const places = usePlaces(lang);
   const { regions, addPlace } = places;
   const [placeId, setPlaceId] = useState(route.place || FLAGSHIP.charlife);
@@ -93,6 +110,11 @@ function useWorkspaceState() {
   const checks = useSavedChecks(activeRegionId);
   const layers = useMapLayers(activeRegionId, activeModule);
   const { showLayer } = layers;
+  // in simple view the layers that are not offered are not drawn either; what was switched on comes back with expert view
+  const drawnLayers = useMemo(
+    () => (simple ? (Object.fromEntries(Object.entries(layers.visibleLayers).map(([key, on]) => [key, on && SIMPLE_LAYERS.includes(key as LayerKey)])) as typeof layers.visibleLayers) : layers.visibleLayers),
+    [simple, layers.visibleLayers],
+  );
   const ai = useAiCheck(checks.selectedAnalysisId, () => showLayer('ml-prob', true));
   const spot = useSpotHistory(checks.selectedAnalysisId);
   const status = useDataStatus();
@@ -102,6 +124,7 @@ function useWorkspaceState() {
   useEffect(() => {
     if (apiOnline && (placesState === 'error' || placesState === 'missing')) reloadPlaces();
   }, [apiOnline]);
+  const outbox = useOutbox(apiOnline, layers.reloadObservations);
   // how many checks each place has, for the globe
   const recentChecks = useRemote(stage === 'globe' ? 'recent-checks' : null, () => api.getRecentAnalyses());
 
@@ -162,6 +185,23 @@ function useWorkspaceState() {
       goTo('map');
     },
     [goTo],
+  );
+
+  /** A riverbank or pond from the area screen: its place, the layer it belongs to, and the spot itself. */
+  const showWarning = useCallback(
+    (kind: 'bank' | 'pond', lat: number, lng: number, regionId?: string) => {
+      showLayer(kind === 'bank' ? 'bank-risk' : 'pond-loss', true);
+      const id = regionId && regions.some((r) => r.id === regionId) ? regionId : null;
+      if (id) selectPlace(id, 'map');
+      else {
+        // a stretch of river without a watched place around it: the country map shows it too
+        setViewedPlace(null);
+        setMapViewMode(kind === 'bank' ? 'bangladesh' : 'pilot');
+        go({ stage: 'map', place: kind === 'bank' ? null : activeRegionId || placeId });
+      }
+      setMapTarget({ lat, lng, zoom: 14 });
+    },
+    [regions, selectPlace, showLayer, go, activeRegionId, placeId],
   );
 
   // ---- Scan Anywhere
@@ -244,7 +284,7 @@ function useWorkspaceState() {
 
   const runAssistantAction = useCallback(
     (action: AssistantAction) => {
-      const screens: Record<string, StageId> = { overview: 'map', review: 'review', hydrology: 'hydrology', community: 'community', ops: 'ops' };
+      const screens: Record<string, StageId> = { overview: 'map', area: 'area', review: 'review', hydrology: 'hydrology', community: 'community', ops: 'ops' };
       const next = screens[action.section || 'overview'] || 'map';
       const place = regions.find((r) => r.id === action.place_id);
       if (place) selectPlace(place.id, next);
@@ -261,14 +301,15 @@ function useWorkspaceState() {
 
   return {
     lang, setLang, toggleLang,
-    stage, goTo,
+    stage, goTo, areaId, openArea, showWarning,
+    simple, setSimple, textSize, setTextSize,
     ...places,
     activeRegion, activeRegionId, activeModule, selectPlace, selectModule,
     ...checks,
-    ...layers,
+    ...layers, visibleLayers: drawnLayers,
     ...ai,
     ...spot, plotSpotHistory,
-    ...status,
+    ...status, ...outbox,
     recentChecks: recentChecks.data,
     mapViewMode, setMapViewMode, viewedPlace, viewPlace, mapTarget, showOnMap,
     ...drawing, startDrawing, cancelDrawing, finishDrawing, onMapClick,

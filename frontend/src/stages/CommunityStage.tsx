@@ -3,9 +3,11 @@ import { PenLine } from 'lucide-react';
 import { Measurements } from '../components/community/notebook/Measurements';
 import { Overview } from '../components/community/notebook/Overview';
 import { NotebookPage } from '../components/community/notebook/Page';
+import { ReportLookup } from '../components/community/notebook/ReportLookup';
 import { Reports } from '../components/community/notebook/Reports';
 import { SmsPreview } from '../components/community/notebook/SmsPreview';
 import { WatchZones } from '../components/community/notebook/WatchZones';
+import { WaitingReports } from '../components/community/notebook/WaitingReports';
 import { StageHeader } from '../components/shell/StageHeader';
 import { say } from '../i18n/localise';
 import { useWorkspace } from '../state/Workspace';
@@ -34,7 +36,9 @@ export default function CommunityStage() {
           </div>
         </aside>
         <NotebookPage key={activeRegionId}>
+          <WaitingReports />
           <Reports onPoint={setPointed} />
+          <ReportLookup />
           <WatchZones />
           <Measurements />
         </NotebookPage>

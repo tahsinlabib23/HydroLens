@@ -184,7 +184,7 @@ def _parse_view(p: dict[str, str]) -> _View:
 
 
 def _layers(p: dict[str, str], key: str) -> list[str]:
-    names = [n.strip() for n in _need(p, key).split(",") if n.strip()]
+    names = list(dict.fromkeys(n.strip() for n in _need(p, key).split(",") if n.strip()))  # each layer is drawn once
     for n in names:
         if n not in gov_feeds.OGC_COLLECTION_DEFS:
             raise WMSError(f"Unknown layer: {n}", "LayerNotDefined")

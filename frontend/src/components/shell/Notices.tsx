@@ -4,10 +4,10 @@ import { useWorkspace } from '../../state/Workspace';
 
 /** Messages that concern the whole app: no connection, and a finished scan while the user is on another screen. */
 export function Notices() {
-  const { apiOnline, checkConnection, placesState, reloadPlaces, finishedScan, openScan, dismissScan, scanError, clearScan, stage, goTo } = useWorkspace();
+  const { apiOnline, checkConnection, placesState, reloadPlaces, finishedScan, openScan, dismissScan, scanError, clearScan, stage, goTo, sentLate, dismissSentLate } = useWorkspace();
   const offline = apiOnline === false || placesState === 'error';
   const failedScan = Boolean(scanError?.spot) && stage !== 'map'; // the map shows it on the card of the spot
-  if (!offline && !finishedScan && !failedScan) return null;
+  if (!offline && !finishedScan && !failedScan && !sentLate.length) return null;
   const box = 'glass sheet-in pointer-events-auto flex flex-wrap items-center gap-x-4 gap-y-2 rounded-2xl !bg-[rgba(8,24,27,0.94)] px-4 py-3 text-sm shadow-dock';
   return (
     // on the map the lower edge belongs to the timeline and the drawing tools
@@ -25,6 +25,18 @@ export function Notices() {
             }}
           >
             {say('Try again', 'আবার চেষ্টা করুন')}
+          </button>
+        </div>
+      )}
+      {sentLate.length > 0 && (
+        <div role="status" className={box}>
+          <span>
+            {say('The report that was waiting has been sent. Code:', 'অপেক্ষায় থাকা রিপোর্ট পাঠানো হয়েছে। কোড:')}{' '}
+            <strong translate="no" className="select-all">{sentLate.map((sent) => sent.code).join(', ')}</strong>
+            {sentLate.some((sent) => sent.photoRefused) && ` ${say('A photo could not be used.', 'একটি ছবি নেওয়া যায়নি।')}`}
+          </span>
+          <button type="button" className="btn btn-sm btn-quiet" onClick={dismissSentLate}>
+            {say('Close', 'বন্ধ করুন')}
           </button>
         </div>
       )}

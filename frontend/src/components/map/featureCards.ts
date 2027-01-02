@@ -2,6 +2,8 @@ import { localise, say } from '../../i18n/localise.ts';
 import { liveFeatureRole, longDate } from '../../utils/format.ts';
 import type { LayerKey, ModuleId, ObservationItem, RegionItem } from '../../types/canalwatch';
 import { bankRiskTest, erosionChanceTest, markOf, rightInTen, words } from './layerCatalog.ts';
+import { inTen, lengthLike } from '../../utils/everyday.ts';
+import { peopleRange } from './peopleRange.ts';
 import type { FeatureAction, FeatureCard, MapPick } from './mapTypes';
 
 /**
@@ -21,6 +23,8 @@ export interface CardContext {
   index?: number;
   /** the whole collection the shape belongs to, for its metadata (test results, year of the borders) */
   collection?: any;
+  /** simple view: no scores of the models, no test figures */
+  simple?: boolean;
   /** Bangla name of an upazila or union: the borders only have the English one */
   nameBn?: string | null;
 }
@@ -307,7 +311,7 @@ function pondRecheck(p: any): string {
   }
 }
 
-function pondCard(p: any, { collection }: CardContext): FeatureCard {
+function pondCard(p: any, { collection, simple }: CardContext): FeatureCard {
   const before = longDate(p.before);
   const after = longDate(p.after);
   const right = p.tier ? rightInTen(collection?.meta?.tiers?.[p.tier]) : null;
@@ -320,7 +324,7 @@ function pondCard(p: any, { collection }: CardContext): FeatureCard {
     ),
     facts: facts([
       [words('How strong the sign is', 'চিহ্ন কতটা জোরালো'), pondTier(p)],
-      [words('Score', 'স্কোর'), withUnit(p.score_pct, ' of 100', '/১০০')],
+      [words('Score', 'স্কোর'), simple ? '' : withUnit(p.score_pct, ' of 100', '/১০০')],
       [words('Area', 'আয়তন'), squareMetres(p.area_m2)],
       [words('What radar suggests', 'রাডার কী বলে'), pondCause(textOf(p.cause_tag))],
       [words('Looked at again', 'আবার দেখা'), pondRecheck(p)],
@@ -517,8 +521,9 @@ export function bankRiskReasons(p: any): string[] | null {
   return p.risk_reasons.map((reason: any) => known[reason?.key]?.() || '').filter(Boolean);
 }
 
-function bankRiskCard(p: any, { collection }: CardContext): FeatureCard {
+function bankRiskCard(p: any, { collection, simple }: CardContext): FeatureCard {
   const isChar = p.kind === 'char';
+  const pct = numberOf(p.p_retreat_gt50m_pct);
   const chance = percent(p.p_retreat_gt50m_pct, 1);
   const side = BANK_SIDES[textOf(p.bank).toLowerCase()];
   const level = LEVEL_NAMES[textOf(p.level)];
@@ -534,7 +539,7 @@ function bankRiskCard(p: any, { collection }: CardContext): FeatureCard {
   const nobodyCounted = Boolean(all?.length) && all!.every((f) => !(Number(f?.properties?.buildings_in_band) > 0));
   const people = nobodyCounted ? [] : [
     counted(p.buildings_in_band, 'building', 'buildings', 'টি ভবন'),
-    numberOf(p.residents_in_band) === null ? '' : words(`about ${counted(p.residents_in_band, 'person', 'people', '')}`, `প্রায় ${digits(numberOf(p.residents_in_band)!)} জন মানুষ`),
+    numberOf(p.people_high) !== null ? words(peopleRange(p.people_low, p.people_high), peopleRange(p.people_low, p.people_high, 'bn')) : numberOf(p.residents_in_band) === null ? '' : words(`about ${counted(p.residents_in_band, 'person', 'people', '')}`, `প্রায় ${digits(numberOf(p.residents_in_band)!)} জন মানুষ`),
     counted(p.schools_in_band, 'school', 'schools', 'টি স্কুল'),
   ].filter(Boolean);
   return {
@@ -542,6 +547,8 @@ function bankRiskCard(p: any, { collection }: CardContext): FeatureCard {
     title: line(reachName(p) || riverBank(), isChar ? charEdge() : side ? words(...side) : ''),
     text: sentences(
       chance && words(`The chance that this bank moves back more than 50 m by next year is ${chance}.`, `আগামী বছরের মধ্যে এই পাড় ৫০ মিটারের বেশি ভাঙার সম্ভাবনা ${chance}।`),
+      pct !== null
+        && words(`Of banks like this, ${inTen(pct)} lose that much in a year: ${lengthLike(50)}.`, `এমন ${inTen(pct, 'bn')} পাড়ে এক বছরে এতটা ভাঙে: ${lengthLike(50, 'bn')}।`),
       p.stopped === true && span
         && words(
           `It has stayed within ${span} for 4 years (protected or stable), so its old movement counts for less.`,
@@ -559,10 +566,10 @@ function bankRiskCard(p: any, { collection }: CardContext): FeatureCard {
       [words('Protection works nearby', 'কাছের সুরক্ষা কাজ'), protection && words(`${protection} away, drawn on OpenStreetMap`, `${protection} দূরে, OpenStreetMap-এ আঁকা`)],
       [words('River here', 'এখানকার নদী'), p.braided === true ? words('several channels, so a wider strip was looked at', 'একাধিক ধারা, তাই বেশি চওড়া অংশ দেখা হয়েছে') : ''],
       // already among the reasons, or 0: the layer writes 0 when the model has no value for the bank
-      [words('AI model (U-Net) alone', 'শুধু এআই মডেল (ইউ-নেট)'), model && !modelIsReason ? share(model) : ''],
+      [words('AI model (U-Net) alone', 'শুধু এআই মডেল (ইউ-নেট)'), model && !modelIsReason && !simple ? share(model) : ''],
       [words('Last picture', 'শেষ ছবি'), year && words(year, year)],
     ]),
-    caution:
+    caution: sentences(people.length > 0 && words('The numbers of people and buildings are estimates, counted from older satellite pictures; some buildings may be gone.', 'মানুষ ও ভবনের সংখ্যা আনুমানিক, পুরোনো স্যাটেলাইট ছবি থেকে গোনা; কিছু ভবন এখন নাও থাকতে পারে।'),
       p.river === 'teesta'
         ? words(
             `A forecast for a first look: please check on the ground. On the Teesta it is weak: between a bank that moved and one that did not, it picked the right one about ${test.teestaPairs} times in 10 (AUC ${test.teesta}).`,
@@ -571,7 +578,7 @@ function bankRiskCard(p: any, { collection }: CardContext): FeatureCard {
         : words(
             `A forecast for a first look: please check on the ground. Tested with a bank that moved and one that did not, it picked the right one about ${test.bankPairs} times in 10 (AUC ${test.bank}).`,
             `প্রাথমিক ধারণার জন্য পূর্বাভাস, মাঠে যাচাই করুন। পরীক্ষায়, একটি ভাঙা ও একটি না-ভাঙা পাড়ের মধ্যে ১০ বারে প্রায় ${test.bankPairs} বার ঠিকটি চিনেছে (এইউসি ${test.bank})।`,
-          ),
+          )),
     source: words('HydroLens forecast from satellite water maps', 'স্যাটেলাইটের পানির মানচিত্র থেকে HydroLens-এর পূর্বাভাস'),
     actions: [ZOOM, REPORT],
   };
@@ -854,6 +861,8 @@ const SPEAKERS: Partial<Record<FeatureKind, Speaker>> = {
  */
 export function cardFor(kind: FeatureKind, properties: any, context: CardContext = {}): FeatureCard | null {
   const card = SPEAKERS[kind]?.card(properties || {}, context) ?? null;
+  // "AUC 0.83" tells an expert how good a model is, and nobody else
+  if (card?.caution && context.simple) card.caution = card.caution.replace(/ \((AUC |এইউসি )?[\d.০-৯]+\)/g, '');
   // a forecast is drawn by its level: the card shows the level's own mark
   return card?.tone === 'risk' ? { ...card, mark: markOf(kind as LayerKey, properties) } : card;
 }

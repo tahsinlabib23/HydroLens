@@ -15,7 +15,7 @@ export class JobFailed extends Error {}
 export class StoppedWaiting extends Error {}
 
 /** Waits until a job on the server has finished. Short connection problems do not end the wait. */
-export async function waitForJob(jobId: string, { every = 2000, giveUpAfter = 360_000, onProgress, signal }: WaitOptions = {}): Promise<JobStatus> {
+export async function waitForJob(jobId: string, { every = 2000, giveUpAfter = 30 * 60_000, onProgress, signal }: WaitOptions = {}): Promise<JobStatus> {
   let misses = 0;
   for (let waited = 0; waited <= giveUpAfter; waited += every) {
     if (signal?.aborted) throw new StoppedWaiting('stopped');

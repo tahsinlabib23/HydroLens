@@ -13,7 +13,7 @@ import { daysBetween, daysInWords, fileNumber, isClosed, stepName, type OpsCase 
 export function CaseRow({ item, open, onChanged }: { item: OpsCase; open: boolean; onChanged: () => void }) {
   const { regions } = useWorkspace();
   const row = useRef<HTMLLIElement>(null);
-  const place = regions.find((r) => r.id === item.region_id)?.label ?? item.region_id;
+  const place = regions.find((r) => r.id === item.region_id)?.label ?? (say(item.label || '', item.label_bn || item.label || '') || item.region_id);
   const seen = [kindOfCase(item.category), item.area_ha === null ? null : formatHectares(item.area_ha)].filter(Boolean).join(', ');
   const closed = isClosed(item.status);
 

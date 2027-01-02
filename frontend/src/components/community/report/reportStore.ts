@@ -1,5 +1,6 @@
 import { useSyncExternalStore } from 'react';
-import { api, ApiError } from '../../../api/client';
+import { api, ApiError, isOffline } from '../../../api/client';
+import { keepForLater, newKey, rememberReport } from '../../../utils/outbox';
 import { kindText, NO_NAME } from '../reportKinds';
 import { observedAtIso } from '../observedAt';
 import { saveObservation } from '../saveObservation';
@@ -11,13 +12,17 @@ export interface SentReport {
   at: [lat: number, lng: number] | null;
   accuracyM: number | null;
   photo: 'none' | 'sent' | 'left-out';
+  /** to ask later what became of it; missing while the report waits on this device */
+  code?: string;
 }
 
 interface ReportState {
   draft: Draft;
   /** Held in memory only: a browser cannot store a photo of this size safely. */
   photo: File | null;
-  stage: 'writing' | 'sending' | 'sending-photo' | 'photo-failed' | 'sent';
+  stage: 'writing' | 'sending' | 'sending-photo' | 'photo-failed' | 'sent' | 'waiting';
+  /** the report as it was first sent: sent again with the same key, the server stores it once */
+  outgoing: { key: string; payload: Record<string, unknown> } | null;
   /** the report the server has, while its photo is still missing */
   saved: { id: string; report: SentReport } | null;
   sent: SentReport | null;
@@ -29,7 +34,7 @@ interface ReportState {
  * The report lives outside the window that shows it: the window closes while the reporter marks the place on the map,
  * and may be closed while a report is on its way. Neither may lose the text, the photo or the answer.
  */
-let state: ReportState = { draft: readDraft(stored()), photo: null, stage: 'writing', saved: null, sent: null, trouble: null };
+let state: ReportState = { draft: readDraft(stored()), photo: null, stage: 'writing', outgoing: null, saved: null, sent: null, trouble: null };
 const listeners = new Set<() => void>();
 
 function stored(): string | null {
@@ -64,17 +69,20 @@ export function editDraft(part: Partial<Draft>, placeId: string | null) {
   const draft = { ...state.draft, ...part };
   if (!hasContent(draft)) draft.regionId = null;
   else draft.regionId ??= placeId;
-  change({ draft, trouble: null });
+  change({ draft, trouble: null, outgoing: null }); // other words are another report
 }
 export const setPhoto = (photo: File | null) => change({ photo });
-export const clearDraft = () => change({ draft: emptyDraft(), photo: null, trouble: null });
-export const startAgain = () => change({ draft: emptyDraft(), photo: null, trouble: null, saved: null, sent: null, stage: 'writing' });
+export const clearDraft = () => change({ draft: emptyDraft(), photo: null, trouble: null, outgoing: null });
+export const startAgain = () => change({ draft: emptyDraft(), photo: null, trouble: null, outgoing: null, saved: null, sent: null, stage: 'writing' });
 
 const asTrouble = (error: unknown) => ({ message: error instanceof Error ? error.message : String(error), code: error instanceof ApiError ? error.code : '' });
 const ALREADY_THERE = 409;
 
-/** Sends the report, or only its photo when the server already has the rest. `onSaved`: the list of reports has changed. */
-export async function sendReport(regionId: string, onSaved: () => void) {
+/**
+ * Without a connection the whole report, photo included, is kept on this device and sent later (utils/outbox.ts).
+ * Sends the report, or only its photo when the server already has the rest. `onSaved`: the list of reports has changed.
+ */
+export async function sendReport(regionId: string, regionLabel: string, onSaved: () => void) {
   if (state.stage === 'sending' || state.stage === 'sending-photo') return;
   const { draft, photo } = state;
   const waiting = state.saved;
@@ -82,21 +90,26 @@ export async function sendReport(regionId: string, onSaved: () => void) {
   const lng = toNumber(draft.lng);
   const at: SentReport['at'] = lat !== null && lng !== null ? [lat, lng] : null;
   const report: SentReport = waiting?.report ?? { regionId, category: draft.category, at, accuracyM: at ? draft.accuracyM : null, photo: photo ? 'sent' : 'none' };
+  const outgoing = state.outgoing ?? {
+    key: newKey(),
+    payload: {
+      reporter: draft.reporter.trim() || NO_NAME,
+      category: draft.category,
+      note: draft.note.trim() || kindText(draft.category)?.plainNote || draft.category,
+      geometry: at ? { type: 'Point', coordinates: [at[1], at[0]] } : null,
+      // needed to match the report to satellite images of the right date, and to trust its location
+      observed_at: observedAtIso(draft.seenDate),
+      ...(at && draft.accuracyM != null ? { accuracy_m: draft.accuracyM } : {}),
+    },
+  };
   let photoTrouble: ReportState['trouble'] = null;
-  change({ stage: waiting ? 'sending-photo' : 'sending', trouble: null });
+  change({ stage: waiting ? 'sending-photo' : 'sending', trouble: null, outgoing });
   try {
     const missing = await saveObservation(
       waiting?.id ?? null,
       async () => {
-        const made = await api.createObservation(regionId, {
-          reporter: draft.reporter.trim() || NO_NAME,
-          category: draft.category,
-          note: draft.note.trim() || kindText(draft.category)?.plainNote || draft.category,
-          geometry: at ? { type: 'Point', coordinates: [at[1], at[0]] } : null,
-          // needed to match the report to satellite images of the right date, and to trust its location
-          observed_at: observedAtIso(draft.seenDate),
-          ...(at && draft.accuracyM != null ? { accuracy_m: draft.accuracyM } : {}),
-        });
+        const made = await api.createObservation(regionId, { ...outgoing.payload, send_key: outgoing.key });
+        report.code = rememberReport(made.id);
         // the words have arrived: from here on only the photo can be missing
         change({ saved: { id: made.id, report }, draft: emptyDraft(), ...(photo ? { stage: 'sending-photo' as const } : {}) });
         onSaved();
@@ -112,14 +125,29 @@ export async function sendReport(regionId: string, onSaved: () => void) {
           throw error;
         }
       },
+      undefined,
+      isOffline,
     );
     if (missing) {
       change({ stage: 'photo-failed', trouble: photoTrouble });
       return;
     }
-    change({ stage: 'sent', sent: report, saved: null, photo: null });
+    change({ stage: 'sent', sent: report, saved: null, photo: null, outgoing: null });
     if (photo) onSaved();
   } catch (error) {
+    if (isOffline(error)) {
+      try {
+        await keepForLater({ key: outgoing.key, regionId, regionLabel, payload: outgoing.payload, photo, savedAt: new Date().toISOString() });
+        change({ stage: 'waiting', sent: report, draft: emptyDraft(), photo: null, saved: null, outgoing: null });
+        return;
+      } catch {
+        // this browser cannot keep it (a private window, or no space): the words and the photo stay in the form
+      }
+      if (state.saved) {
+        change({ stage: 'photo-failed', trouble: asTrouble(error) });
+        return;
+      }
+    }
     change({ stage: 'writing', trouble: asTrouble(error) });
   }
 }
@@ -127,5 +155,5 @@ export async function sendReport(regionId: string, onSaved: () => void) {
 /** The report counts without its photo. */
 export function finishWithoutPhoto() {
   if (!state.saved) return;
-  change({ stage: 'sent', sent: { ...state.saved.report, photo: 'left-out' }, saved: null, photo: null, trouble: null });
+  change({ stage: 'sent', sent: { ...state.saved.report, photo: 'left-out' }, saved: null, photo: null, trouble: null, outgoing: null });
 }

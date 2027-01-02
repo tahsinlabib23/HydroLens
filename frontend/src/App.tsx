@@ -14,6 +14,7 @@ const loadMap = () => import('./stages/MapStage');
 
 const GlobeStage = lazy(loadGlobe);
 const MapStage = lazy(loadMap);
+const AreaStage = lazy(() => import('./stages/AreaStage'));
 const CompareStage = lazy(() => import('./stages/CompareStage'));
 const ReviewStage = lazy(() => import('./stages/ReviewStage'));
 const HydrologyStage = lazy(() => import('./stages/HydrologyStage'));
@@ -47,6 +48,7 @@ function Screens() {
     hero: say('Overview', 'সারসংক্ষেপ'),
     globe: say('Pilots', 'জায়গা'),
     map: say('Map', 'মানচিত্র'),
+    area: say('Find my area', 'আমার এলাকা'),
     compare: say('Before and after', 'আগে ও পরে'),
     review: say('Satellite and AI review', 'স্যাটেলাইট ও এআই যাচাই'),
     hydrology: say('Water, land and rain', 'পানি, মাটি ও বৃষ্টি'),
@@ -84,6 +86,9 @@ function Screens() {
         </StageHost>
         <StageHost id="map" now={stage} label={names.map} keep warm={mapNext}>
           <MapStage />
+        </StageHost>
+        <StageHost id="area" now={stage} label={names.area} scroll>
+          <AreaStage />
         </StageHost>
         <StageHost id="compare" now={stage} label={names.compare} keep>
           <CompareStage />

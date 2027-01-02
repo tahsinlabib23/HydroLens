@@ -3,12 +3,13 @@ import io
 import re
 import secrets
 from datetime import timedelta
+from typing import get_args
 
 import pytest
 from fastapi.routing import APIRoute
 from sqlalchemy import select
 
-from canalwatchai import auth, database, limits, security
+from canalwatchai import auth, database, limits, main, security, settings
 
 AUTH = "/api/v1/auth"
 
@@ -49,7 +50,7 @@ def test_nobody_gets_a_role_by_saying_so(client):
 OPEN_TO_ALL = {
     "/api/v1/auth/login", "/api/v1/auth/logout", "/api/v1/auth/password", "/api/v1/assistant/chat",
     "/api/v1/analyses", "/api/v1/analyses/auto-fusion", "/api/v1/analyses/{analysis_id}/feature-spectral-history",
-    "/api/v1/anywhere/scan", "/api/v1/exposure/geometry", "/api/v1/observations", "/api/v1/observations/{observation_id}/photo",
+    "/api/v1/anywhere/scan", "/api/v1/areas/at", "/api/v1/exposure/geometry", "/api/v1/observations", "/api/v1/observations/{observation_id}/photo",
     "/api/v1/reference/bank-shift/{region_id}", "/api/v1/reference/bank-shift/{region_id}/forecast",
     "/api/v1/reference/bank-shift/{region_id}/profile", "/api/v1/reference/osm-waterways/{region_id}/connectivity-scenario",
     "/api/v1/reference/spectral-history/{region_id}/jobs", "/api/v1/regions/{region_id}/microzones/locate",
@@ -361,3 +362,12 @@ def test_admin_command(client, monkeypatch, capsys):
     assert log_in(client, username, first).status_code == 401 and log_in(client, username, second).status_code == 200
     out = capsys.readouterr().out
     assert first not in out and second not in out
+
+
+def test_report_type_cannot_carry_free_text(client):
+    url = "/api/v1/observations?region_id=chaktai"
+    assert client.post(url, json={"category": "CALL 01700 CHEAP LOANS", "note": "x y"}).status_code == 422
+    page = (settings.ROOT_DIR / "frontend/src/components/community/reportKinds.ts").read_text(encoding="utf8")
+    old = (settings.ROOT_DIR / "index.html").read_text(encoding="utf8").split('name="kind"')[1].split("</select>")[0]
+    offered = set(re.findall(r"^    id: '(\w+)',", page, re.M)) | set(re.findall(r'value="(\w+)"', old))
+    assert len(offered) >= 9 and offered <= set(get_args(main.ReportType))

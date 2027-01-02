@@ -6,6 +6,7 @@ import { useRemote } from '../../../state/useRemote';
 import { useWorkspace } from '../../../state/Workspace';
 import { dateRange, formatHectares, longDate } from '../../../utils/format';
 import { GroundPicture } from './GroundPicture';
+import { kindName as reportKindName } from '../../community/reportKinds.ts';
 import { kindOfCase } from './caseKinds.ts';
 import type { OpsCase } from './caseSteps.ts';
 import { writeSpot } from './spotText.ts';
@@ -42,6 +43,19 @@ export function CasePlace({ item, place }: { item: OpsCase; place: string }) {
     kind ? [say('What was seen', 'কী দেখা গেছে'), kind] : null,
     item.area_ha === null ? null : [say('Area', 'আয়তন'), formatHectares(item.area_ha)],
     item.analysis_id ? [say('Satellite check', 'স্যাটেলাইট পর্যবেক্ষণ'), dates || (check.state === 'loading' ? '…' : say('no longer saved', 'আর নেই'))] : null,
+    item.report
+      ? [
+          say('Citizen report', 'নাগরিক রিপোর্ট'),
+          <>
+            <span translate="no" className="font-mono">{item.report.code}</span>, {reportKindName(item.report.category)}
+            {item.report.has_photo && item.observation_id && (
+              <a href={api.fileUrl.observationPhoto(item.observation_id)} target="_blank" rel="noreferrer" className="btn-text ml-2 inline">
+                {say('See the photo', 'ছবি দেখুন')}
+              </a>
+            )}
+          </>,
+        ]
+      : null,
     item.notes ? [say('First note', 'প্রথম মন্তব্য'), <span className="whitespace-pre-line break-words">{item.notes}</span>] : null,
     [say('Opened by', 'কে খুলেছেন'), `${item.created_by}, ${longDate(item.created_at)}`],
   ];

@@ -9,6 +9,7 @@ import { NumberTable } from '../NumberTable';
 import { axis, barCursor, grid, SERIES } from '../../ui/chart';
 import { ChartTip } from '../../ui/ChartTip';
 import { JobProgress, SourceLine } from '../../ui/Data';
+import { ListenButton } from '../../common/ListenButton';
 import { Field } from '../../ui/Field';
 import { Nothing, Problem, WhenReady } from '../../ui/Notes';
 import { dayMonth, inWords, rainAmount } from '../words';
@@ -63,7 +64,17 @@ export function RainSoFar({ placeId }: { placeId: string }) {
           {(data) => (
             <div className={`transition-opacity duration-300 ${rain.state === 'loading' ? 'opacity-55' : ''}`} aria-busy={rain.state === 'loading'}>
               {data.available_days > 0 ? (
-                <Measured data={data} />
+                <>
+                  <Measured data={data} />
+                  <ListenButton
+                    className="mt-5"
+                    about={say('rain', 'বৃষ্টি')}
+                    text={say(
+                      `Rain from ${longDate(data.start_date_utc)} to ${longDate(data.end_date_utc)}. ${data.center_total_mm != null ? `Total: ${data.center_total_mm.toFixed(0)} millimetres. ` : 'Some days are missing. '}${data.center_mean_mm_day != null ? `On average ${data.center_mean_mm_day.toFixed(1)} millimetres a day.` : ''}`,
+                      `${longDate(data.start_date_utc)} থেকে ${longDate(data.end_date_utc)} পর্যন্ত বৃষ্টি। ${data.center_total_mm != null ? `মোট ${data.center_total_mm.toFixed(0)} মিলিমিটার। ` : 'কিছু দিনের তথ্য নেই। '}${data.center_mean_mm_day != null ? `গড়ে দিনে ${data.center_mean_mm_day.toFixed(1)} মিলিমিটার।` : ''}`,
+                    )}
+                  />
+                </>
               ) : (
                 <Nothing title={say('This server has no rain for these days yet', 'এই দিনগুলোর বৃষ্টির তথ্য এই সার্ভারে এখনো নেই')}>
                   {say('Choose other dates. Officials who may check results can also have the days fetched.', 'অন্য তারিখ বেছে নিন। যে কর্মকর্তারা ফলাফল যাচাই করেন, তাঁরা দিনগুলো আনাতেও পারেন।')}

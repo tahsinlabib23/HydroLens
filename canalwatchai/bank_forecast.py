@@ -12,7 +12,7 @@ from __future__ import annotations
 
 import math
 from pathlib import Path
-from datetime import datetime, timezone
+from datetime import date, datetime, timezone
 from typing import Any
 
 import numpy as np
@@ -92,6 +92,8 @@ def _sample_recent_analyses_along_transect(
                 inside = (r_arr >= 0) & (c_arr >= 0) & (r_arr < src.height) & (c_arr < src.width)
                 arr = src.read(band_idx[band_name], masked=False).astype(np.float32)
                 nodata = src.nodata
+                if "valid_pair_mask" in band_idx:  # radar checks store "no picture" as 0, the same as land
+                    arr = np.where(src.read(band_idx["valid_pair_mask"]) > 0.5, arr, np.nan)
 
                 codes = np.zeros(longitude.shape, dtype=np.uint8)
                 if np.any(inside):
@@ -272,6 +274,9 @@ def _monsoon_covariate(region: dict[str, Any]) -> dict[str, Any]:
             summary = imerg_rainfall.summarize_region(region["id"], region)
             recent = summary.get("recent_seven_day") or {}
             val = recent.get("center_cell_total_mm")
+            last_day = date.fromisoformat(str(recent["end_date_utc"])[:10]) if recent.get("end_date_utc") else None
+            if last_day is None or (datetime.now(timezone.utc).date() - last_day).days > 14:
+                val = None  # the same limit as for CHIRPS: older rain is history, not the last 7 days
             if val is not None and math.isfinite(float(val)):
                 rainfall_source = "NASA GPM IMERG (0.1° / ~11 km)"
                 rain_7d_mm = round(float(val), 1)

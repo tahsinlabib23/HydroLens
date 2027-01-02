@@ -11,11 +11,13 @@ Steps in the weekly refresh, in order:
 
 | Step | Due | Does |
 |---|---|---|
-| backup | last one is over 6 days old | checked, compressed copy of the database in `.data/backups/auto/`; the newest 4 are kept |
+| backup | last one is over 2 days old, so every week | checked, compressed copy of the database, and a zip of the report photos and hand labels, in `.data/backups/auto/`; the newest 4 of each are kept |
 | radar | after 15 November | Sentinel-1 mid-Oct to mid-Nov bankline composites for every river region (the forecast's "bank after this monsoon" box) |
 | masks | 10 January – 30 September | last season's post-monsoon water masks for every erosion reach; reaches already done are skipped, and a reach with no clear scene yet is retried next week |
-| erosion | when a reach has a newer mask than the map | retrains the production U-Net on all masks (about 25 minutes) and rebuilds the "Erosion probability next year" map; if training fails, it reuses the saved model |
+| erosion | when a reach has a newer mask than the map, or the bank-risk strips were left unfinished | retrains the production U-Net on all masks (about 25 minutes) and rebuilds the "Erosion probability next year" map; if training fails, it reuses the saved model |
 | ponds | from 1 December | looks again at every flagged pond spot in September–November images |
+| alerts | every run | notes serious warnings not seen before, for the public feed (`canalwatchai/alerts.py`) |
+| old_reports | every run, if `REPORT_KEEP_MONTHS` is set | removes the name, note and photo of old citizen reports (`canalwatchai/retention.py`) |
 | river_map | from 24 December | redraws the rivers on the map background from November–December images; a run cut short carries on next week |
 | compare | November to May | for each watched place with a newer clear Sentinel-2 picture: compares it with a clear one from about the same day a year earlier and saves it like any other check (`scripts/refresh_comparisons.py`) |
 | scoring | every run | same as the daily task |
@@ -28,7 +30,8 @@ Each step runs in its own process with a time limit. A failed step is logged and
 - Re-register or change the time: `.\scripts\register_refresh_task.ps1 -Day Sunday -At 10:00`
 - Remove: `Unregister-ScheduledTask -TaskName "HydroLens refresh" -Confirm:$false` (and the same for "HydroLens forecast scoring")
 
-The task needs the PC on and online.
+The task needs the PC on and online. On a new computer, also install what the refresh uses:
+`.\.venv\Scripts\python.exe -m pip install -r requirements-ml.txt -r requirements-osm.txt`
 
 ## Weekly comparisons
 
@@ -57,7 +60,7 @@ in plain words what needs looking at.
 
 `python scripts/backup_db.py` makes one by hand. The weekly copies are on the same disk as the database, so also
 copy one to a USB drive or another disk now and then: `python scripts/backup_db.py --to E:\hydrolens-backups`.
-It covers the database only, not the model and image files in `.data/`. The steps to restore are at the top of the script.
+It covers the database, report photos and hand labels, not the models and satellite files in `.data/`. The steps to restore are at the top of the script.
 
 ## Model inventory
 

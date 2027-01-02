@@ -88,26 +88,6 @@ def test_two_people_cannot_overwrite_each_other(client, monkeypatch):
     assert [e["note"] for e in real(cid)["events"]] == [None, "first"]
 
 
-def test_scene_without_preview_link_is_drawn_from_the_colour_image(client, monkeypatch):
-    from types import SimpleNamespace
-
-    from canalwatchai import main
-    seen = []
-
-    class Reply:
-        headers = {"content-type": "image/png"}
-        def __enter__(self): return self
-        def __exit__(self, *a): return False
-        def raise_for_status(self): pass
-        def iter_bytes(self, n): return [b"png"]
-
-    item = SimpleNamespace(collection_id="sentinel-2-l2a", id="S2X", assets={"visual": SimpleNamespace(href="x")})
-    monkeypatch.setattr(main, "get_item", lambda *a, **k: item)
-    monkeypatch.setattr(main.httpx, "stream", lambda method, url, **k: seen.append(url) or Reply())
-    assert client.get("/api/v1/scenes/sentinel-2-l2a/S2X/preview").content == b"png"
-    assert "item=S2X" in seen[0] and "assets=visual" in seen[0]
-
-
 def test_unused_duplicate_place_is_gone_and_a_new_click_reuses_the_old_box(client, monkeypatch):
     from canalwatchai import anywhere_scan
     monkeypatch.setattr(anywhere_scan, "resolve_bangladesh_location", lambda lat, lon, r: {

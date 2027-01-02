@@ -4,11 +4,11 @@ import { useWorkspace } from '../../state/Workspace';
 import { HydroLensLogo } from '../layout/HydroLensLogo';
 
 /** On these screens the place list offers the places of both modules, so phones get the room of the switch. */
-const PAGES: ReadonlySet<StageId> = new Set(['review', 'hydrology', 'community', 'ops']);
+const PAGES: ReadonlySet<StageId> = new Set(['area', 'review', 'hydrology', 'community', 'ops']);
 
 /** Name and home link, the two modules, language, and the reports of the open place. */
 export function TopBar() {
-  const { activeModule, selectModule, toggleLang, lang, goTo, openDialog, stage } = useWorkspace();
+  const { activeModule, selectModule, toggleLang, lang, goTo, openDialog, stage, textSize } = useWorkspace();
   return (
     <header className="pointer-events-none fixed inset-x-0 top-0 z-50 print:hidden">
       <button
@@ -19,7 +19,8 @@ export function TopBar() {
         className="pointer-events-auto absolute left-4 top-[calc(8px+var(--safe-top))] flex min-h-[44px] items-center gap-2.5 rounded-lg text-left min-[721px]:left-6 min-[721px]:top-[13px] [@media(max-height:500px)_and_(min-width:600px)]:!top-1.5"
       >
         <HydroLensLogo className="h-[30px] w-[30px] shrink-0" />
-        <span className="text-base font-extrabold leading-tight tracking-[-0.01em] text-foam [text-shadow:0_1px_14px_rgba(0,0,0,0.55)] min-[721px]:text-lg">
+        {/* with larger letters a narrow phone has no room for the word beside the buttons: the mark stays */}
+        <span className={`text-base font-extrabold leading-tight tracking-[-0.01em] text-foam [text-shadow:0_1px_14px_rgba(0,0,0,0.55)] min-[721px]:text-lg ${textSize > 100 ? 'max-[460px]:hidden' : ''}`}>
           HydroLens
         </span>
       </button>

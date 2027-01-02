@@ -7,6 +7,7 @@ export function DeskTabs({ admin, part }: { admin: boolean; part: DeskPart }) {
   const row = useRef<HTMLDivElement>(null);
   const tabs: Array<[DeskPart, string]> = [
     ['cases', say('Cases', 'কেস')],
+    ['visits', say('Field visits', 'মাঠে দেখা')],
     ['log', say('Log', 'কাজের খাতা')],
     ['duties', say('Data and service', 'তথ্য ও সেবা')],
     ...(admin ? [['accounts', say('Accounts', 'অ্যাকাউন্ট')] as [DeskPart, string]] : []),

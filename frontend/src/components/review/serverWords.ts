@@ -1,13 +1,14 @@
 import { say } from '../../i18n/localise';
+import { errorText } from '../../utils/errors';
 import type { ServerJob } from './jobStore';
 
 /** The server reports its steps and refusals in technical English. These are the plain words for them. */
 
 const STEPS: Array<[RegExp, () => string]> = [
-  [/^queued/i, () => say('Waiting for its turn on the server', 'সার্ভারে পালার অপেক্ষায়')],
-  [/^(downloading satellite bands|reading selected)/i, () => say('Reading both pictures and comparing them', 'দুটি ছবি পড়ে তুলনা করা হচ্ছে')],
-  [/^running .*(u-net|inference)/i, () => say('The AI is looking at the pictures', 'এআই ছবিগুলো দেখছে')],
-  [/^computing osm/i, () => say('Counting houses, schools and roads nearby', 'কাছের ঘরবাড়ি, স্কুল ও রাস্তা গোনা হচ্ছে')],
+  [/^(queued|waiting to start)/i, () => say('Waiting for its turn on the server', 'সার্ভারে পালার অপেক্ষায়')],
+  [/^(downloading satellite|reading selected)/i, () => say('Reading both pictures and comparing them', 'দুটি ছবি পড়ে তুলনা করা হচ্ছে')],
+  [/^(running .*(u-net|inference)|ai is checking)/i, () => say('The AI is looking at the pictures', 'এআই ছবিগুলো দেখছে')],
+  [/^(computing osm|counting homes)/i, () => say('Counting houses, schools and roads nearby', 'কাছের ঘরবাড়ি, স্কুল ও রাস্তা গোনা হচ্ছে')],
   [/^(preparing aoi|preparing candidate|catalog search)/i, () => say('Looking for a clear picture of every month', 'প্রতি মাসের পরিষ্কার ছবি খোঁজা হচ্ছে')],
 ];
 
@@ -31,11 +32,12 @@ const REFUSALS: Array<[RegExp, () => string]> = [
 export function refusalWords(error: { text: string; status?: number; code?: string }): string {
   if (error.code === 'too_many')
     return say('This connection has used all its checks for this hour. Every check takes the server several minutes, so the number is limited. Try again in an hour.', 'এই সংযোগ থেকে এই ঘণ্টার সব পর্যবেক্ষণ করা হয়ে গেছে। প্রতিটিতে সার্ভারের কয়েক মিনিট লাগে, তাই সংখ্যা সীমিত। এক ঘণ্টা পরে আবার চেষ্টা করুন।');
-  const known = REFUSALS.find(([words]) => words.test(error.text));
+  const said = error.code || error.text;
+  const known = REFUSALS.find(([words]) => words.test(said));
   if (known) return known[1]();
   // "RasterioIOError: …" says nothing to a reader
-  if (/^[A-Z]\w*(Error|Exception)\b/.test(error.text)) return say('The server could not finish this. The pictures may be damaged or the archive busy. Try again, or choose other dates.', 'সার্ভার কাজটি শেষ করতে পারেনি। ছবিতে সমস্যা থাকতে পারে, বা ভান্ডার ব্যস্ত। আবার চেষ্টা করুন, অথবা অন্য তারিখ বেছে নিন।');
-  return error.text;
+  if (/^[A-Z]\w*(Error|Exception)\b/.test(said)) return say('The server could not finish this. The pictures may be damaged or the archive busy. Try again, or choose other dates.', 'সার্ভার কাজটি শেষ করতে পারেনি। ছবিতে সমস্যা থাকতে পারে, বা ভান্ডার ব্যস্ত। আবার চেষ্টা করুন, অথবা অন্য তারিখ বেছে নিন।');
+  return errorText(said, error.status);
 }
 
 export const isBusy = (job: ServerJob | null): boolean => job?.state === 'sending' || job?.state === 'running';

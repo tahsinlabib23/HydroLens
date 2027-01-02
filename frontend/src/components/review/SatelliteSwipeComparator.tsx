@@ -140,7 +140,7 @@ export function SatelliteSwipeComparator({ analysis, regionId, layout = 'page', 
     setShare(to);
   };
 
-  const contextOf = (thing: Thing) => ({ module: region?.module ?? activeModule, check: analysis, index: thing.index, collection: changes });
+  const contextOf = (thing: Thing) => ({ module: region?.module ?? activeModule, check: analysis, index: thing.index, collection: changes, simple: work.simple });
   const pick = useMemo<MapPick | null>(() => {
     const card = picked && cardFor(picked.layer, picked.properties, contextOf(picked));
     // "compare" leads to this very screen

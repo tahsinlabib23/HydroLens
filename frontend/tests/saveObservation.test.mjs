@@ -18,6 +18,14 @@ test('repeated photo failures create only one observation', async () => {
   assert.equal(pending, null);
 });
 
+test('a refused photo says why', async () => {
+  const reasons = [];
+  const pending = await saveObservation(null, async () => ({ id: '7' }), new File(['x'], 'a.jpg'),
+    async () => { throw new Error('The photo has too many pixels.'); }, (r) => reasons.push(r));
+  assert.equal(pending, '7');
+  assert.deepEqual(reasons, ['The photo has too many pixels.']);
+});
+
 import { observedAtIso } from '../src/components/community/observedAt.ts';
 
 test('observed time: now for today, midday for an earlier day, always with an offset', () => {

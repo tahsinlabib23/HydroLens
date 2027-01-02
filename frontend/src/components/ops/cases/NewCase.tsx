@@ -46,13 +46,17 @@ export function NewCase({ draft, onOpened }: { draft: NewCaseDraft; onOpened: (m
   const check = dateRange(currentAnalysis?.before?.datetime, currentAnalysis?.after?.datetime);
   const shown = exact ? spot : place;
 
+  // the report is the evidence then, so the satellite check stays out
+  const reportId = draft.from === 'report' ? draft.picked : null;
+
   const submit = () =>
     void send(async () => {
       setChecked(true);
       if (draft.title.trim().length < 3 || (spot !== null && !exact)) return;
       const made = (await api.createOpsCase({
         region_id: draft.regionId,
-        analysis_id: draft.withCheck ? selectedAnalysisId : null,
+        analysis_id: draft.withCheck && !reportId ? selectedAnalysisId : null,
+        observation_id: reportId,
         title: draft.title.trim(),
         category: draft.category,
         area_ha: draft.areaHa,
@@ -139,7 +143,7 @@ export function NewCase({ draft, onOpened }: { draft: NewCaseDraft; onOpened: (m
             </Field>
           </div>
 
-          {selectedAnalysisId && (
+          {selectedAnalysisId && !reportId && (
             <label className="mt-5 flex min-h-[44px] cursor-pointer items-center gap-3 text-sm text-foam">
               <input type="checkbox" checked={draft.withCheck} onChange={(e) => change({ withCheck: e.target.checked })} className="h-5 w-5 shrink-0 accent-accent" />
               <span>
@@ -166,7 +170,7 @@ export function NewCase({ draft, onOpened }: { draft: NewCaseDraft; onOpened: (m
 
         {shown && (
           <div className="order-first lg:order-none">
-            <GroundPicture lat={shown.lat} lon={shown.lon} metres={exact ? CLOSE : WIDE} exact={exact} shapes={draft.withCheck ? analysisGeoJson : null} />
+            <GroundPicture lat={shown.lat} lon={shown.lon} metres={exact ? CLOSE : WIDE} exact={exact} shapes={draft.withCheck && !reportId ? analysisGeoJson : null} />
             <p className="mt-2 text-[13px] leading-relaxed text-mist">
               {exact ? say('The ring shows the spot of the case.', 'গোল চিহ্নটি কেসের জায়গা।') : say('No exact spot yet: the picture shows the whole place.', 'নির্দিষ্ট জায়গা এখনো নেই: ছবিতে পুরো এলাকা।')}
             </p>

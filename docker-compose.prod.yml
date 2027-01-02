@@ -11,45 +11,42 @@ services:
     ports:
       - "127.0.0.1:5432:5432"
 
-  redis:
+  queue:
     image: redis:7-alpine
+    command: ["redis-server", "--appendonly", "yes"]
     restart: unless-stopped
-    ports:
-      - "127.0.0.1:6379:6379"
-
-  minio:
-    image: minio/minio:latest
-    restart: unless-stopped
-    command: server /data --console-address ":9001"
-    environment:
-      MINIO_ROOT_USER: ${MINIO_ROOT_USER:-canalwatch}
-      MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD:?set MINIO_ROOT_PASSWORD in .env}
     volumes:
-      - minio_data:/data
-    ports:
-      - "127.0.0.1:9000:9000"
-      - "127.0.0.1:9001:9001"
+      - queue_data:/data
 
   canalwatchai:
-    build:
+    build: &build
       context: .
       dockerfile: Dockerfile
     restart: unless-stopped
-    depends_on:
+    depends_on: &needs
       - postgis
-      - redis
-      - minio
-    environment:
+      - queue
+    environment: &env
       DATABASE_URL: postgresql+psycopg://canalwatch:${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}@postgis:5432/canalwatchai
-      REDIS_URL: redis://redis:6379/0
-      S3_ENDPOINT_URL: http://minio:9000
-      S3_BUCKET: canalwatchai-assets
+      CELERY_BROKER_URL: redis://queue:6379/0
+      CELERY_RESULT_BACKEND: redis://queue:6379/1
+      DATA_DIR: /app/.data
+      PUBLIC_BASE_URL: ${PUBLIC_BASE_URL:-}  # https://... from .env; needed before going online
     volumes:
       - app_data:/app/.data
     ports:
       - "127.0.0.1:8000:8000"  # put a web server with HTTPS in front
 
+  worker:  # runs the satellite checks the site queues
+    build: *build
+    command: ["celery", "-A", "canalwatchai.tasks.celery_app", "worker", "--loglevel=INFO", "--concurrency=1"]
+    restart: unless-stopped
+    depends_on: *needs
+    environment: *env
+    volumes:
+      - app_data:/app/.data
+
 volumes:
   postgis_data:
-  minio_data:
+  queue_data:
   app_data:

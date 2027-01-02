@@ -1,6 +1,6 @@
-import { say } from '../i18n/localise';
+import { say, toBangla } from '../i18n/localise.ts';
 
-/** What the server's short codes mean, in English and Bangla. Any other message is shown as it came. */
+/** What the server's short codes mean, in English and Bangla. Other messages are translated in bangla.ts. */
 const WORDS: Record<string, [string, string]> = {
   offline: ['Cannot reach the HydroLens server. Check your connection and try again.', 'HydroLens সার্ভারে পৌঁছানো যাচ্ছে না। সংযোগ দেখে আবার চেষ্টা করুন।'],
   server_error: ['The server had a problem and gave no answer. Please try again.', 'সার্ভারে সমস্যা হয়েছে, উত্তর আসেনি। আবার চেষ্টা করুন।'],
@@ -21,10 +21,31 @@ const WORDS: Record<string, [string, string]> = {
   last_admin: ['There must be at least one working admin account.', 'অন্তত একটি অ্যাডমিন অ্যাকাউন্ট চালু থাকতে হবে।'],
   spot_outside: ['That spot is not in Bangladesh. Write the latitude first (20 to 27), then the longitude (88 to 93).',
     'এই স্থানটি বাংলাদেশে নয়। আগে অক্ষাংশ (২০ থেকে ২৭), পরে দ্রাঘিমাংশ (৮৮ থেকে ৯৩) লিখুন।'],
+  unknown_area: ['That area was not found.', 'এই এলাকাটি পাওয়া যায়নি।'],
+  no_boundaries: ['Areas cannot be searched right now.', 'এখন এলাকা খোঁজা যাচ্ছে না।'],
+  nothing_to_check: ['There is nothing to check in this area.', 'এই এলাকায় দেখার মতো কিছু নেই।'],
+  unknown_spot: ['No spot has this code. Check it on the sheet. Codes change when the yearly map is made again.', 'এই কোডের কোনো জায়গা নেই। কাগজ দেখে মিলিয়ে নিন। প্রতি বছর নতুন মানচিত্র হলে কোড বদলায়।'],
+  wrong_outcome: ['Choose what was found.', 'কী পাওয়া গেছে তা বাছুন।'],
+  check_date: ['The date of the visit cannot be in the future or before 2026.', 'দেখার তারিখ ভবিষ্যতের বা ২০২৬ সালের আগের হতে পারে না।'],
+  report_not_checked: ['Check the report first, then open a case from it.', 'আগে রিপোর্টটি যাচাই করুন, তারপর কেস খুলুন।'],
+  case_exists: ['There is already a case for this report.', 'এই রিপোর্টের জন্য আগেই একটি কেস খোলা আছে।'],
+  unknown_report: ['No report has this code. Check the 8 letters and digits.', 'এই কোডের কোনো রিপোর্ট নেই। ৮টি অক্ষর ও সংখ্যা মিলিয়ে দেখুন।'],
   short_title: ['Write a longer title, at least 3 letters.', 'শিরোনাম অন্তত ৩ অক্ষরের লিখুন।'],
   job_slow: ['This is taking longer than usual. It continues on the server: come back to this place in a few minutes.',
     'স্বাভাবিকের চেয়ে বেশি সময় লাগছে। কাজটি সার্ভারে চলছে: কয়েক মিনিট পরে এই এলাকায় ফিরে আসুন।'],
   bad_form: ['Something in the form is not right. Check what you wrote and try again.', 'ফর্মে কিছু ভুল আছে। লেখাগুলো দেখে আবার চেষ্টা করুন।'],
 };
 
-export const errorText = (code: string) => (WORDS[code] ? say(...WORDS[code]) : code);
+/** For a message that has no Bangla yet: what kind of problem it is. */
+const KIND_BN = (status?: number) =>
+  status === 404 ? 'এটি পাওয়া যায়নি।'
+    : status === 413 ? 'ফাইলটি অনেক বড়।'
+      : status && status < 500 ? 'এটি করা যায়নি। যা লিখেছেন বা বাছাই করেছেন, দেখে আবার চেষ্টা করুন।'
+        : 'এখন এটি করা যাচ্ছে না। কিছুক্ষণ পরে আবার চেষ্টা করুন।';
+
+export function errorText(code: string, status?: number): string {
+  if (WORDS[code]) return say(...WORDS[code]);
+  code = code.replace(/^[A-Z]\w*(Error|Exception): /, ''); // a failed job's message starts with the error's class
+  const bn = toBangla(code);
+  return say(code, /[\u0980-\u09ff]/.test(bn) ? bn : KIND_BN(status));
+}

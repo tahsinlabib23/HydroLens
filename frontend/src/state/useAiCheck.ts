@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { api } from '../api/client';
+import { api, rawReason } from '../api/client';
 import { say } from '../i18n/localise';
 import type { MLPredictionResponse } from '../types/canalwatch';
 
@@ -30,7 +30,7 @@ export function useAiCheck(analysisId: string | null, onResult: () => void) {
       setMlResult(result);
       onResultRef.current();
     } catch (error) {
-      if (shown.current === analysisId) setMlError(error instanceof Error ? error.message : say('The AI check failed.', 'এআই যাচাই করা যায়নি।'));
+      if (shown.current === analysisId) setMlError(rawReason(error));
     } finally {
       if (shown.current === analysisId) setMlRunning(false);
     }

@@ -4,19 +4,17 @@ This runbook covers the no-cost, local screening workflow for the five Banglades
 
 ## Start the local workspace
 
-The current verified workspace instance is running at `http://127.0.0.1:8022/`. Open that address and wait for the header to show **Local API connected**. The dashboard retries its health check up to three times before declaring the API offline; while it starts, the demonstration/loading view may appear briefly. This API runs in a Codex-managed local session, so there may be no separate PowerShell window to find. You do not need to press Ctrl+C for normal use; leave it running and use the dashboard address above.
+Double-click `Start HydroLens.cmd` in the project folder and keep its window open; the page opens at `http://127.0.0.1:8000/` when the site is ready. Wait for the header to show **Local API connected**. Closing the window stops the site, and it does not start again by itself.
 
-If the server has stopped, open PowerShell in the project folder and run:
+Or open PowerShell in the project folder and run:
 
 ```powershell
-.\start-local.ps1 -Port 8022
+.\start-local.ps1
 ```
 
-Keep that PowerShell window open. The service is bound to loopback for local use; do not expose it directly to the public internet. Check availability at `http://127.0.0.1:8022/api/v1/health`; the source includes the `same_bangladesh_acquisition_date_pair_guard` capability.
+Keep that PowerShell window open. The service is bound to loopback for local use; do not expose it directly to the public internet. Check availability at `http://127.0.0.1:8000/api/v1/health`; the source includes the `same_bangladesh_acquisition_date_pair_guard` capability.
 
-Ports 8014 and 8016 serve older builds, 8017–8021 are previous API sessions. Use port 8022 for the latest source.
-
-If the header says **Local API · update pending**, the page is newer than the Python process serving its API. From the project folder, run `./restart-local.ps1 -Port 8022`. The script checks the port owner, Python environment, exact CanalWatchAI Uvicorn command, and current Windows user before stopping a matching project listener and starting the current source. It reports an error without stopping anything if those checks do not match. Keep the resulting Codex or PowerShell session open while using the dashboard. Do not search for or stop unrelated Python processes. If the project listener is absent, the same command starts it. Do not start another server on a port already in use. Ports 8021 and 8022 share the same local SQLite database, so submit jobs from only one dashboard at a time.
+If the header says **Local API · update pending**, the page is newer than the Python process serving its API. From the project folder, run `./restart-local.ps1`. The script checks the port owner, Python environment, exact CanalWatchAI Uvicorn command, and current Windows user before stopping a matching project listener and starting the current source. It reports an error without stopping anything if those checks do not match. Keep the PowerShell window open while using the dashboard. Do not search for or stop unrelated Python processes. If the project listener is absent, the same command starts it. Do not start another server on a port already in use.
 
 
 The dashboard's provider and source panels show which cached references and public services are available. Missing or stale sources should stay visibly unavailable; do not replace them with guessed values.
@@ -57,7 +55,7 @@ River-flow (GloFAS) context and all flood forecasts were removed in Dec 2026. Hy
 
 ## Bangla audio and phone service
 
-The dashboard's **Voice options preview only** section links to the local [Bangla speaker review page](http://127.0.0.1:8022/guide/ivr-audio-review). It lists all eight machine-generated WAV drafts, Bengali scripts, and per-clip review fields. Notes stay in the open page until the reviewer downloads the JSON; the page does not upload them. A Bangladesh-local Bangla speaker must review wording, dialect, pronunciation, and clarity before any public use. Return the downloaded JSON to the project owner for corrections. The browser menu is not a phone service. Outbound calls or inbound keypad menus remain unavailable until a telephony account, approved caller ID/number, public HTTPS webhook, allowlist, and reviewed prompts are configured. No paid gateway or public endpoint is configured by this runbook.
+The dashboard's **Voice options preview only** section links to the local [Bangla speaker review page](http://127.0.0.1:8000/guide/ivr-audio-review). It lists all eight machine-generated WAV drafts, Bengali scripts, and per-clip review fields. Notes stay in the open page until the reviewer downloads the JSON; the page does not upload them. A Bangladesh-local Bangla speaker must review wording, dialect, pronunciation, and clarity before any public use. Return the downloaded JSON to the project owner for corrections. The browser menu is not a phone service. Outbound calls or inbound keypad menus remain unavailable until a telephony account, approved caller ID/number, public HTTPS webhook, allowlist, and reviewed prompts are configured. No paid gateway or public endpoint is configured by this runbook.
 
 ## What this local workflow does not provide
 

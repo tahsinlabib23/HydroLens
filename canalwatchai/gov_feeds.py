@@ -7,7 +7,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
-from . import real_erosion, settings
+from . import database, real_erosion, settings
 
 
 OGC_CONFORMANCE_CLASSES = [
@@ -102,7 +102,7 @@ def load_ogc_collection_features(collection_id: str) -> list[dict[str, Any]] | N
 
     if collection_id == "monitoring-regions":
         features: list[dict[str, Any]] = []
-        for rid, cfg in sorted(settings.REGIONS.items()):
+        for rid, cfg in sorted(database.watched_places().items()):
             w, s, e, n = [float(x) for x in cfg["bbox"]]
             features.append({
                 "type": "Feature",
@@ -113,7 +113,7 @@ def load_ogc_collection_features(collection_id: str) -> list[dict[str, Any]] | N
                     "module": cfg.get("module"),
                     "district": cfg.get("district"),
                     "upazila": cfg.get("upazila"),
-                    "river": cfg.get("river"),
+                    "river": settings.REGIONS.get(rid, {}).get("river"),
                 },
                 "geometry": {
                     "type": "Polygon",
@@ -192,6 +192,12 @@ def query_ogc_items(
     total = len(feats)
     page = feats[offset: offset + limit]
     prefix = base_url.rstrip("/")
+    box = f"&bbox={','.join(str(v) for v in bbox)}" if bbox is not None else ""
+
+    def page_link(rel: str, start: int) -> dict[str, str]:
+        return {"href": f"{prefix}/api/v1/feeds/ogc/collections/{collection_id}/items?limit={limit}&offset={start}{box}",
+                "rel": rel, "type": "application/geo+json"}
+
     return {
         "type": "FeatureCollection",
         "features": page,
@@ -199,11 +205,9 @@ def query_ogc_items(
         "numberReturned": len(page),
         "timeStamp": _iso_utc(),
         "links": [
-            {
-                "href": f"{prefix}/api/v1/feeds/ogc/collections/{collection_id}/items?limit={limit}&offset={offset}",
-                "rel": "self",
-                "type": "application/geo+json",
-            },
+            page_link("self", offset),
+            # GIS programs follow this until it is missing
+            *([page_link("next", offset + len(page))] if page and offset + len(page) < total else []),
             {
                 "href": f"{prefix}/api/v1/feeds/ogc/collections/{collection_id}",
                 "rel": "collection",

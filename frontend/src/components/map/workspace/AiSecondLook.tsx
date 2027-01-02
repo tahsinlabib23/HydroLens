@@ -1,6 +1,7 @@
 import { Sparkles } from 'lucide-react';
 import { say } from '../../../i18n/localise';
 import { useWorkspace } from '../../../state/Workspace';
+import { refusalWords } from '../../review/serverWords';
 import { Problem, Waiting } from '../../ui/Notes';
 import { MAP_COLOURS } from '../layerCatalog';
 import { LegendMark } from './LegendMark';
@@ -10,7 +11,7 @@ const MOST_SENT = 250;
 
 /** The AI model on the server looks at the pictures of the open check; its marks appear on the map. */
 export function AiSecondLook({ className = '' }: { className?: string }) {
-  const { mlResult, mlGeoJson, mlRunning, mlError, runAiCheck, selectedAnalysisId, goTo } = useWorkspace();
+  const { mlResult, mlGeoJson, mlRunning, mlError, runAiCheck, selectedAnalysisId, goTo, simple } = useWorkspace();
   const found = mlGeoJson?.features.length ?? 0;
   const engine = String((mlResult as any)?.engine_used || mlResult?.model_type || '');
   const trained = (mlResult as any)?.model_mode === 'field_trained';
@@ -29,7 +30,7 @@ export function AiSecondLook({ className = '' }: { className?: string }) {
           </button>
         )
       )}
-      {mlError && !mlRunning && <Problem className="mt-3" message={mlError} />}
+      {mlError && !mlRunning && <Problem className="mt-3" message={refusalWords({ text: mlError })} />}
       {mlResult && !mlRunning && (
         <div role="status" className="mt-3">
           <p className="flex items-center gap-2.5 text-sm font-semibold text-foam">
@@ -41,11 +42,11 @@ export function AiSecondLook({ className = '' }: { className?: string }) {
                 : say(`${found} ${found === 1 ? 'area' : 'areas'} marked on the map`, `মানচিত্রে ${found}টি জায়গা চিহ্নিত`)}
           </p>
           <p className="mt-1.5 text-xs leading-relaxed text-haze">
-            {engine === 'pytorch_unet'
+            {!simple && (engine === 'pytorch_unet'
               ? say('Made with the U-Net model. It learned from worldwide land maps, not from this place.', 'ইউ-নেট মডেল দিয়ে তৈরি। এটি সারা বিশ্বের ভূমির মানচিত্র থেকে শিখেছে, এই এলাকা থেকে নয়।')
               : trained
                 ? say('Made with the simple model, which learned from field checks.', 'সরল মডেল দিয়ে তৈরি, যা মাঠের যাচাই থেকে শিখেছে।')
-                : say('Made with a simple, untested model, because U-Net is not installed on this server.', 'সরল ও অপরীক্ষিত মডেল দিয়ে তৈরি, কারণ এই সার্ভারে ইউ-নেট বসানো নেই।')}{' '}
+                : say('Made with a simple, untested model, because U-Net is not installed on this server.', 'সরল ও অপরীক্ষিত মডেল দিয়ে তৈরি, কারণ এই সার্ভারে ইউ-নেট বসানো নেই।'))}{' '}
             {say('Check on the ground before you act on it.', 'কিছু করার আগে মাঠে যাচাই করুন।')}
           </p>
           <button type="button" onClick={() => goTo('review')} className="btn-text mt-0.5 text-xs font-semibold">

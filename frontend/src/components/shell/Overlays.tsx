@@ -8,6 +8,7 @@ const EvidenceModal = lazy(() => import('../reports/EvidenceModal').then((m) => 
 const ExecutiveBriefModal = lazy(() => import('../reports/ExecutiveBriefModal').then((m) => ({ default: m.ExecutiveBriefModal })));
 const HowToGuide = lazy(() => import('../layout/HowToGuide').then((m) => ({ default: m.HowToGuide })));
 const PrivacyDialog = lazy(() => import('../layout/PrivacyDialog').then((m) => ({ default: m.PrivacyDialog })));
+const OpenDataDialog = lazy(() => import('../reports/OpenDataDialog').then((m) => ({ default: m.OpenDataDialog })));
 const GuidedTourOverlay = lazy(() => import('../layout/GuidedTourOverlay').then((m) => ({ default: m.GuidedTourOverlay })));
 const AssistantChat = lazy(() => import('../layout/AssistantChat').then((m) => ({ default: m.AssistantChat })));
 
@@ -24,6 +25,7 @@ export function Overlays() {
           {dialog === 'brief' && <ExecutiveBriefModal />}
           {dialog === 'guide' && <HowToGuide />}
           {dialog === 'privacy' && <PrivacyDialog />}
+          {dialog === 'open-data' && <OpenDataDialog />}
         </Suspense>
       </Guard>
       <Guard name="assistant and tour">

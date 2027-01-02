@@ -52,6 +52,14 @@ PROFILE_METHOD_CAVEAT = (
 )
 
 
+NO_HISTORY = "This place has no stored riverbank history, so its bank movement cannot be measured."
+
+
+def has_history(region_id: str) -> bool:
+    """Yearly bank lines were only prepared for the built-in river places, not for places added by a scan."""
+    return settings.REGIONS.get(region_id, {}).get("module") == "charlife"
+
+
 def _projected_line(region: dict[str, Any], coordinates: list[list[float]]) -> tuple[np.ndarray, np.ndarray, float, int]:
     if len(coordinates) != 2 or any(len(point) != 2 for point in coordinates):
         raise ValueError("Draw one straight, two-point transect from water toward land.")
@@ -135,8 +143,8 @@ def _edge_position(classes: np.ndarray, distances: np.ndarray, *,
 
 def measure_region_transect(region_id: str, region: dict[str, Any], coordinates: list[list[float]],
                             name: str = "Bank transect") -> dict[str, Any]:
-    if region_id not in settings.REGIONS or settings.REGIONS[region_id].get("module") != "charlife":
-        raise ValueError("Historical bank transects are enabled for the Sariakandi and Kazipur CharLife pilots only.")
+    if not has_history(region_id):
+        raise ValueError(NO_HISTORY)
     if not isinstance(name, str) or not name.strip() or len(name) > 80:
         raise ValueError("Transect name must contain 1–80 characters.")
 
@@ -323,8 +331,8 @@ def _profile_endpoint_rate(observations: list[dict[str, Any]], *, monthly: bool)
 def measure_bankline_profile(region_id: str, region: dict[str, Any], coordinates: list[list[float]],
                              land_side: str, name: str = "Bankline profile") -> dict[str, Any]:
     """Sample 600 m perpendicular JRC transects every 50 m along an operator-drawn bank segment."""
-    if region_id not in settings.REGIONS or settings.REGIONS[region_id].get("module") != "charlife":
-        raise ValueError("Historical bank profiles are enabled for the Sariakandi and Kazipur CharLife pilots only.")
+    if not has_history(region_id):
+        raise ValueError(NO_HISTORY)
     if land_side not in {"left", "right"}:
         raise ValueError("land_side must be 'left' or 'right' looking from the first bankline point toward the second.")
     if not isinstance(name, str) or not name.strip() or len(name) > 80:

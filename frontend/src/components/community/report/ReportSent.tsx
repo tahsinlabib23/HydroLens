@@ -48,6 +48,15 @@ export function ReportSent({ report }: { report: SentReport }) {
               ? say('Without the photo.', 'ছবি ছাড়া।')
               : ''}
         </p>
+        {report.code && (
+          <div className="mt-4 border-l-2 border-sand pl-4">
+            <p className="text-xs font-semibold text-mist">{say('Code of your report', 'আপনার রিপোর্টের কোড')}</p>
+            <p translate="no" className="select-all font-mono text-[26px] font-bold leading-tight tracking-[0.06em] text-foam">
+              {report.code}
+            </p>
+            <p className="mt-1 text-[13px] leading-relaxed text-mist">{say('Write it down. With it you can see in the field notebook what became of your report.', 'লিখে রাখুন। এই কোড দিয়ে মাঠের খাতায় দেখতে পারবেন আপনার রিপোর্টের কী হলো।')}</p>
+          </div>
+        )}
       </Answer>
       <ol className="mt-5">
         <Next now when={say('Now', 'এখন')}>
@@ -81,15 +90,53 @@ export function ReportSent({ report }: { report: SentReport }) {
   );
 }
 
+/** There was no connection: the report has not been sent, and nothing here may look as if it had. */
+export function ReportWaiting({ report }: { report: SentReport }) {
+  const { regions, closeDialog, selectPlace } = useWorkspace();
+  const place = regions.find((r) => r.id === report.regionId)?.label;
+  return (
+    <>
+      <Answer>
+        <p className="text-[15px] font-semibold leading-snug text-foam">
+          {kindName(report.category)}
+          {place && <span className="font-medium text-mist"> · {place}</span>}
+        </p>
+        <p className="mt-3 text-sm leading-relaxed text-foam">{say('There is no connection, so your report has not been sent yet.', 'এখন সংযোগ নেই, তাই আপনার রিপোর্ট এখনো পাঠানো হয়নি।')}</p>
+        <p className="mt-2 text-sm leading-relaxed text-mist">
+          {say('It goes out by itself when you open HydroLens here with a connection. Until then only this device has it.', 'এখানে সংযোগসহ HydroLens খুললে এটি নিজেই চলে যাবে। তার আগ পর্যন্ত এটি শুধু এই যন্ত্রে আছে।')}
+        </p>
+      </Answer>
+      <div className="mt-6 grid gap-2">
+        <button
+          type="button"
+          onClick={() => {
+            startAgain();
+            closeDialog();
+            selectPlace(report.regionId, 'community');
+          }}
+          className="btn btn-primary w-full"
+        >
+          <NotebookPen className="h-[18px] w-[18px]" aria-hidden="true" />
+          {say('See what is waiting', 'কী অপেক্ষায় আছে দেখুন')}
+        </button>
+        <button type="button" onClick={startAgain} className="btn btn-quiet w-full">
+          {say('Write another', 'আরেকটি লিখুন')}
+        </button>
+      </div>
+    </>
+  );
+}
+
 /** The server's reasons for refusing a photo are in English only; anything else is already in the reader's language. */
-function photoReason(message = ''): string {
-  if (/8 MB|too many pixels/i.test(message)) return say('The photo is too large for the server. Choose a smaller one.', 'ছবিটি সার্ভারের জন্য বেশি বড়। ছোট একটি ছবি বেছে নিন।');
-  if (/format|empty/i.test(message)) return say('The server could not open this photo. Choose another one.', 'সার্ভার ছবিটি খুলতে পারেনি। অন্য একটি ছবি বেছে নিন।');
+function photoReason(message = '', code = ''): string {
+  const said = code || message;
+  if (/8 MB|too many pixels/i.test(said)) return say('The photo is too large for the server. Choose a smaller one.', 'ছবিটি সার্ভারের জন্য বেশি বড়। ছোট একটি ছবি বেছে নিন।');
+  if (/format|empty/i.test(said)) return say('The server could not open this photo. Choose another one.', 'সার্ভার ছবিটি খুলতে পারেনি। অন্য একটি ছবি বেছে নিন।');
   return message;
 }
 
 /** The server has the report, but not its photo yet. */
-export function PhotoMissing({ photo, sending, reason, onRetry }: { photo: File | null; sending: boolean; reason?: string; onRetry: () => void }) {
+export function PhotoMissing({ photo, sending, reason, code, onRetry }: { photo: File | null; sending: boolean; reason?: string; code?: string; onRetry: () => void }) {
   return (
     <Answer>
       <p className="text-sm leading-relaxed text-foam">{say('Your report has arrived. Only the photo is still missing.', 'আপনার রিপোর্ট পৌঁছেছে। শুধু ছবিটি বাকি।')}</p>
@@ -98,7 +145,7 @@ export function PhotoMissing({ photo, sending, reason, onRetry }: { photo: File 
       ) : (
         <>
           <p role="alert" className="mb-4 mt-2 text-[13px] leading-relaxed text-loss-text">
-            {photoReason(reason)}
+            {photoReason(reason, code)}
           </p>
           <PhotoPicker photo={photo} />
           <div className="mt-5 grid gap-2">

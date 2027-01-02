@@ -7,7 +7,7 @@ from typing import Any
 from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy import select
 
-from .. import rbac, sms
+from .. import bangla_names, rbac, sms
 from ..models import SMSPreviewRequest, SMSSendRequest, engine, regions, row_dict
 
 logger = logging.getLogger("canalwatchai")
@@ -27,6 +27,7 @@ def preview_sms(payload: SMSPreviewRequest) -> dict[str, Any]:
     region = _get_region(payload.region_id)
     return sms.render_preview(
         region_label=region["label"],
+        region_label_bn=bangla_names.to_bangla(region["label"]),
         template_id=payload.template_id,
         language=payload.language,
         zone_code=payload.zone_code,

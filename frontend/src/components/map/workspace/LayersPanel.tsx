@@ -10,7 +10,7 @@ export function LayersPanel({ phone, onClose, ...list }: LayerListProps & { phon
   if (phone)
     return (
       <Sheet title={title} size="medium" onClose={onClose}>
-        <LayerList {...list} />
+        <LayerList {...list} onShown={onClose} />
       </Sheet>
     );
   return <Panel title={title} onClose={onClose} list={list} />;

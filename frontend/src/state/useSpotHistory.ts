@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { api } from '../api/client';
+import { api, rawReason } from '../api/client';
 import { waitForJob, StoppedWaiting } from '../api/jobs';
 
 /** Two years of satellite readings for one marked spot. The server reads about 24 images, which takes a minute or two. */
@@ -45,7 +45,7 @@ export function useSpotHistory(analysisId: string | null) {
         }
         if (!stop.signal.aborted) setHistory(result);
       } catch (e) {
-        if (!stop.signal.aborted && !(e instanceof StoppedWaiting)) setError(e instanceof Error ? e.message : String(e));
+        if (!stop.signal.aborted && !(e instanceof StoppedWaiting)) setError(rawReason(e));
       } finally {
         if (!stop.signal.aborted) {
           setLoading(false);

@@ -30,13 +30,21 @@ def main() -> None:
         if r.get("module") == "charlife" and r.get("aoi_source") != "northeast_flash_flood_pilot"
         and r.get("bank_edge") != "active_belt"
     ]
+    failed = []
     for rid in ids:
         region = {"id": rid, **settings.REGIONS[rid]}
         if radar_bankline.load_composite(rid, year) and not args.force:
             print(f"{rid} {year}: cached", flush=True)
             continue
-        meta = radar_bankline.build_composite(region, year)
+        try:
+            meta = radar_bankline.build_composite(region, year)
+        except Exception as exc:  # noqa: BLE001 - a dropped connection must not stop the other places
+            meta = {"status": f"failed: {type(exc).__name__}: {str(exc)[:160]}"}
+        if meta.get("status") != "built":
+            failed.append(rid)
         print(f"{rid} {year}: {json.dumps({k: meta.get(k) for k in ('status', 'scenes', 'threshold_db')})}", flush=True)
+    if failed:
+        raise SystemExit(f"not built: {', '.join(failed)}; run again to retry")
 
 
 if __name__ == "__main__":

@@ -7,6 +7,8 @@ import { useWorkspace } from '../../../state/Workspace';
 import { bdDateTime } from '../../../utils/format';
 import { Choice } from '../../ui/Choice';
 import { Nothing, Problem, Waiting } from '../../ui/Notes';
+import { SaveFile } from '../../review/SaveFile';
+import { agencyName } from '../agencies.ts';
 import { changeDesk, useDesk } from '../deskStore.ts';
 import { QueueRiver } from '../river/QueueRiver';
 import { CaseRow } from './CaseRow';
@@ -15,12 +17,14 @@ import { NewCase } from './NewCase';
 import { freshDraft } from './newCaseDraft.ts';
 
 /** The server hands out at most this many cases, those changed last. */
-const MOST = 200;
+const MOST = 500;
+/** Days after which a case that is still open counts as late. */
+const LATE_DAYS = 14;
 
 /** All cases: where they stand on their way, then one line for each in the register. */
 export function CaseBook({ onChanged }: { onChanged: () => void }) {
-  const { activeRegion, activeRegionId } = useWorkspace();
-  const { everywhere, step, openCase, newCase } = useDesk();
+  const { activeRegion, activeRegionId, lang } = useWorkspace();
+  const { everywhere, step, agency, district, openCase, newCase } = useDesk();
   const wanted = everywhere ? 'all' : activeRegionId;
   const readAt = useRef('');
   const book = useRemote<OpsCase[]>(wanted && `cases:${wanted}`, async () => {
@@ -41,9 +45,14 @@ export function CaseBook({ onChanged }: { onChanged: () => void }) {
     place.current = activeRegionId;
   }, [activeRegionId]);
 
-  const cases = book.data;
+  const all = book.data;
+  const agencies = useMemo(() => [...new Set((all || []).map((c) => c.assigned_agency))].sort(), [all]);
+  const districts = useMemo(() => [...new Map((all || []).filter((c) => c.district).map((c) => [c.district!, say(c.district!, c.district_bn || c.district!)]))].sort((a, b) => a[1].localeCompare(b[1])), [all, lang]);
+  const cases = useMemo(() => all && all.filter((c) => (!agency || c.assigned_agency === agency) && (!district || c.district === district)), [all, agency, district]);
+  const sheet = new URLSearchParams({ lang, ...(everywhere ? {} : { region_id: activeRegionId ?? '' }), ...(agency && { agency }), ...(district && { district }), ...(step && { status: step }) });
   const shown = useMemo(() => (cases || []).filter((c) => !step || c.status === step), [cases, step]);
   const active = useMemo(() => (cases || []).filter((c) => !isClosed(c.status)), [cases]);
+  const late = active.filter((c) => (c.days_open ?? daysBetween(c.created_at, Date.now())) >= LATE_DAYS).length;
   const oldest = active.reduce<OpsCase | null>((a, b) => (a && a.created_at <= b.created_at ? a : b), null);
   const column = 'mx-auto max-w-[1240px] px-5 sm:px-8';
   const name = activeRegion?.label ?? '';
@@ -67,6 +76,7 @@ export function CaseBook({ onChanged }: { onChanged: () => void }) {
                   {oldest.title}
                 </button>
                 , {daysInWords(daysBetween(oldest.created_at, Date.now()))}
+                {late > 0 && <span className="block text-place-text">{say(`${late} ${late === 1 ? 'has' : 'have'} been open for ${LATE_DAYS} days or more.`, `${late}টি ${LATE_DAYS} দিন বা তার বেশি সময় খোলা।`)}</span>}
               </>
             ) : cases ? (
               say('Cases start from a marked spot or a field report.', 'চিহ্নিত জায়গা বা মাঠের রিপোর্ট থেকে কেস শুরু হয়।')
@@ -123,6 +133,13 @@ export function CaseBook({ onChanged }: { onChanged: () => void }) {
                 </button>
               </p>
             </div>
+            {(all!.length > 0 || agency || district) && (
+              <div className="flex flex-wrap items-end gap-3 pb-5">
+                <Filter label={say('Agency', 'সংস্থা')} all={say('All agencies', 'সব সংস্থা')} value={agency} options={agencies.map((id) => [id, agencyName(id)])} onChange={(next) => changeDesk({ agency: next })} />
+                <Filter label={say('District', 'জেলা')} all={say('All districts', 'সব জেলা')} value={district} options={districts} onChange={(next) => changeDesk({ district: next })} />
+                <SaveFile key={sheet.toString()} url={`/api/v1/ops/cases.xlsx?${sheet}`} fileName={`hydrolens-cases-${lang}.xlsx`} name={say('Excel list', 'এক্সেল তালিকা')} />
+              </div>
+            )}
             {shown.length ? (
               <ol className="desk-rule">
                 {shown.map((c) => (
@@ -131,12 +148,12 @@ export function CaseBook({ onChanged }: { onChanged: () => void }) {
               </ol>
             ) : (
               <div className="desk-rule pt-8">
-                <Nothing title={step ? say('No case stands at this step.', 'এই ধাপে কোনো কেস নেই।') : everywhere ? say('No cases yet.', 'এখনো কোনো কেস নেই।') : say(`No cases for ${name} yet.`, `${name}: এখনো কোনো কেস নেই।`)}>
-                  {step ? null : say('Open the first one with the button above.', 'উপরের বোতাম দিয়ে প্রথমটি খুলুন।')}
+                <Nothing title={agency || district ? say('No case matches this choice.', 'এই বাছাইয়ে কোনো কেস নেই।') : step ? say('No case stands at this step.', 'এই ধাপে কোনো কেস নেই।') : everywhere ? say('No cases yet.', 'এখনো কোনো কেস নেই।') : say(`No cases for ${name} yet.`, `${name}: এখনো কোনো কেস নেই।`)}>
+                  {step || agency || district ? null : say('Open the first one with the button above.', 'উপরের বোতাম দিয়ে প্রথমটি খুলুন।')}
                 </Nothing>
               </div>
             )}
-            {cases.length >= MOST && (
+            {all!.length >= MOST && (
               <p className="mt-4 text-xs text-haze">{say(`The ${MOST} cases changed last are shown. Choose one place to see its older ones.`, `সবশেষে বদলানো ${MOST}টি কেস দেখানো হচ্ছে। পুরোনোগুলো দেখতে একটি এলাকা বাছুন।`)}</p>
             )}
           </div>
@@ -145,5 +162,23 @@ export function CaseBook({ onChanged }: { onChanged: () => void }) {
         <div className={`${column} mt-10`}>{book.state === 'error' || book.state === 'missing' ? <Problem message={book.message} onRetry={book.reload} /> : <Waiting>{say('Fetching the cases…', 'কেস আনা হচ্ছে…')}</Waiting>}</div>
       )}
     </section>
+  );
+}
+
+function Filter({ label, all, value, options, onChange }: { label: string; all: string; value: string; options: Array<[id: string, name: string]>; onChange: (next: string) => void }) {
+  // a choice made in another list stays in this one, so that it can be taken back
+  const choices = value && !options.some(([id]) => id === value) ? [...options, [value, value] as [string, string]] : options;
+  return (
+    <label className="block w-full text-xs font-semibold text-mist sm:w-[230px]">
+      {label}
+      <select value={value} onChange={(e) => onChange(e.target.value)} className="control mt-1.5">
+        <option value="">{all}</option>
+        {choices.map(([id, name]) => (
+          <option key={id} value={id}>
+            {name}
+          </option>
+        ))}
+      </select>
+    </label>
   );
 }

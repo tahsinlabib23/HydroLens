@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { Check, EyeOff, Hourglass } from 'lucide-react';
 import { say } from '../../../i18n/localise';
+import { REPORT_STEPS } from '../../../utils/reportProgress';
 
 const LOOK = {
   field_verified: { icon: Check, tone: 'text-leaf', words: () => say('Checked by an official', 'কর্মকর্তা দেখেছেন') },
@@ -9,7 +10,24 @@ const LOOK = {
   duplicate: { icon: EyeOff, tone: 'text-mist', words: () => say('Reported before, hidden', 'আগেই জানানো হয়েছে, লুকানো') },
 };
 
-export function ReviewState({ status }: { status: string }) {
+const TONES = { waiting: { icon: Hourglass, colour: 'text-place-text' }, good: { icon: Check, colour: 'text-leaf' }, quiet: { icon: Check, colour: 'text-mist' } };
+
+/** How far the officials are with a report, in the server's own steps. */
+export function Progress({ progress, className = '' }: { progress: string; className?: string }) {
+  const step = REPORT_STEPS[progress];
+  if (!step) return null;
+  const { icon: Icon, colour } = TONES[step.tone];
+  return (
+    <span className={`inline-flex items-center gap-1.5 text-[13px] font-semibold ${colour} ${className}`}>
+      <Icon className="h-[1.1em] w-[1.1em] shrink-0" aria-hidden="true" />
+      {say(...step.text)}
+    </span>
+  );
+}
+
+export function ReviewState({ status, progress }: { status: string; progress?: string }) {
+  // what is hidden from the public says so; for the rest the step tells more than the status
+  if (progress && REPORT_STEPS[progress] && status !== 'not_verified' && status !== 'duplicate') return <Progress progress={progress} />;
   const { icon: Icon, tone, words } = LOOK[status as keyof typeof LOOK] || LOOK.pending_review;
   return (
     <span className={`inline-flex items-center gap-1.5 text-[13px] font-semibold ${tone}`}>

@@ -1,6 +1,7 @@
 """Checks and headers for every request: size, requests sent from other websites, general speed limits, safety headers."""
 from __future__ import annotations
 
+import threading
 from urllib.parse import urlsplit
 
 from fastapi import Depends, FastAPI, HTTPException, Request
@@ -17,8 +18,9 @@ REPORTS_PER_DAY = 300   # for the whole site
 API_PER_MINUTE = 600
 HEAVY_PER_MINUTE = 60
 _HEAVY = ("/api/v1/scenes", "/api/v1/exposure", "/api/v1/anywhere", "/api/v1/nisar/scenes", "/api/v1/feeds/wms",
-          "/api/v1/reference/bank-shift")
-_HEAVY_ENDS = ("/ml-predict", "/report.pdf", "/review-bundle.zip", "/connectivity-scenario", "/exposure", "/dossier.pdf")
+          "/api/v1/reference/bank-shift", "/api/v1/open-data")
+_HEAVY_ENDS = ("/ml-predict", "/report.pdf", "/review-bundle.zip", "/connectivity-scenario", "/exposure", "/dossier.pdf",
+                "/field-sheet.pdf", "/monsoon-report.pdf", "/warnings.xlsx")
 _PRIVATE = ("/api/v1/auth", "/api/v1/ops", "/api/v1/observations", "/api/v1/health/ops")
 _CSP = ("default-src 'self'; script-src 'self'{inline}; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; "
         "font-src 'self' data:; media-src 'self' blob:; connect-src 'self'; worker-src 'self' blob:; object-src 'none'; "
@@ -63,7 +65,12 @@ def _refusal(request: Request) -> Response | None:
 def install(app: FastAPI) -> None:
     @app.middleware("http")
     async def guard(request: Request, call_next):
-        response = _refusal(request) or await call_next(request)
+        request.state.scan_slots = []
+        try:
+            response = _refusal(request) or await call_next(request)
+        finally:  # by now the scan has its own job row, or was refused
+            for slot in request.state.scan_slots:
+                _starting.pop(slot, None)
         path, headers = request.url.path, response.headers
         # one local guide page has its script inside the page; everything else loads scripts from files
         headers["Content-Security-Policy"] = _CSP.format(inline=" 'unsafe-inline'" if path == "/guide/ivr-audio-review" else "")
@@ -84,14 +91,21 @@ def install(app: FastAPI) -> None:
 
 # ---------------------------------------------------------------- limits for single endpoints, used with Depends()
 
+_starting: dict[object, bool] = {}  # scans still choosing pictures, which have no job row yet
+_start_lock = threading.Lock()
+
+
 def scan_limit(request: Request, actor: dict = Depends(rbac.resolve_actor)) -> None:
     """Satellite checks take minutes of computer time."""
-    with database.engine.connect() as conn:
+    with _start_lock, database.engine.connect() as conn:
         running = conn.execute(select(func.count()).select_from(database.jobs).where(
             database.jobs.c.state.in_(["queued", "running"]),
             database.jobs.c.kind.in_(["analysis", "spectral_history", "feature_spectral_history"]))).scalar_one()
-    if running >= MAX_JOBS:
-        raise HTTPException(429, "busy", headers={"Retry-After": "120"})
+        if running + len(_starting) >= MAX_JOBS:
+            raise HTTPException(429, "busy", headers={"Retry-After": "120"})
+        slot = object()
+        _starting[slot] = True
+        request.state.scan_slots.append(slot)
     limits.take(request, "scan", SCANS_PER_HOUR * (6 if rbac.is_official(actor) else 1), 3600)
 
 

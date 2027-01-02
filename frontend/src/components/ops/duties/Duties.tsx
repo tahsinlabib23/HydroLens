@@ -5,6 +5,8 @@ import { bdDateTime, longDate } from '../../../utils/format';
 import { WhenReady } from '../../ui/Notes';
 import { runInWords, type PipelineRun } from './pipelineRuns.ts';
 import { PlacesCheck } from './PlacesCheck';
+import { PublicSummary } from '../PublicSummary';
+import { ScannedPlaces } from './ScannedPlaces';
 import { ServiceHealth } from './ServiceHealth';
 import { TrainingCheck } from './TrainingCheck';
 
@@ -20,6 +22,8 @@ export function Duties({ overview }: { overview: Remote<any> }) {
             <>
               <PlacesCheck runs={runs} onRan={overview.reload} />
               <TrainingCheck pool={now.gov_connectors?.active_learning_pool} model={now.model_registry} runs={runs} may={reviewer} onRan={overview.reload} />
+              {reviewer && <ScannedPlaces />}
+              <PublicSummary />
               <ServiceHealth overview={now} may={reviewer} />
               {runs.length > 0 && (
                 <section aria-labelledby="runs-title" className="mt-16">

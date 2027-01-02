@@ -24,7 +24,7 @@ export interface Sent {
   chosen?: ServerJob['chosen'];
 }
 
-const GIVE_UP_MS = 25 * 60_000;
+const GIVE_UP_MS = 30 * 60_000;
 
 export function createJobStore(name: string) {
   const KEY = `hydrolens_${name}`;

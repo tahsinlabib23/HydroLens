@@ -107,7 +107,7 @@ def main() -> None:
     bl.S2_DIR = S2_DIR
     grid = bl.reference_grid(SITE)
     stac = None if args.rebuild_masks else catalog.catalog()
-    records = []
+    records, failed = [], []
     water_hist: list[tuple[int, np.ndarray]] = []
     for rec in sorted(manifest["observations"], key=lambda r: r["date"]):
         npz = CACHE / f"{rec['date']}.npz"
@@ -116,8 +116,10 @@ def main() -> None:
                 npz = cache_indices(rec, grid, stac)
             except Exception as exc:  # network / read errors: skip the scene
                 print(f"  {rec['date']}: read failed ({type(exc).__name__}: {exc})", flush=True)
+                failed.append(rec["date"])
                 continue
         if npz is None or not npz.is_file():
+            failed.append(rec["date"])
             continue
         y = int(rec["year"])
         prior = [w for yy, w in water_hist if y - HISTORY_YEARS <= yy < y]
@@ -129,6 +131,8 @@ def main() -> None:
         bl.write_mask(LONG_DIR / OUT_NAME / f"{rec['date']}_water.tif", codes, grid["profile"])
         records.append({**rec, **stats, "mask": "active_belt"})
         print(f"  {rec['date']} {rec.get('source')}: water {stats['water_pct']}% belt {stats['belt_pct']}%", flush=True)
+    if failed:  # keep the old list: a series with holes would look finished and not be tried again
+        raise SystemExit(f"{len(failed)} scene(s) could not be read ({', '.join(failed)}); run again to retry")
     (LONG_DIR / f"{OUT_NAME}.json").write_text(json.dumps({
         "region_id": OUT_NAME, "source_site": SITE, "updated_at_utc": datetime.now(timezone.utc).isoformat(),
         "definition": f"water (MNDWI>={MNDWI_THRESH}) + bare (NDVI<{NDVI_BARE_MAX}) that was water in an earlier scene "

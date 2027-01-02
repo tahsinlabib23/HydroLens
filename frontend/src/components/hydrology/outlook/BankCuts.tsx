@@ -5,6 +5,8 @@ import { useRemote } from '../../../state/useRemote';
 import { useWorkspace } from '../../../state/Workspace';
 import { dateRange } from '../../../utils/format';
 import { Reading, SourceLine } from '../../ui/Data';
+import { ListenButton } from '../../common/ListenButton';
+import { roundPeople } from '../../map/peopleRange.ts';
 import { Nothing, WhenReady } from '../../ui/Notes';
 import { SpotFromAbove } from '../SpotFromAbove';
 import { count } from './words';
@@ -47,19 +49,21 @@ function Found({ data }: { data: any }) {
   const bends: any[] = data.top_cutting_bends ?? [];
   const shapeOf = (rank: number) => data.geojson?.features?.find((f: any) => f.properties?.rank === rank)?.geometry ?? null;
   const months = Math.max(1, Math.round(Number(data.span_years) * 12));
-  const short = Number(data.span_years) < 0.75;
+  // two pictures only: the river may have stood higher in the later one, so the server gives no speed
+  const noSpeed = Boolean(data.two_pictures_only) || bends.every((b) => b.retreat_rate_m_yr == null);
+  const short = !noSpeed && Number(data.span_years) < 0.75;
   const homesKnown = bends.some((b) => b.buildings_at_risk || b.residents_at_risk || b.schools_at_risk || b.hospitals_at_risk);
   const [first, ...rest] = bends;
   const picture = (b: any) => say(`Satellite picture of place ${b.rank}; the marked part became water`, `${b.rank} নম্বর জায়গার স্যাটেলাইট ছবি; চিহ্নিত অংশ পানি হয়ে গেছে`);
 
   const facts = (b: any) => (
     <>
-      <span className="block">
+      {b.retreat_rate_m_yr != null && <span className="block">
         {say(`about ${Math.round(b.retreat_rate_m_yr)} m a year at this pace`, `এই গতিতে বছরে প্রায় ${Math.round(b.retreat_rate_m_yr)} মিটার`)}
-      </span>
+      </span>}
       {homesKnown && (
         <span className="block">
-          {say(`Within 150 m: ${count(b.buildings_at_risk, 'building')}, about ${count(b.residents_at_risk, 'person', 'people')}, ${count(b.schools_at_risk, 'school')}, ${count(b.hospitals_at_risk, 'clinic')}`, `১৫০ মিটারের মধ্যে: ${b.buildings_at_risk}টি ভবন, প্রায় ${b.residents_at_risk} জন মানুষ, ${b.schools_at_risk}টি স্কুল, ${b.hospitals_at_risk}টি ক্লিনিক`)}
+          {say(`Within 150 m: ${count(b.buildings_at_risk, 'building')}, about ${count(roundPeople(Number(b.residents_at_risk ?? 0)), 'person', 'people')}, ${count(b.schools_at_risk, 'school')}, ${count(b.hospitals_at_risk, 'clinic')}`, `১৫০ মিটারের মধ্যে: ${b.buildings_at_risk}টি ভবন, প্রায় ${roundPeople(Number(b.residents_at_risk ?? 0))} জন মানুষ, ${b.schools_at_risk}টি স্কুল, ${b.hospitals_at_risk}টি ক্লিনিক`)}
         </span>
       )}
     </>
@@ -83,10 +87,20 @@ function Found({ data }: { data: any }) {
           ? say(`${data.bend_cuts_found} separate places lost half a hectare or more. `, `আধা হেক্টর বা তার বেশি কমেছে এমন আলাদা জায়গা ${data.bend_cuts_found}টি। `)
           : say('No single place lost half a hectare or more. ', 'কোনো একটি জায়গায় আধা হেক্টর বা তার বেশি কমেনি। ')}
         {first && say('Look at each picture: some lie on the bank, others may only be wet fields. ', 'প্রতিটি ছবি দেখুন: কিছু জায়গা নদীর তীরে, অন্যগুলো শুধু ডোবা জমিও হতে পারে। ')}
-        {data.season
+        {data.two_pictures_only
+          ? say('This compares only two pictures: some of it may be higher river water, not erosion.', 'মাত্র দুটি ছবির তুলনা: এর কিছুটা ভাঙন নয়, নদীর পানি বাড়াও হতে পারে।')
+          : data.season
           ? say('Both pictures are from the same season, so the river stood at a similar height.', 'দুটি ছবিই একই মৌসুমের, তাই নদীর পানির উচ্চতা কাছাকাছি ছিল।')
           : say('The river may have stood higher or lower on one of the two days, so part of this can be water that only rose or fell.', 'দুই দিনের একদিন নদীর পানি বেশি বা কম থাকতে পারে, তাই এর কিছুটা শুধু পানি ওঠা-নামার ফল হতে পারে।')}
       </p>
+      <ListenButton
+        className="mt-4"
+        about={say('land that became water', 'মাটি থেকে পানি')}
+        text={`${data.period ? `${dateRange(data.period[0], data.period[1])}${say('.', '।')} ` : ''}${say(
+          `About ${ha(data.total_eroded_ha)} hectares of land became water. ${data.two_pictures_only ? 'Some of it may be higher river water, not erosion. ' : ''}About ${ha(data.total_accreted_ha)} hectares of water became land. Check on the ground.`,
+          `প্রায় ${ha(data.total_eroded_ha)} হেক্টর মাটি থেকে পানি হয়েছে। ${data.two_pictures_only ? 'এর কিছুটা ভাঙন নয়, নদীর পানি বাড়াও হতে পারে। ' : ''}প্রায় ${ha(data.total_accreted_ha)} হেক্টর পানি থেকে মাটি হয়েছে। মাঠে যাচাই করুন।`,
+        )}`}
+      />
 
       {first && (
         <ol className="mt-9 grid gap-x-10 gap-y-10 lg:grid-cols-12">

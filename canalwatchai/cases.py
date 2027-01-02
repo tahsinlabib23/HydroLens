@@ -12,9 +12,11 @@ from uuid import uuid4
 from xml.sax.saxutils import escape
 
 from fastapi import HTTPException
-from sqlalchemy import select
+from sqlalchemy import desc, select
+from sqlalchemy.exc import IntegrityError
 
-from . import bangla_names, database, rbac, reporting
+from . import bangla_names, database, rbac, reporting, xlsx
+from .dates import picture_day
 
 ACTIVE = ("open", "assigned", "field_verified")
 STATUSES = ACTIVE + ("resolved", "false_alarm")
@@ -34,6 +36,22 @@ NAMES = {
 _ROLE_NAMES = {"public_viewer": "সাধারণ দর্শক", "field_inspector": "মাঠ পরিদর্শক",
                "upazila_reviewer": "উপজেলা পর্যালোচক", "agency_admin": "সংস্থার অ্যাডমিন"}
 _cases, _events = database.encroachment_cases, database.case_events
+
+
+# what the public is told about a report; a case closed as a false alarm has been looked at too
+PROGRESS = {"open": "case_opened", "assigned": "case_opened", "field_verified": "case_opened", "resolved": "resolved", "false_alarm": "no_problem"}
+
+
+def progress(report: dict[str, Any], case_status: str | None) -> str:
+    if case_status:
+        return PROGRESS[case_status]
+    return {"pending_review": "received", "field_verified": "verified"}.get(report["status"], "not_accepted")
+
+
+def steps_by_report(ids: list[str]) -> dict[str, str]:
+    """Report id -> step of the case opened from it."""
+    with database.engine.connect() as conn:
+        return dict(conn.execute(select(_cases.c.observation_id, _cases.c.status).where(_cases.c.observation_id.in_(ids))).all())
 
 
 def _event(case: dict[str, Any], actor: dict[str, Any], from_status: str | None, note: str | None, at: str) -> dict[str, Any]:
@@ -62,14 +80,27 @@ def create(data: dict[str, Any], actor: dict[str, Any]) -> dict[str, Any]:
                 validate_bangladesh_coord(data["latitude"], data["longitude"])
             except ValueError as exc:
                 raise HTTPException(422, str(exc)) from exc
+        if data.get("observation_id"):
+            o = database.observations
+            report = conn.execute(select(o.c.region_id, o.c.status).where(o.c.id == data["observation_id"])).first()
+            if report is None or report.region_id != data["region_id"]:
+                raise HTTPException(422, "That report does not belong to this place.")
+            if report.status != "field_verified":
+                raise HTTPException(422, "report_not_checked")
+            if conn.execute(select(_cases.c.id).where(_cases.c.observation_id == data["observation_id"])).first():
+                raise HTTPException(409, "case_exists")
         case = {
             "id": str(uuid4()), "region_id": data["region_id"], "analysis_id": data.get("analysis_id"), "title": title,
             "category": data["category"].strip(), "area_ha": data.get("area_ha"), "status": "open",
             "assigned_agency": data["assigned_agency"].strip(), "assigned_officer": None,
             "latitude": data.get("latitude"), "longitude": data.get("longitude"),
-            "notes": (data.get("notes") or "").strip() or None, "created_by": actor["name"], "created_at": now, "updated_at": now,
+            "notes": (data.get("notes") or "").strip() or None, "observation_id": data.get("observation_id") or None,
+            "created_by": actor["name"], "created_at": now, "updated_at": now,
         }
-        conn.execute(_cases.insert().values(**case))
+        try:
+            conn.execute(_cases.insert().values(**case))
+        except IntegrityError as exc:  # two officials at the same moment
+            raise HTTPException(409, "case_exists") from exc
         conn.execute(_events.insert().values(**_event(case, actor, None, case["notes"], now)))
     rbac.record_audit(actor, action="create_case", target_type="encroachment_case", target_id=case["id"],
                       detail={"region_id": case["region_id"], "assigned_agency": case["assigned_agency"], "title": title})
@@ -83,7 +114,38 @@ def load(case_id: str) -> dict[str, Any]:
             raise HTTPException(404, "Case not found.")
         events = [database.row_dict(r) for r in conn.execute(
             select(_events).where(_events.c.case_id == case_id).order_by(_events.c.created_at)).all()]
-    return {**case, "events": events, "next_steps": list(NEXT.get(case["status"], {}))}
+        o = database.observations
+        report = conn.execute(select(o.c.id, o.c.category, o.c.photo_path).where(o.c.id == case["observation_id"])).first() if case["observation_id"] else None
+    return {**case, "report": {"code": report.id[:8].upper(), "category": report.category, "has_photo": bool(report.photo_path)} if report else None,
+            "events": events, "next_steps": list(NEXT.get(case["status"], {}))}
+
+
+def register(region_id: str | None = None, agency: str | None = None, status: str | None = None, district: str | None = None,
+             limit: int = 500) -> list[dict[str, Any]]:
+    """Cases of one place or all places, the last changed first, with the place's name and how long they have been open."""
+    r = database.regions
+    query = select(_cases, r.c.label, r.c.district).join(r, r.c.id == _cases.c.region_id).order_by(desc(_cases.c.updated_at)).limit(limit)
+    for column, value in ((_cases.c.region_id, region_id), (_cases.c.assigned_agency, agency), (_cases.c.status, status), (r.c.district, district)):
+        if value:
+            query = query.where(column == value)
+    with database.engine.connect() as conn:
+        rows = [database.row_dict(x) for x in conn.execute(query).all()]
+    now = datetime.now(timezone.utc)
+    return [{**x, "label_bn": bangla_names.to_bangla(x["label"]), "district_bn": bangla_names.to_bangla(x["district"]),
+             "days_open": (now - datetime.fromisoformat(x["created_at"])).days if x["status"] in ACTIVE else None,
+             "next_steps": list(NEXT.get(x["status"], {}))} for x in rows]
+
+
+def register_xlsx(rows: list[dict[str, Any]], lang: str) -> bytes:
+    bn = lang == "bn"
+    say = lambda en, b: b if bn else en  # noqa: E731
+    table: list[list[Any]] = [[say("Case number", "কেস নম্বর"), say("Title", "শিরোনাম"), say("Place", "এলাকা"), say("District", "জেলা"), say("Step", "ধাপ"),
+                               say("Days open", "কত দিন খোলা"), say("Agency", "সংস্থা"), say("Officer", "কর্মকর্তা"), say("Opened", "খোলা হয়েছে"),
+                               say("Last change", "শেষ বদল"), say("First note", "প্রথম মন্তব্য"), say("Latitude", "অক্ষাংশ"), say("Longitude", "দ্রাঘিমাংশ")]]
+    table += [[x["id"][:8].upper(), x["title"], (bn and x["label_bn"]) or x["label"], (bn and x["district_bn"]) or x["district"],
+               NAMES[x["status"]][bn], x["days_open"], x["assigned_agency"], x["assigned_officer"], _local(x["created_at"]), _local(x["updated_at"]),
+               x["notes"], x["latitude"], x["longitude"]] for x in rows]
+    return xlsx.workbook([(say("Cases", "কেস"), table, [12, 34, 26, 16, 18, 12, 18, 22, 17, 17, 40, 11, 11], True)])
 
 
 def update(case_id: str, data: dict[str, Any], actor: dict[str, Any]) -> dict[str, Any]:
@@ -182,7 +244,7 @@ def dossier_pdf(case: dict[str, Any]) -> bytes:
     result = check.get("result_json") or {}
     metrics = result.get("metrics") or {}
     if check:
-        dates = [str((result.get(side) or {}).get("datetime") or "?")[:10] for side in ("before", "after")]
+        dates = [picture_day(result.get(side), "?") for side in ("before", "after")]
         rows.append((two("Satellite check", "স্যাটেলাইট পর্যবেক্ষণ"), " - ".join(dates)))
     for key, en, bn in (("water_to_land_change", "Water that became land, whole area", "পানি থেকে মাটি, পুরো এলাকা"),
                         ("new_water_extent", "Land that became water, whole area", "মাটি থেকে পানি, পুরো এলাকা")):

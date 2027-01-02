@@ -132,7 +132,7 @@ export const BangladeshMap = forwardRef<BangladeshMapHandle, Props>(function Ban
   useEffect(() => map?.setLanguage(lang), [map, lang]);
   useEffect(() => map?.setActive(active, still), [map, active, still]);
   useEffect(() => map?.setGround?.(ground), [map, ground]);
-  useEffect(() => map?.setContext(activeModule, currentAnalysis), [map, activeModule, currentAnalysis]);
+  useEffect(() => map?.setContext(activeModule, currentAnalysis, work.simple), [map, activeModule, currentAnalysis, work.simple]);
   useEffect(() => map?.setPlaces(placeOptions, activeRegion?.id ?? null), [map, placeOptions, activeRegion]);
   useEffect(() => map?.setReports(observations || []), [map, observations]);
   for (const [layer, belongs] of OF_CHECK) useSheet(map, layer, drawnGeoJson, belongs);

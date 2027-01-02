@@ -29,7 +29,7 @@ export function useRoute(onBrowse: (route: Route) => void) {
     if (address !== (window.location.hash || '#/')) {
       window.history[replace ? 'replaceState' : 'pushState'](null, '', address);
     }
-    setRoute((now) => (now.stage === next.stage && now.place === next.place ? now : next));
+    setRoute((now) => (now.stage === next.stage && now.place === next.place && now.area === next.area ? now : next));
   }, []);
 
   return { route, go };

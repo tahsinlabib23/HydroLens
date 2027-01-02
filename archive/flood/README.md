@@ -3,14 +3,14 @@
 HydroLens dropped its own flood forecasts in December 2026 to focus on canal and pond filling and riverbank erosion. FFWC (BWDB) is the official flood warning service, and a second, unofficial forecast that could disagree with it was judged a liability.
 
 The models were also weak where it mattered:
-- The HAND flood map scored near chance against real 2017 and 2024 flood maps (`docs/flood-validation-unosat.md`). Adding BWDB polders made it worse.
+- The HAND flood map scored near chance against real 2017 and 2024 flood maps ([docs/flood-validation-unosat.md](docs/flood-validation-unosat.md)). Adding BWDB polders made it worse.
 - The river-level alerts matched real land flooding only weakly (Spearman 0.35).
 - None of it could be checked against observed water levels without FFWC data access.
 
 **What is here** (kept for reference; not wired into the app, and the scripts no longer run as-is because their modules moved):
 - `modules/`: `flood_forecast.py` (GloFAS exceedance v1/v2, NE Haor rain model, Haor advisory), `flood_discharge.py` (Open-Meteo GloFAS), `ffwc_feed.py` (FFWC gauge adapter).
 - `scripts/`: training, backtests and validation (GloFAS skill, FFWC danger levels, UNOSAT, polder check, ICIMOD 2020 comparison).
-- `docs/`: the write-ups of those checks.
+- `docs/`: the write-ups of those checks. Paths in them such as `scripts/...`, `canalwatchai/flood_forecast.py` and `docs/guides/...` are the old ones: look in `scripts/`, `modules/` and `docs/` here.
 - `views/jamuna_skill/`: the old `/forecast-skill` page (July 2020 Jamuna flood replay, ICIMOD comparison, early erosion pilot table), built by `scripts/build_jamuna_skill_report.py`.
 - `tests/`: the old flood tests.
 

@@ -2,16 +2,20 @@
 others. Safe to run as often as weekly (scripts/register_refresh_task.ps1 sets that up).
 
 Steps
-  backup     when the last database backup is over 6 days old (scripts/backup_db.py)
+  backup     when the last backup is over 2 days old, so every weekly run makes one (scripts/backup_db.py)
   radar      after 15 Nov: Sentinel-1 mid-Oct to mid-Nov radar bankline composites for every river region
              (canalwatchai/radar_bankline.py; skipped when this season's composites exist)
   masks      from 10 Jan: last season's post-monsoon water masks for every erosion reach - Sentinel-2 seasonal masks
              for the Jamuna pilots (+ copy into the long series) and the river reaches (build_river_erosion_masks
              logic); skipped per reach once that season is in its manifest
-  erosion    when any reach has a newer mask than the erosion-probability map used: retrain the production U-Net on
-             all masks and rebuild the map (scripts/build_erosion_probability.py; falls back to --reuse if training fails)
+  erosion    when any reach has a newer mask than the erosion-probability map used (or the bank-risk strips or this
+             season's frozen forecasts are missing or older than the map: then only those are rebuilt): retrain the production U-Net on
+             all masks and rebuild the map (scripts/build_erosion_probability.py; falls back to --reuse if training fails),
+             then the strips and last year's measured change for the area pages (scripts/build_bank_changes.py)
   ponds      from 1 Dec: look again at every flagged pond spot in September-November images
              (scripts/recheck_pond_spots.py; skipped once every spot has this season's check)
+  old_reports  when REPORT_KEEP_MONTHS is set: take the name, note and photo off old citizen reports
+  alerts     always: note serious warnings not seen before, for the feed (canalwatchai/alerts.py)
   river_map  from 24 Dec: redraw the map background's rivers from November-December images
              (scripts/build_river_map.py; skipped once the installed file shows this season)
   compare    November to May: a new satellite comparison for each watched place that has a newer clear picture
@@ -102,7 +106,7 @@ def latest_mask_years() -> dict[str, int]:
 def step_backup(today: date, force: bool, dry: bool) -> dict:
     from canalwatchai import ops_health
     last = ops_health.last_backup()
-    if last and not force and datetime.now(timezone.utc) - datetime.fromisoformat(last["at"]) < timedelta(days=6):
+    if last and not force and datetime.now(timezone.utc) - datetime.fromisoformat(last["at"]) < timedelta(days=2):
         return {"status": "up_to_date", "last": last["at"]}
     if dry:
         return {"status": "would_run", "last": last and last["at"]}
@@ -134,8 +138,15 @@ from canalwatchai import settings
 import backfill_sentinel2_multiyr as bs2, backfill_landsat_jamuna as bl, build_river_erosion_masks as brm
 season, kind, site = int(sys.argv[1]), sys.argv[2], sys.argv[3]
 bs2.YEARS = list(range(2018, season + 1))
+unread = None
+def fetch(cfg):
+    global unread
+    try:
+        bs2.backfill_pilot(site, cfg)
+    except RuntimeError as exc:  # some picture could not be read: still use the ones that could, then report it
+        unread = exc
 if kind == 'pilot':
-    bs2.backfill_pilot(site, settings.REGIONS[site])
+    fetch(settings.REGIONS[site])
     bl.backfill(site, range(0))                       # copies the new Sentinel-2 post-monsoon masks into the long series
 else:
     bs2.OUT_DIR = brm.S2_DIR
@@ -143,8 +154,10 @@ else:
     bl.S2_DIR, bl.OUT_DIR = brm.S2_DIR, brm.LONG_DIR
     cfg = {k: v for k, v in brm.SITES[site].items() if k != 'transpose'}
     settings.REGIONS[site] = cfg
-    bs2.backfill_pilot(site, cfg)
+    fetch(cfg)
     bl.backfill(site, range(0))
+if unread:
+    raise SystemExit(str(unread))
 print('done', site, season)
 """
 
@@ -156,17 +169,21 @@ def step_masks(today: date, force: bool, dry: bool) -> dict:
     season = season or today.year - 1
     have = latest_mask_years()
     todo = [s for s, y in have.items() if y < season] if not force else list(have)
-    if not todo:
+    # the Teesta app region uses active-belt masks built from the Teesta scenes; a rebuild that failed is tried again
+    belt = settings.DATA_DIR / "reference" / "river_long_masks" / "teesta_dalia.json"
+    def belt_behind() -> bool:
+        return max(manifest_years(belt) or {0}) < latest_mask_years().get("teesta_26p05_89p11", 0)
+    if not todo and not belt_behind():
         return {"status": "up_to_date", "season": season}
     if dry:
-        return {"status": "would_run", "season": season, "sites": todo}
+        return {"status": "would_run", "season": season, "sites": todo + (["teesta_dalia (active belt)"] if belt_behind() else [])}
     results = {}
     for site in todo:
         kind = "pilot" if site in JAMUNA_PILOTS else "reach"
         ok, tail = run([PY, "-u", "-c", MASKS_CODE, str(season), kind, site], TIMEOUTS["masks"])
         got = latest_mask_years().get(site, 0) >= season
         results[site] = "added" if got else ("no_clear_scene_yet" if ok else f"failed: {tail[-300:]}")
-    if results.get("teesta_26p05_89p11") == "added":  # the Teesta app region uses active-belt masks built from these scenes
+    if results.get("teesta_26p05_89p11") == "added" or belt_behind():
         ok, tail = run([PY, "-u", "scripts/build_teesta_active_belt.py"], TIMEOUTS["masks"])
         results["teesta_dalia (active belt)"] = "rebuilt" if ok else f"failed: {tail[-300:]}"
     failed = [s for s, r in results.items() if r.startswith("failed")]
@@ -182,15 +199,34 @@ def step_erosion(today: date, force: bool, dry: bool) -> dict:
         used = {}
     have = latest_mask_years()
     newer = [s for s in used if have.get(s, 0) > used[s]] if used else ["(no map yet)"]
-    if not newer and not force:
+    written = lambda p: p.stat().st_mtime if p.is_file() else 0.0  # noqa: E731
+    belt = settings.DATA_DIR / "reference" / "river_long_masks" / "teesta_dalia.json"
+    if used and written(belt) > written(path.parent / "prob_teesta_dalia.tif"):  # not in the map's own site list
+        newer.append("teesta_dalia")
+    season = max(used.values(), default=0)
+    strips = settings.DATA_DIR / "reference" / "bank_risk" / "bank_risk_strips.geojson"
+    frozen = settings.DATA_DIR / "research" / "bank_forecast_log" / f"issued_{season}.json"
+    unfinished = [p.name for p in (strips, frozen) if written(p) < (written(path) if p is strips else 1.0)]
+    # left behind by a run whose follow-up steps did not all work (or were cut off), so the next run does them again
+    marker = settings.DATA_DIR / "refresh" / "erosion_unfinished.txt"
+    if marker.is_file():
+        unfinished.append("follow-up steps of an earlier run")
+    if not newer and not unfinished and not force:
         return {"status": "up_to_date"}
     if dry:
-        return {"status": "would_run", "newer_masks": newer}
+        return {"status": "would_run", "newer_masks": newer, "unfinished": unfinished}
     # new masks arrive once a year, so retrain the production U-Net on them (about 25 min) instead of reusing it
-    ok, tail = run([PY, "-u", "scripts/build_erosion_probability.py"], TIMEOUTS["erosion"])
+    ok, tail = True, "map already up to date"
+    if newer or force:
+        ok, tail = run([PY, "-u", "scripts/build_erosion_probability.py"], TIMEOUTS["erosion"])
     if not ok:  # fall back to the saved model so the map still updates
         ok, tail = run([PY, "-u", "scripts/build_erosion_probability.py", "--reuse"], TIMEOUTS["erosion"])
     if ok:  # the bank-risk strips read the new probability rasters and masks
+        marker.parent.mkdir(parents=True, exist_ok=True)
+        marker.write_text(today.isoformat(), encoding="utf-8")
+        # the health page compares the models with this list
+        ok_m, tail_m = run([PY, "-u", "scripts/build_model_manifest.py"], TIMEOUTS["erosion"])
+        tail = f"{tail}\nmodel list: {'ok' if ok_m else 'failed'} {tail_m[-200:]}"
         # score last season's frozen strip forecasts on the new masks first, then freeze this season's
         ok_s, tail_s = run([PY, "-u", "scripts/score_bank_forecasts.py"], TIMEOUTS["erosion"])
         tail = f"{tail}\nbank-forecast scoring: {'ok' if ok_s else 'failed'} {tail_s[-300:]}"
@@ -199,7 +235,12 @@ def step_erosion(today: date, force: bool, dry: bool) -> dict:
         tail = f"{tail}\nOSM bank protection: {'ok' if ok_p else 'failed'} {tail_p[-200:]}"
         ok_r, tail_r = run([PY, "-u", "scripts/build_bank_risk_strips.py"], TIMEOUTS["erosion"])
         tail = f"{tail}\nbank-risk strips: {'ok' if ok_r else 'failed'} {tail_r[-300:]}"
-        ok = ok and ok_s and ok_r
+        # how far the banks moved this year, for the after-monsoon report (about 3 min)
+        ok_c, tail_c = run([PY, "-u", "scripts/build_bank_changes.py"], TIMEOUTS["erosion"])
+        tail = f"{tail}\nmeasured bank change: {'ok' if ok_c else 'failed'} {tail_c[-200:]}"
+        ok = ok_m and ok_s and ok_p and ok_r and ok_c
+        if ok:
+            marker.unlink(missing_ok=True)
     return {"status": "ok" if ok else "failed", "newer_masks": newer, "detail": tail}
 
 
@@ -214,6 +255,20 @@ def step_ponds(today: date, force: bool, dry: bool) -> dict:
         return {"status": "would_run", "season": season, "sites": due}
     ok, tail = run([PY, "-u", "scripts/recheck_pond_spots.py", "--season", str(season)], TIMEOUTS["ponds"])
     return {"status": "ok" if ok else "failed", "season": season, "sites": due, "detail": tail}
+
+
+def step_alerts(today: date, force: bool, dry: bool) -> dict:
+    from canalwatchai import alerts
+    if dry:
+        return {"status": "would_run"}
+    return {"status": "ok", **alerts.update(today)}
+
+
+def step_old_reports(today: date, force: bool, dry: bool) -> dict:
+    from canalwatchai import retention
+    if dry:
+        return {"status": "would_run" if settings.REPORT_KEEP_MONTHS else "not_due"}
+    return retention.clean_old_reports(today)
 
 
 def river_map_season(today: date) -> int:
@@ -251,8 +306,8 @@ def step_scoring(today: date, force: bool, dry: bool) -> dict:
     return {"status": "ok" if ok else "failed", "detail": tail}
 
 
-STEPS = {"backup": step_backup, "radar": step_radar, "masks": step_masks, "erosion": step_erosion, "ponds": step_ponds,
-         "river_map": step_river_map, "compare": step_compare, "scoring": step_scoring}
+STEPS = {"backup": step_backup, "old_reports": step_old_reports, "radar": step_radar, "masks": step_masks, "erosion": step_erosion, "ponds": step_ponds,
+         "alerts": step_alerts, "river_map": step_river_map, "compare": step_compare, "scoring": step_scoring}
 
 
 def save_status(status: dict) -> None:

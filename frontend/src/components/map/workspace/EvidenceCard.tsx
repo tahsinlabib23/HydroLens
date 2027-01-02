@@ -3,6 +3,7 @@ import { ExternalLink, X, ZoomIn } from 'lucide-react';
 import { useDialogFocus } from '../../../hooks/useDialogFocus';
 import { say } from '../../../i18n/localise';
 import { LEVEL_COLOURS, MAP_COLOURS } from '../layerCatalog';
+import { ListenButton } from '../../common/ListenButton';
 import type { FeatureAction, FeatureCard, LegendRow, MapPick } from '../mapTypes';
 import { LegendMark } from './LegendMark';
 
@@ -85,6 +86,7 @@ export function EvidenceCard({ pick, onAction, onClose }: EvidenceCardProps) {
           </dl>
         )}
         {card.caution && <p className="mt-2.5 text-xs font-semibold leading-relaxed text-place-text">{card.caution}</p>}
+        <ListenButton key={pick.key} className="mt-3" about={card.title} text={[card.title, card.text, ...card.facts.map(([label, value]) => `${label}: ${value}`), card.caution].filter(Boolean).map((part) => `${part!.replace(/[.।]$/, '')}${say('.', '।')}`).join(' ')} />
         {(card.source || card.link) && (
           <p className="mt-2 flex flex-wrap gap-x-3 text-2xs text-haze">
             {card.source && (

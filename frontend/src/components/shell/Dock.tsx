@@ -12,7 +12,7 @@ export function Dock() {
     { id: 'map', label: say('Map', 'মানচিত্র') },
     { id: 'compare', label: say('Before / After', 'আগে / পরে') },
   ];
-  const deeper = ['review', 'hydrology', 'community', 'ops'].includes(stage);
+  const deeper = ['area', 'review', 'hydrology', 'community', 'ops'].includes(stage);
   const item = 'pill-choice min-h-[40px] whitespace-nowrap max-[720px]:!px-[clamp(5px,1.75vw,11px)] max-[720px]:!text-[clamp(11.5px,3.2vw,12.5px)]';
   return (
     <nav

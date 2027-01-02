@@ -1,10 +1,11 @@
 import { useState } from 'react';
-import { ArrowRight, Download, TriangleAlert, Volume2 } from 'lucide-react';
+import { ArrowRight, Download, TriangleAlert } from 'lucide-react';
 import { api } from '../../../api/client';
 import { say } from '../../../i18n/localise';
 import { useWorkspace } from '../../../state/Workspace';
 import type { RegionItem } from '../../../types/canalwatch';
 import { dhakaIsoDate, longDate } from '../../../utils/format';
+import { PlaceAnswerCard } from '../../area/PlaceAnswerCard';
 import { Nothing, Problem, Waiting } from '../../ui/Notes';
 import { SourceLine } from '../../ui/Data';
 import { SaveFile } from '../../review/SaveFile';
@@ -23,7 +24,7 @@ export const namesOf = (region: RegionItem): [name: string, water: string] => {
 
 /** Everything that is known about the open place from its satellite check, as one sheet to read from top to bottom. */
 export function AreaFacts({ onShowSpot }: { onShowSpot: ShowSpot }) {
-  const { activeRegion, activeModule, checksState, checksMessage, reloadChecks, goTo, exportGeoJson, analysisGeoJson, placesState } = useWorkspace();
+  const { activeRegion, activeModule, checksState, checksMessage, reloadChecks, goTo, exportGeoJson, analysisGeoJson, placesState, simple } = useWorkspace();
   const { check, waiting, failed, lossHa, gainHa, comparedPercent, byRadar } = useShownCheck();
   const [allSpots, setAllSpots] = useState(false);
   if (!activeRegion) return placesState === 'loading' ? <Waiting>{say('Fetching the watched places…', 'নজরদারির জায়গা আনা হচ্ছে…')}</Waiting> : null;
@@ -44,6 +45,13 @@ export function AreaFacts({ onShowSpot }: { onShowSpot: ShowSpot }) {
           {say(activeRegion.caution, activeRegion.caution_bn || activeRegion.caution)}
         </p>
       )}
+
+      {activeRegion.aoi_source === 'visitor_scan' && (
+        <p role="note" className="mb-4 text-[13px] leading-relaxed text-mist">
+          {say('You scanned this place. Only this browser shows it until an official approves it.', 'এই এলাকা আপনি স্ক্যান করেছেন। কোনো কর্মকর্তা অনুমোদন না করা পর্যন্ত এটি শুধু এই ব্রাউজারে দেখা যাবে।')}
+        </p>
+      )}
+      <PlaceAnswerCard key={activeRegion.id} />
 
       {check ? (
         <div aria-busy={waiting} className={`transition-opacity duration-300 ${waiting ? 'opacity-50' : ''}`}>
@@ -125,7 +133,6 @@ export function AreaFacts({ onShowSpot }: { onShowSpot: ShowSpot }) {
         </section>
       )}
 
-      <BanglaMessage className={section} />
       <div className={section}>
         <p className="text-xs leading-relaxed text-mist">{say('Satellite screening, not an official warning. Someone should visit the place to be sure.', 'স্যাটেলাইট পর্যবেক্ষণ, সরকারি সতর্কতা নয়। নিশ্চিত হতে কাউকে জায়গাটি দেখতে হবে।')}</p>
         {check && (
@@ -136,9 +143,9 @@ export function AreaFacts({ onShowSpot }: { onShowSpot: ShowSpot }) {
             unit={say('areas in hectares', 'আয়তন হেক্টরে')}
           />
         )}
-        <p className="tabular mt-1 text-xs text-haze">
+        {!simple && <p className="tabular mt-1 text-xs text-haze">
           {activeRegion.center[0].toFixed(4)}°N, {activeRegion.center[1].toFixed(4)}°E ({say('centre', 'কেন্দ্র')})
-        </p>
+        </p>}
       </div>
 
       {allSpots && (
@@ -157,38 +164,5 @@ export function AreaFacts({ onShowSpot }: { onShowSpot: ShowSpot }) {
         </Sheet>
       )}
     </div>
-  );
-}
-
-const ADVICE = 'এখানে যাচাইকৃত পূর্বাভাস বা ফসলের পরামর্শ নেই। যেকোনো নদীভাঙন বা খাল ভরাটের পরিবর্তন মাঠ পর্যায়ে যাচাই করুন।';
-
-/** A message to read out to people at the place, always in Bangla. */
-function BanglaMessage({ className }: { className: string }) {
-  const [silent, setSilent] = useState(false);
-  const speak = () => {
-    if (!('speechSynthesis' in window)) {
-      setSilent(true);
-      return;
-    }
-    window.speechSynthesis.cancel();
-    const words = new SpeechSynthesisUtterance(ADVICE);
-    words.lang = 'bn-BD';
-    words.rate = 0.92;
-    window.speechSynthesis.speak(words);
-  };
-  return (
-    <section className={className}>
-      <div className="flex items-center justify-between gap-3">
-        <h3 className="text-sm font-bold text-foam">{say('Message in Bangla', 'বাংলায় বার্তা')}</h3>
-        <button type="button" onClick={speak} className="btn btn-sm btn-quiet">
-          <Volume2 className="h-4 w-4" aria-hidden="true" />
-          {say('Listen', 'শুনুন')}
-        </button>
-      </div>
-      <p lang="bn" className="mt-1.5 text-[14px] text-mist">
-        {ADVICE}
-      </p>
-      {silent && <p className="mt-1.5 text-xs text-haze">{say('This browser cannot read aloud.', 'এই ব্রাউজার পড়ে শোনাতে পারে না।')}</p>}
-    </section>
   );
 }

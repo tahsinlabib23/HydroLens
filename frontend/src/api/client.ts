@@ -1,4 +1,5 @@
 import { errorText } from '../utils/errors';
+import type { PlaceAnswer, PlaceFacts } from '../utils/placeAnswer';
 import type {
   AnalysisSummary,
   BankShiftForecastResponse,
@@ -12,6 +13,45 @@ import type {
   WaterHistoryResponse,
 } from '../types/canalwatch';
 
+export interface ScannedPlace {
+  id: string;
+  label: string;
+  label_bn?: string | null;
+  district: string;
+  district_bn?: string | null;
+  state: 'waiting' | 'listed' | 'removed';
+  created_at: string;
+}
+type Both<T> = { en: T; bn: T };
+export interface AreaBrief {
+  id: string; kind: 'union' | 'upazila' | 'district' | 'place';
+  name: string; name_bn: string; within: string; within_bn: string; warnings: number;
+}
+export interface AreaSpot {
+  code: string; kind: 'bank' | 'pond'; site: string; lat: number; lon: number; directions: string;
+  name_en: string; name_bn: string; why_en: string; why_bn: string; where_en: string; where_bn: string;
+}
+/** A union, upazila, district or watched place with its warnings (canalwatchai/controllers/areas_controller.py). */
+export interface AreaPage extends Omit<AreaBrief, 'warnings'> {
+  lat: number; lon: number;
+  above: AreaBrief[]; below: AreaBrief[];
+  banks: (NonNullable<PlaceFacts['banks']> & { change: null | { from: number; to: number; measured: number; lost_over_50m: number } }) | null;
+  ponds: PlaceFacts['ponds'];
+  nearest_place: null | { id: string; label: string; label_bn: string | null; km: number };
+  answer: Both<PlaceAnswer>; message: Both<string>; checks: Both<string>;
+  visits: { bank: AreaSpot[]; pond: AreaSpot[] };
+}
+export interface FieldSpot extends AreaSpot { outcomes: Array<{ id: string } & Both<string>> }
+export interface FieldCheckRow { id: string; spot_code: string; checked_on: string; actor_name: string; note: string | null; outcome_en: string; outcome_bn: string }
+export interface PublicSummaryDoc {
+  districts: Array<{ name: string; name_bn: string; reports: number; checked: number; cases: number; working: number; resolved: number; false_alarm: number }>;
+  agencies: Array<{ name: string; cases: number; working: number; resolved: number; false_alarm: number }>;
+}
+type Named = { id: string; name: string; name_bn: string };
+export interface OpenDataDoc {
+  counts: Record<'banks' | 'ponds' | 'places' | 'reports', number>; districts: Named[]; rivers: Named[]; sources: string;
+  ogc_url: string; wms_url: string; rss_url: string; json_feed_url: string;
+}
 export type Role = 'field_inspector' | 'upazila_reviewer' | 'agency_admin';
 export interface SessionUser { id: string; username: string; name: string; agency: string | null; role: Role; must_change_password: boolean }
 export interface Account extends SessionUser { active: boolean; created_at: string; last_login_at: string | null }
@@ -22,6 +62,13 @@ export class ApiError extends Error {
     super(message);
   }
 }
+
+/** What the server itself said, before translation: for recognising a known refusal. */
+export const rawReason = (error: unknown): string => (error instanceof ApiError ? error.code : error instanceof Error ? error.message : String(error));
+
+/** The request did not get through: no connection, or nothing running behind the address. */
+export const isOffline = (error: unknown) =>
+  !(error instanceof ApiError) || error.status === 0 || (error.status >= 502 && error.status <= 504);
 
 export const sendJson = (method: string, body?: unknown): RequestInit => ({
   method,
@@ -66,7 +113,7 @@ async function request<T>(url: string, init?: RequestInit): Promise<T> {
   if (!res.ok) {
     const code = typeof data?.detail === 'string' ? data.detail : res.status === 422 ? 'bad_form' : res.status >= 500 ? 'server_error' : `Request failed (${res.status})`;
     if (code === 'login_required') window.dispatchEvent(new Event('login-ended'));
-    throw new ApiError(errorText(code), code, res.status);
+    throw new ApiError(errorText(code, res.status), code, res.status);
   }
   return data as T;
 }
@@ -83,6 +130,23 @@ export interface JobStatus {
 export type AssistantAction = { place_id?: string; section?: NavTab; lat?: number; lon?: number };
 
 export const api = {
+  getOpenData: () => fetchJson<OpenDataDoc>('/api/v1/open-data'),
+  getPublicSummary: () => fetchJson<PublicSummaryDoc>('/api/v1/public-summary'),
+  getReportProgress: (code: string) =>
+    fetchJson<{ category: string; sent_on: string; progress: string }>(`/api/v1/observations/progress?code=${encodeURIComponent(code)}`),
+  searchAreas: (q: string) => fetchJson<AreaBrief[]>(`/api/v1/areas/search?q=${encodeURIComponent(q)}`),
+  getAreaDistricts: () => fetchJson<AreaBrief[]>('/api/v1/areas/districts'),
+  getArea: (id: string) => fetchJson<AreaPage>(`/api/v1/areas/${encodeURIComponent(id)}`),
+  getAreaAt: (lat: number, lon: number) => fetchJson<AreaPage>('/api/v1/areas/at', sendJson('POST', { lat, lon })),
+  getFieldScore: () => fetchJson<{ text: Both<string> }>('/api/v1/field-checks/score'),
+  getFieldChecks: () => fetchJson<FieldCheckRow[]>('/api/v1/ops/field-checks'),
+  getFieldSpot: (code: string) => fetchJson<FieldSpot>(`/api/v1/ops/field-checks/spot/${encodeURIComponent(code)}`),
+  addFieldCheck: (body: { code: string; outcome: string; checked_on: string; note: string | null }) =>
+    fetchJson<FieldCheckRow>('/api/v1/ops/field-checks', sendJson('POST', body)),
+  getScannedPlaces: () => fetchJson<ScannedPlace[]>('/api/v1/ops/scanned-places'),
+  setPlaceListed: (id: string, listed: boolean) => fetchJson<{ id: string }>(`/api/v1/ops/scanned-places/${encodeURIComponent(id)}`, sendJson('PATCH', { listed })),
+  getSuggestedPair: (params: { region_id: string; collection: string; start: string; end: string }) =>
+    fetchJson<{ before: Record<string, any> | null; after: Record<string, any> | null }>(`/api/v1/scenes/suggested-pair?${new URLSearchParams(params)}`),
   me: () => fetchJson<{ user: SessionUser | null }>('/api/v1/auth/me'),
   login: (username: string, password: string) =>
     fetchJson<{ user: SessionUser }>('/api/v1/auth/login', sendJson('POST', { username, password })),
@@ -105,8 +169,9 @@ export const api = {
   /** Whether this server has the assistant switched on. */
   getAssistantStatus: () => fetchJson<{ enabled: boolean }>('/api/v1/assistant/status'),
   getRefreshStatus: () => fetchJson<{ jobs: Record<string, string>; age_seconds: Record<string, number | null> }>('/api/v1/refresh-status'),
-  getHealth: () => fetchJson<{ status: string; version?: string; runtime_current?: boolean }>('/api/v1/health'),
+  getHealth: () => fetchJson<{ status: string; version?: string; runtime_current?: boolean; privacy_contact?: string | null; report_keep_months?: number }>('/api/v1/health'),
   getRegions: () => fetchJson<RegionItem[]>('/api/v1/regions'),
+  getRegion: (id: string) => fetchJson<RegionItem>(`/api/v1/regions/${encodeURIComponent(id)}`),
   getBangladeshBasemap: () =>
     fetchJson<any>('/api/v1/reference/bangladesh-basemap?v=20261226-osm', { cache: 'no-store' }),
   getPlaceLabels: () =>
@@ -381,6 +446,7 @@ export const api = {
   // Prediction suite: canal filling predictor and 2D bank erosion
   getCanalFillForecast: (regionId: string) =>
     fetchJson<any>(`/api/v1/forecasts/canal-fill/${encodeURIComponent(regionId)}`),
+  getPlaceSummary: (regionId: string) => fetchJson<PlaceFacts>(`/api/v1/places/${encodeURIComponent(regionId)}/summary`),
   getPondLoss: (regionId: string) =>
     fetchJson<any>(`/api/v1/canal/pond-loss/${encodeURIComponent(regionId)}`),
   getErosion2D: (regionId: string) =>

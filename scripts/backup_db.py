@@ -1,4 +1,5 @@
-"""Back up the app's database to .data/backups/auto/ and keep the newest few.
+"""Back up the app's database, and the files people made (report photos, hand labels), to .data/backups/auto/ and keep
+the newest few.
 
 SQLite: a consistent copy (safe while the app runs), checked, then compressed. PostgreSQL: pg_dump, which must be
 installed. Only files this script made are ever deleted; hand-made backups in .data/backups/ are left alone.
@@ -8,6 +9,7 @@ scripts/yearly_refresh.py runs it weekly. The copy is on the same disk: use --to
 
 Restore (SQLite): stop the app, unzip the .gz, and put it in place of .data/canalwatch.db; delete canalwatch.db-wal
 and canalwatch.db-shm beside it, which belong to the old file.
+Restore the files: unzip canalwatch-files-*.zip into .data/
 Restore (PostgreSQL): unzip, then pg_restore --clean --dbname <database> <file>
 """
 from __future__ import annotations
@@ -20,6 +22,7 @@ import shutil
 import sqlite3
 import subprocess
 import sys
+import zipfile
 from contextlib import closing
 from datetime import datetime, timezone
 from pathlib import Path
@@ -33,6 +36,10 @@ from sqlalchemy.engine import make_url  # noqa: E402
 from canalwatchai import ops_health, settings  # noqa: E402
 
 KEEP = 4
+# No script can make these again. The labels are in all of these files (canalwatchai/ground_truth.py reads them).
+FILES = (("uploads", "**/*"), ("research/canal_labels", "**/*.csv"), ("research/canal_labels", "*.txt"),
+         ("research/canal_labels", "*.json"), ("research/canal_strict", "*.csv"))
+FILES_NAME = "canalwatch-files-*.zip"
 
 
 def copy_sqlite(source: Path, target: Path) -> None:
@@ -89,6 +96,30 @@ def backup(folder: Path, keep: int = KEEP) -> Path:
     return folder / name
 
 
+def backup_files(folder: Path, keep: int = KEEP) -> Path | None:
+    """Report photos and hand labels, as they are in the data folder. None: there are none yet."""
+    found = [p for sub, pattern in FILES for p in sorted((settings.DATA_DIR / sub).glob(pattern)) if p.is_file()]
+    if not found:
+        return None
+    if shutil.disk_usage(folder).free < sum(p.stat().st_size for p in found) + 500_000_000:
+        raise RuntimeError("Not enough free disk space for the photos and labels")
+    target = folder / f"canalwatch-files-{datetime.now(timezone.utc):%Y%m%dT%H%M%SZ}.zip"
+    part = target.with_suffix(".part")
+    try:
+        with zipfile.ZipFile(part, "w", zipfile.ZIP_DEFLATED) as z:
+            for p in found:
+                z.write(p, p.relative_to(settings.DATA_DIR).as_posix())
+        with zipfile.ZipFile(part) as z:
+            if z.testzip():
+                raise RuntimeError("The copy of the photos and labels failed its check")
+        part.replace(target)
+    finally:
+        part.unlink(missing_ok=True)
+    for old in sorted(folder.glob(FILES_NAME), key=lambda p: p.name)[:-keep]:
+        old.unlink()
+    return target
+
+
 def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--keep", type=int, default=KEEP, help="how many backups to keep (default 4)")
@@ -98,9 +129,12 @@ def main() -> None:
         ap.error("--keep must be at least 1")
     try:
         made = backup(args.to, args.keep)
+        files = backup_files(args.to, args.keep)
     except (RuntimeError, OSError, sqlite3.Error, subprocess.TimeoutExpired) as exc:
         raise SystemExit(f"Backup failed: {exc}") from None
     print(f"wrote {made} ({made.stat().st_size / 1e6:.1f} MB)")
+    if files:
+        print(f"wrote {files} ({files.stat().st_size / 1e6:.1f} MB)")
 
 
 if __name__ == "__main__":

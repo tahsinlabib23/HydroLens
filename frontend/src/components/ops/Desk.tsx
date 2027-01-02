@@ -7,6 +7,7 @@ import { useDesk } from './deskStore.ts';
 import { DeskTabs } from './DeskTabs';
 import { DutyLine } from './DutyLine';
 import { Duties } from './duties/Duties';
+import { FieldChecks } from './FieldChecks';
 import { LogBook } from './log/LogBook';
 
 /** The desk of one official: who is on duty, the numbers of the day, then the part of the work that is open. */
@@ -22,6 +23,7 @@ export function Desk({ user }: { user: SessionUser }) {
       <DeskTabs admin={admin} part={shown} />
       <div role="tabpanel" id="desk-panel" aria-labelledby={`desk-tab-${shown}`}>
         {shown === 'cases' && <CaseBook onChanged={overview.reload} />}
+        {shown === 'visits' && <FieldChecks />}
         {shown === 'log' && <LogBook />}
         {shown === 'duties' && <Duties overview={overview} />}
         {shown === 'accounts' && <AccountBook me={user} />}

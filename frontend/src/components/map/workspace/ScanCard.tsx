@@ -24,7 +24,7 @@ function whyNot({ text, code, spot }: ScanProblem): string {
   if (!spot)
     return code === 'bad_form'
       ? say('This spot lies outside the area that HydroLens covers. Press a spot inside Bangladesh.', 'এই জায়গা হাইড্রোলেন্সের এলাকার বাইরে। বাংলাদেশের ভেতরে কোথাও চাপ দিন।')
-      : text || say('This spot could not be looked up.', 'এই জায়গার তথ্য পাওয়া যায়নি।');
+      : (text && refusalWords({ text, code })) || say('This spot could not be looked up.', 'এই জায়গার তথ্য পাওয়া যায়নি।');
   if (/no usable sentinel|could not find two/i.test(text)) return say('There are not two usable satellite pictures of this spot. Try another kind of picture, or another spot.', 'এই জায়গার ব্যবহারযোগ্য দুটি স্যাটেলাইট ছবি নেই। অন্য ধরনের ছবি বা অন্য জায়গা দিয়ে চেষ্টা করুন।');
   if (/too little valid/i.test(text)) return say('Cloud hid too much of this spot, so there was nothing to compare. Choose radar and try again.', 'মেঘে জায়গাটির বেশির ভাগ ঢাকা ছিল, তাই তুলনার কিছু ছিল না। রাডার বেছে নিয়ে আবার চেষ্টা করুন।');
   // "RasterioIOError: …" says nothing to a reader

@@ -1,8 +1,9 @@
-import { useCallback, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import { api } from '../api/client';
 import type { ModuleId, RegionItem } from '../types/canalwatch';
 import { toBnDigits } from '../utils/format';
 import { placeInLanguage, type UiLang } from '../utils/i18n';
+import { myScans, rememberScan } from './myScans.ts';
 import { useRemote } from './useRemote';
 
 /** The place each module opens with: it has the most saved checks. */
@@ -14,7 +15,7 @@ export interface PlaceOption {
   label: string;
 }
 
-/** The watched places, from the server. Places made by Scan Anywhere are added while the page is open. */
+/** The watched places, from the server, and the places this browser scanned itself. */
 export function usePlaces(lang: UiLang) {
   const saved = useRemote<RegionItem[]>('places', api.getRegions);
   const [added, setAdded] = useState<RegionItem[]>([]);
@@ -35,7 +36,24 @@ export function usePlaces(lang: UiLang) {
       });
   }, [regions, lang]);
 
-  const addPlace = useCallback((region: RegionItem) => setAdded((list) => [...list.filter((r) => r.id !== region.id), region]), []);
+  const addPlace = useCallback((region: RegionItem) => {
+    if (region.aoi_source === 'visitor_scan') rememberScan(region.id);
+    setAdded((list) => [...list.filter((r) => r.id !== region.id), region]);
+  }, []);
+
+  // own scans of earlier visits: the public list leaves them out until an official has approved them
+  const listed = saved.data;
+  useEffect(() => {
+    if (!listed) return;
+    let dropped = false;
+    const missing = myScans().filter((id) => !listed.some((r) => r.id === id));
+    void Promise.all(missing.map((id) => api.getRegion(id).catch(() => null))).then((found) => {
+      if (!dropped) for (const region of found) if (region?.aoi_source === 'visitor_scan') addPlace(region);
+    });
+    return () => {
+      dropped = true;
+    };
+  }, [listed, addPlace]);
 
   return { regions, placeOptions, placesState: saved.state, placesMessage: saved.message, reloadPlaces: saved.reload, addPlace };
 }

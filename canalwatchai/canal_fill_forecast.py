@@ -179,6 +179,8 @@ def _compute_corridor_and_ml(
             absi = rd("after_bsi", np.nan)
             andvi = rd("after_ndvi", np.nan)
             valid = (rd("valid_pair_mask", 1.0) > 0.5) & np.isfinite(am)
+            if "subpixel_water_fraction_loss" in bidx:  # empty under cloud, where only radar could see
+                valid &= np.isfinite(rd("subpixel_water_fraction_loss", np.nan))
             wloss = rd("water_loss", 0.0) > 0.5
             asp = rd("after_subpixel_water_fraction", np.nan)
             armse = rd("after_subpixel_unmixing_residual_rmse", 0.05)
@@ -216,6 +218,7 @@ def _compute_corridor_and_ml(
                         has_osm_corridor = True
 
             c_valid = valid & corr
+            has_soil = "after_ndbi" in bidx or "after_bsi" in bidx
             c_water = c_valid & (am >= 0.05)
             c_loss = c_valid & wloss
             c_bare = c_loss & ((andbi >= 0.0) | (absi >= 0.05))
@@ -234,8 +237,8 @@ def _compute_corridor_and_ml(
                 "detected_checked_ha": checked_ha,
                 "corridor_water_ha": round(int(np.count_nonzero(c_water)) * pixel_ha, 3),
                 "corridor_loss_ha": round(int(np.count_nonzero(c_loss)) * pixel_ha, 3),
-                "corridor_bare_fill_ha": round(int(np.count_nonzero(c_bare)) * pixel_ha, 3),
-                "corridor_veg_blockage_ha": round(int(np.count_nonzero(c_veg)) * pixel_ha, 3),
+                "corridor_bare_fill_ha": round(int(np.count_nonzero(c_bare)) * pixel_ha, 3) if has_soil and c_valid.any() else None,
+                "corridor_veg_blockage_ha": round(int(np.count_nonzero(c_veg)) * pixel_ha, 3) if has_soil and "after_ndvi" in bidx and c_valid.any() else None,
             }
 
             ml_entry = _active_canal_ml_entry()
@@ -430,9 +433,12 @@ def _season_matched_multiyr_stats(obs: list[dict[str, Any]]) -> dict[str, Any]:
             continue
         t = np.asarray([float(p["year_float"]) for p in pts], dtype=np.float64)
         w = np.asarray([float(p["water_area_ha"]) for p in pts], dtype=np.float64)
-        b = np.asarray([float(p.get("bare_built_area_ha") or 0.0) for p in pts], dtype=np.float64)
         water_slopes.append(float(np.polyfit(t - t[0], w, 1)[0]))
-        bare_slopes.append(float(np.polyfit(t - t[0], b, 1)[0]))
+        bare_pts = [p for p in pts if p.get("bare_built_area_ha") is not None]
+        if len(bare_pts) >= 3:
+            tb = np.asarray([float(p["year_float"]) for p in bare_pts], dtype=np.float64)
+            b = np.asarray([float(p["bare_built_area_ha"]) for p in bare_pts], dtype=np.float64)
+            bare_slopes.append(float(np.polyfit(tb - tb[0], b, 1)[0]))
         ndbi_pts = [p for p in pts if p.get("ndbi_mean") is not None]
         if len(ndbi_pts) >= 3:
             tn = np.asarray([float(p["year_float"]) for p in ndbi_pts], dtype=np.float64)
@@ -473,7 +479,7 @@ def _parse_iso(raw: Any) -> datetime | None:
         dt = datetime.fromisoformat(str(raw).replace("Z", "+00:00"))
         if dt.tzinfo is None:
             dt = dt.replace(tzinfo=timezone.utc)
-        return dt
+        return dt.astimezone(BANGLADESH_TIMEZONE)  # dates are shown, and matched, as Bangladesh days
     except ValueError:
         return None
 
@@ -497,17 +503,26 @@ def _latest_cached_ml(analysis_id: str) -> dict[str, Any] | None:
     return None
 
 
-def _metric_ha(metrics: dict[str, Any], key: str) -> float:
+def _metric_ha(metrics: dict[str, Any], key: str) -> float | None:
+    """The measured area, or None when this check did not measure it."""
     item = metrics.get(key)
     if isinstance(item, dict) and item.get("area_hectares") is not None:
         return max(0.0, float(item["area_hectares"]))
-    return 0.0
+    return None
+
+
+def _rounded(value: float | None, digits: int = 3) -> float | None:
+    return None if value is None else round(float(value), digits)
+
+
+MIN_TREND_COVERAGE = 90.0  # percent of the place that must be clear
 
 
 def _rank_hotspots(geojson_obj: dict[str, Any] | None, *, max_items: int = 10) -> list[dict[str, Any]]:
     if not isinstance(geojson_obj, dict):
         return []
     ranked: list[dict[str, Any]] = []
+    outlines: list[Any] = []
     for idx, feat in enumerate(geojson_obj.get("features") or []):
         props = feat.get("properties") or {}
         geom_raw = feat.get("geometry")
@@ -529,13 +544,15 @@ def _rank_hotspots(geojson_obj: dict[str, Any] | None, *, max_items: int = 10) -
         area_ha = float(props.get("area_hectares") or (float(props.get("area_m2") or 0.0) / 10_000.0))
         if area_ha <= 0.0:
             continue
-        prob = float(props.get("probability") or 0.65)
-        score = min(99.0, round((math.log1p(area_ha * 100.0) * 14.5 + prob * 28.0) * weight, 1))
+        prob = props.get("probability")
+        score = min(99.0, round(math.log1p(area_ha * 100.0) * 10.0 * weight, 1))  # 1 ha about 46, 100 ha about 92
         try:
-            c = shape(geom_raw).representative_point()
+            outline = shape(geom_raw)
+            c = outline.representative_point()
             lon, lat = round(float(c.x), 5), round(float(c.y), 5)
         except Exception:
-            lon, lat = None, None
+            outline, lon, lat = None, None, None
+        outlines.append(outline)
 
         ranked.append({
             "rank": idx + 1,
@@ -544,15 +561,22 @@ def _rank_hotspots(geojson_obj: dict[str, Any] | None, *, max_items: int = 10) -
             "risk_score": score,
             "area_ha": round(area_ha, 3),
             "area_katha": round(area_ha * 149.49, 1),
-            "probability": round(prob, 2),
+            "probability": None if prob is None else round(float(prob), 2),
             "lat": lat,
             "lon": lon,
         })
 
-    ranked.sort(key=lambda x: (x["risk_score"], x["area_ha"]), reverse=True)
-    for i, item in enumerate(ranked[:max_items], start=1):
-        item["rank"] = i
-    return ranked[:max_items]
+    order = sorted(range(len(ranked)), key=lambda i: (ranked[i]["risk_score"], ranked[i]["area_ha"]), reverse=True)
+    kept: list[int] = []
+    for i in order:  # the same spot is saved as "water lost" and again as its cause: list it once
+        if len(kept) == max_items:
+            break
+        mine = outlines[i]
+        if mine is not None and any(outlines[k] is not None and (outlines[k].contains(mine.representative_point())
+                                    or mine.contains(outlines[k].representative_point())) for k in kept):
+            continue
+        kept.append(i)
+    return [{**ranked[i], "rank": n} for n, i in enumerate(kept, start=1)]
 
 
 _recent_forecasts: dict[str, tuple[Any, dict[str, Any]]] = {}
@@ -619,6 +643,8 @@ def forecast_region(region: dict[str, Any]) -> dict[str, Any]:
         )
         w_after = _metric_ha(metrics, "water_area_after")
         w_before = _metric_ha(metrics, "water_area_before")
+        if w_after is None or w_before is None:  # no water reading: not the same as no water
+            continue
         w_loss = _metric_ha(metrics, "water_to_land_change")
         bare_fill = _metric_ha(metrics, "possible_bare_or_built_fill")
         veg_block = _metric_ha(metrics, "possible_vegetation_blockage")
@@ -632,14 +658,16 @@ def forecast_region(region: dict[str, Any]) -> dict[str, Any]:
             "span_years": round(span_years, 2),
             "water_area_before_ha": round(w_before, 3),
             "water_area_after_ha": round(w_after, 3),
-            "water_to_land_ha": round(w_loss, 3),
-            "annualized_loss_ha_yr": round(w_loss / span_years, 3),
-            "bare_fill_ha": round(bare_fill, 3),
-            "veg_blockage_ha": round(veg_block, 3),
-            "subpixel_loss_ha": round(sp_loss_ha, 3),
-            "subpixel_ndbi_change": float(metrics.get("subpixel_ndbi_change_mean") or 0.0),
-            "ndbi_after_mean": float(metrics.get("ndbi_after_mean") or 0.0),
-            "ndvi_after_mean": float(metrics.get("ndvi_after_mean") or 0.0),
+            "water_to_land_ha": _rounded(w_loss),
+            "annualized_loss_ha_yr": None if w_loss is None else round(w_loss / span_years, 3),
+            "bare_fill_ha": _rounded(bare_fill),
+            "veg_blockage_ha": _rounded(veg_block),
+            "subpixel_loss_ha": _rounded(sp_loss_ha),
+            "subpixel_ndbi_change": metrics.get("subpixel_ndbi_change_mean"),
+            "ndbi_after_mean": metrics.get("ndbi_after_mean"),
+            "ndvi_after_mean": metrics.get("ndvi_after_mean"),
+            "coverage_percent": (res.get("data_quality") or {}).get("area_coverage_percent"),
+            "collection": rec.get("after_collection"),
         })
         latest_rec = rec
 
@@ -655,15 +683,18 @@ def forecast_region(region: dict[str, Any]) -> dict[str, Any]:
         0.1,
         abs(bbox[2] - bbox[0]) * 111.32 * math.cos(math.radians((bbox[1] + bbox[3]) / 2.0)) * abs(bbox[3] - bbox[1]) * 110.57,
     )
-    exp: dict[str, Any] | None = None
+    missing: list[str] = []  # what could not be measured: it adds nothing to the scores, and the page says so
     building_density_km2 = 0.0
     road_density_km_km2 = 0.0
     try:
         exp = exposure.query_exposure_bbox(*bbox)
-        building_density_km2 = float(exp.get("buildings") or 0) / bbox_area_km2
-        road_density_km_km2 = float(exp.get("road_km") or 0.0) / bbox_area_km2
+        if exp["available"]:
+            building_density_km2 = float(exp["buildings"]) / bbox_area_km2
+            road_density_km_km2 = float(exp["road_km"]) / bbox_area_km2
+        else:
+            missing.append("buildings_and_roads")
     except Exception:
-        pass
+        missing.append("buildings_and_roads")
 
     jrc_lost_pct = 0.0
     jrc_seasonal_shift_pct = 0.0
@@ -677,8 +708,15 @@ def forecast_region(region: dict[str, Any]) -> dict[str, Any]:
                 jrc_lost_pct += pct
             elif code == 8:  # Permanent to seasonal
                 jrc_seasonal_shift_pct += pct
+        if not tr_classes:
+            missing.append("long_water_history")
     except Exception:
-        pass
+        missing.append("long_water_history")
+
+    def density(value: float, digits: int) -> float | None:
+        return None if "buildings_and_roads" in missing else round(value, digits)
+
+    jrc_lost_shown = None if "long_water_history" in missing else round(jrc_lost_pct, 1)
 
     if not clean_series:
         return {
@@ -687,9 +725,9 @@ def forecast_region(region: dict[str, Any]) -> dict[str, Any]:
             "region_label": region.get("label", region_id),
             "notice": "Run at least 1 satellite scan in this area so the canal filling & choking predictor has live optical/SAR history.",
             "urban_pressure": {
-                "buildings_per_km2": round(building_density_km2, 1),
-                "road_km_per_km2": round(road_density_km_km2, 2),
-                "jrc_historical_water_loss_pct": round(jrc_lost_pct, 1),
+                "buildings_per_km2": density(building_density_km2, 1),
+                "road_km_per_km2": density(road_density_km_km2, 2),
+                "jrc_historical_water_loss_pct": jrc_lost_shown,
             },
         }
 
@@ -698,9 +736,6 @@ def forecast_region(region: dict[str, Any]) -> dict[str, Any]:
     # not from whichever analysis was saved last: re-running an old or few-day pair must not change the card.
     latest_rec = next((r for r in rows if r["id"] == latest["analysis_id"]), latest_rec)
     latest_ml = _latest_cached_ml(latest["analysis_id"])
-    ml_summary = (latest_ml or {}).get("class_summary") or {}
-    ml_bare_ha = float(((ml_summary.get("bare_fill_or_built") or {}).get("area_ha")) or 0.0)
-    ml_veg_ha = float(((ml_summary.get("vegetation_blockage") or {}).get("area_ha")) or 0.0)
 
     # Estimate narrowing rate (ha/yr).
     # v2: only year-scale pairs (>= MIN_RATE_SPAN_YEARS apart) count toward a yearly rate. Pairs a
@@ -719,8 +754,12 @@ def forecast_region(region: dict[str, Any]) -> dict[str, Any]:
         p for p in clean_series
         if min(abs(int(p["date"][5:7]) * 30 + int(p["date"][8:10]) - latest_doy),
                365 - abs(int(p["date"][5:7]) * 30 + int(p["date"][8:10]) - latest_doy)) <= 45
+        # water is added up over the clear part only, so a cloudy picture or another sensor is no step in a trend
+        and (p["coverage_percent"] is None or p["coverage_percent"] >= MIN_TREND_COVERAGE)
+        and p["collection"] == latest["collection"]
     ]
-    if len(season_pts) >= 2 and season_pts[-1]["year_float"] - season_pts[0]["year_float"] >= 1.0:
+    has_trend = len(season_pts) >= 2 and season_pts[-1]["year_float"] - season_pts[0]["year_float"] >= 1.0
+    if has_trend:
         t_arr = np.asarray([p["year_float"] for p in season_pts], dtype=np.float64)
         w_arr = np.asarray([p["water_area_after_ha"] for p in season_pts], dtype=np.float64)
         slope_water = float(np.polyfit(t_arr - t_arr[0], w_arr, 1)[0])
@@ -748,12 +787,15 @@ def forecast_region(region: dict[str, Any]) -> dict[str, Any]:
     if multiyr_stats.get("available") and not long_trend:
         blended_loss_rate_ha_yr = 0.60 * float(multiyr_stats["narrowing_ha_yr"]) + 0.40 * recent_loss_rate
         rate_basis = "Sentinel-2 multi-year narrowing + recent net change"
+    rate_known = bool(year_scale or has_trend or multiyr_stats.get("available"))
+    if not rate_known:
+        missing.append("yearly_change")
 
     water_ref_ha = max(latest["water_area_after_ha"], latest["water_area_before_ha"], 0.5)
     month = datetime.now(BANGLADESH_TIMEZONE).month  # season is a local-calendar fact (UTC is 6 h behind)
     fill_season_mult = 1.15 if month in (11, 12, 1, 2, 3, 4) else 0.94
     veg_season_mult = 1.15 if month in (9, 10, 11, 12) else 0.96
-    dry_flag = 1.0 if month in (11, 12, 1, 2, 3, 4) else 0.0
+    dry_flag = 1.0 if int(latest["date"][5:7]) in (11, 12, 1, 2, 3, 4) else 0.0  # the picture's season, as in training
 
     corridor_ml = _compute_corridor_and_ml(
         bbox, latest_rec, building_density_km2, dry_flag, region_id=region_id, region_rows=rows
@@ -777,17 +819,18 @@ def forecast_region(region: dict[str, Any]) -> dict[str, Any]:
     # Driver components (0-100) for Earth/Built Filling Risk
     if use_corridor and corridor_ml.get("corridor_bare_fill_ha") is not None:
         fill_area_ha = float(corridor_ml["corridor_bare_fill_ha"])
-    elif ref is not None:
-        fill_area_ha = max(ref["bare_fill_ha"], ml_bare_ha * 0.25)
+    elif ref is not None and ref["bare_fill_ha"] is not None:
+        fill_area_ha = ref["bare_fill_ha"]
     else:
-        fill_area_ha = 0.0
+        fill_area_ha = None
+        missing.append("bare_ground")
     bare_slope_boost = max(0.0, float(multiyr_stats.get("bare_fill_slope_ha_yr") or 0.0)) * 2.5 if multiyr_stats.get("available") else 0.0
-    fill_intensity = min(100.0, (fill_area_ha / max(water_ref_ha * 0.15, 0.25)) * 65.0 + rel_loss_pct_yr * 1.4 + bare_slope_boost)
+    fill_intensity = min(100.0, ((fill_area_ha or 0.0) / max(water_ref_ha * 0.15, 0.25)) * 65.0 + rel_loss_pct_yr * 1.4 + bare_slope_boost)
     ndbi_slope_boost = max(0.0, float(multiyr_stats.get("ndbi_slope_yr") or 0.0) * 1200.0) if multiyr_stats.get("available") else 0.0
     subpixel_ndbi_sig = min(
         100.0,
-        (max(0.0, ref["subpixel_ndbi_change"] * 380.0)
-         + min(40.0, (ref["subpixel_loss_ha"] / max(water_ref_ha * 0.10, 0.2)) * 35.0) if ref is not None else 0.0)
+        (max(0.0, (ref["subpixel_ndbi_change"] or 0.0) * 380.0)
+         + min(40.0, ((ref["subpixel_loss_ha"] or 0.0) / max(water_ref_ha * 0.10, 0.2)) * 35.0) if ref is not None else 0.0)
         + ndbi_slope_boost,
     )
     urban_pressure_score = min(100.0, (building_density_km2 / 1400.0) * 60.0 + (road_density_km_km2 / 8.0) * 40.0)
@@ -813,12 +856,15 @@ def forecast_region(region: dict[str, Any]) -> dict[str, Any]:
     # Driver components (0-100) for Vegetation / Hyacinth Choking Risk
     if use_corridor and corridor_ml.get("corridor_veg_blockage_ha") is not None:
         veg_area_ha = float(corridor_ml["corridor_veg_blockage_ha"])
-    elif ref is not None:
-        veg_area_ha = max(ref["veg_blockage_ha"], ml_veg_ha * 0.20)
+    elif ref is not None and ref["veg_blockage_ha"] is not None:
+        veg_area_ha = ref["veg_blockage_ha"]
     else:
-        veg_area_ha = 0.0
-    veg_intensity = min(100.0, (veg_area_ha / max(water_ref_ha * 0.20, 0.30)) * 75.0 + rel_loss_pct_yr * 0.8)
-    ndvi_sig = min(100.0, max(0.0, (latest["ndvi_after_mean"] - 0.12) * 220.0))
+        veg_area_ha = None
+        missing.append("plant_cover")
+    veg_intensity = min(100.0, ((veg_area_ha or 0.0) / max(water_ref_ha * 0.20, 0.30)) * 75.0 + rel_loss_pct_yr * 0.8)
+    if latest["ndvi_after_mean"] is None:
+        missing.append("greenness")
+    ndvi_sig = min(100.0, max(0.0, ((latest["ndvi_after_mean"] or 0.0) - 0.12) * 220.0))
     veg_raw = (0.55 * veg_intensity + 0.28 * ndvi_sig + 0.17 * jrc_loss_score) * veg_season_mult
     if ml_trusted and corridor_ml.get("ml_choke_prob_pct") is not None and base_choke > 0:
         ml_choke_risk = min(100.0, 50.0 * float(corridor_ml["ml_choke_prob_pct"]) / base_choke)
@@ -833,8 +879,9 @@ def forecast_region(region: dict[str, Any]) -> dict[str, Any]:
     proj_rate = min(water_ref_ha * 0.65, blended_loss_rate_ha_yr * risk_amp)
     projections = []
     # Scenarios, not tested forecasts: past loss rate x a risk multiplier. The range is a fixed +-35% guide.
-    for key, label, yrs in (("6_months", "6 months if the past rate continues", 0.5),
-                            ("1_year", "1 year if the past rate continues", 1.0)):
+    horizons = (("6_months", "6 months if the past rate continues", 0.5),
+                            ("1_year", "1 year if the past rate continues", 1.0)) if rate_known else ()
+    for key, label, yrs in horizons:
         est_ha = min(water_ref_ha * 0.75, proj_rate * yrs)
         uncertainty = max(0.08, est_ha * 0.35)
         low_ha = max(0.0, est_ha - uncertainty)
@@ -852,12 +899,13 @@ def forecast_region(region: dict[str, Any]) -> dict[str, Any]:
 
     years_to_25pct_loss = (
         round((0.25 * water_ref_ha) / proj_rate, 1)
-        if proj_rate >= 0.05
+        if rate_known and proj_rate >= 0.05
         else None
     )
 
-    hotspots_source = (latest_ml or {}).get("geojson")
-    if not hotspots_source and latest_rec:
+    # places that changed in the latest check, not the AI land map, which also holds every built-up block
+    hotspots_source = None
+    if latest_rec:
         with engine.connect() as conn:
             hotspots_source = conn.execute(select(analyses.c.geojson).where(analyses.c.id == latest_rec["id"])).scalar()
     top_hotspots = _rank_hotspots(hotspots_source, max_items=10)
@@ -909,13 +957,17 @@ def forecast_region(region: dict[str, Any]) -> dict[str, Any]:
         detection = {"available": False,
                      "reason": "Needs a scan pair about a year apart along mapped canals."}
         detect_phrase = ""
+    past_rate_phrase = (
+        f"If the past rate continues, about {projections[1]['projected_loss_ha']:.2f} ha "
+        f"({projections[1]['projected_loss_katha']:.1f} katha) more could be lost in 12 months (a scenario, not a forecast)."
+        if projections else "Future loss cannot be estimated yet: no two saved checks are about a year apart."
+    )
     plain_summary = (
         f"{detect_phrase}"
         f"Experimental 12-month outlook (not tested against real filling): water-shrink risk is {_risk_tier(overall_score).upper()} ({overall_score:.0f}/100). "
         f"Drier/bare-ground signal: {earth_fill_score:.0f}/100 ({_risk_tier(earth_fill_score)}); "
         f"more-plants signal: {veg_choking_score:.0f}/100 ({_risk_tier(veg_choking_score)}). "
-        f"If the past rate continues, about {projections[1]['projected_loss_ha']:.2f} ha "
-        f"({projections[1]['projected_loss_katha']:.1f} katha) more could be lost in 12 months (a scenario, not a forecast).{ml_phrase}{multiyr_note} "
+        f"{past_rate_phrase}{ml_phrase}{multiyr_note} "
         "This forecasts satellite-seen water loss, which includes seasonal fields, chars and silt; it is not a check of "
         "illegal filling."
     )
@@ -932,7 +984,7 @@ def forecast_region(region: dict[str, Any]) -> dict[str, Any]:
                             "The range is a fixed +/-35% guide, not a tested uncertainty."),
         "year_scale_pairs_used": len(year_scale),
         "narrowing_rate_basis": rate_basis,
-        "narrowing_rate_ha_yr": round(blended_loss_rate_ha_yr, 3),
+        "narrowing_rate_ha_yr": round(blended_loss_rate_ha_yr, 3) if rate_known else None,
         "change_signal_source": (
             f"year-scale pair ending {ref['date']} ({ref['span_years']} yr)" if ref is not None
             else "none: no saved pair is >= 9 months apart; scores use multi-year Sentinel-2, OSM pressure and JRC only"
@@ -981,16 +1033,17 @@ def forecast_region(region: dict[str, Any]) -> dict[str, Any]:
         "vegetation_choking_risk_score": veg_choking_score,
         "vegetation_choking_risk_tier": _risk_tier(veg_choking_score),
         "current_water_area_ha": round(water_ref_ha, 3),
-        "estimated_annual_narrowing_ha_yr": round(proj_rate, 3),
+        "estimated_annual_narrowing_ha_yr": round(proj_rate, 3) if rate_known else None,
         "estimated_years_to_25pct_loss": years_to_25pct_loss,
         "projections": projections,
+        "not_measured": missing,
         "drivers": {
-            "latest_bare_fill_ha": round(fill_area_ha, 3),
-            "latest_vegetation_blockage_ha": round(veg_area_ha, 3),
-            "subpixel_ndbi_change_mean": round(latest["subpixel_ndbi_change"], 4),
-            "buildings_per_km2": round(building_density_km2, 1),
-            "road_km_per_km2": round(road_density_km_km2, 2),
-            "jrc_historical_loss_pct": round(jrc_lost_pct, 1),
+            "latest_bare_fill_ha": _rounded(fill_area_ha),
+            "latest_vegetation_blockage_ha": _rounded(veg_area_ha),
+            "subpixel_ndbi_change_mean": _rounded(latest["subpixel_ndbi_change"], 4),
+            "buildings_per_km2": density(building_density_km2, 1),
+            "road_km_per_km2": density(road_density_km_km2, 2),
+            "jrc_historical_loss_pct": jrc_lost_shown,
             "seasonal_pressure": (
                 "Dry filling peak (Nov–Apr)" if fill_season_mult > 1.0 else "Post-monsoon weed peak (Sep–Dec)" if veg_season_mult > 1.0 else "Monsoon / shoulder"
             ),

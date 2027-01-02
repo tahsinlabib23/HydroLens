@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { api, ApiError } from '../api/client';
+import { api, ApiError, rawReason } from '../api/client';
 import { waitForJob, StoppedWaiting } from '../api/jobs';
 import type { RegionItem } from '../types/canalwatch';
 
@@ -44,7 +44,7 @@ export interface ScanProblem {
 }
 
 const problemOf = (error: unknown, spot: ScanAnywhereTarget | null): ScanProblem => ({
-  text: error instanceof Error ? error.message : '',
+  text: rawReason(error),
   code: error instanceof ApiError ? error.code : '',
   spot,
 });
@@ -102,7 +102,8 @@ export function useScanAnywhere(onFinished: (scan: FinishedScan) => void) {
     setScanJob({ percent: 0, message: '', spot });
     try {
       const started = await api.launchAnywhereScan({ lat: spot.lat, lon: spot.lon, radius_km: scanRadiusKm, mode: scanMode, run_unet: true });
-      const region: RegionItem | null = started.region || null;
+      // asked again by its id: that answer also says who may see the place
+      const region: RegionItem | null = started.region ? await api.getRegion(started.region.id).catch(() => started.region) : null;
       const job = await waitForJob(started.job_id, {
         signal: stop.signal,
         onProgress: (j) => setScanJob({ percent: j.progress ?? 0, message: j.message || '', spot }),

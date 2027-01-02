@@ -30,7 +30,7 @@ export function PondLoss({ placeId }: { placeId: string }) {
 }
 
 function Ponds({ data }: { data: any }) {
-  const { showOnMap, showLayer } = useWorkspace();
+  const { showOnMap, showLayer, simple } = useWorkspace();
   const [shown, setShown] = useState(FIRST);
   const all: any[] = data.features ?? [];
   if (data.meta?.status === 'not_built') {
@@ -44,9 +44,11 @@ function Ponds({ data }: { data: any }) {
     return <Nothing title={say('No pond or wetland was marked here', 'এখানে কোনো পুকুর বা জলাভূমি চিহ্নিত হয়নি')}>{say('Ponds smaller than 0.3 hectares are too small to judge from these pictures.', '০.৩ হেক্টরের ছোট পুকুর এই ছবি থেকে বোঝা যায় না।')}</Nothing>;
   }
   const back = all.filter((f) => f.properties?.recheck_status === 'water_back').length;
-  const strong = all.filter((f) => f.properties?.tier === 'strong').length;
+  // where the water came back the warning is no longer open: those stand last and are not counted
+  const open = all.filter((f) => f.properties?.recheck_status !== 'water_back');
+  const strong = open.filter((f) => f.properties?.tier === 'strong').length;
   const tiered = all.some((f) => f.properties?.tier);
-  const hectares = all.reduce((sum, f) => sum + (Number(f.properties?.area_m2) || 0), 0) / 10_000;
+  const hectares = open.reduce((sum, f) => sum + (Number(f.properties?.area_m2) || 0), 0) / 10_000;
   // strong signs first, spots where the water came back last
   const order = (f: any) => (f.properties?.recheck_status === 'water_back' ? 2 : f.properties?.tier === 'possible' ? 1 : 0);
   const sorted = [...all].sort((a, b) => order(a) - order(b));
@@ -54,13 +56,13 @@ function Ponds({ data }: { data: any }) {
   return (
     <div>
       <div className="flex flex-wrap gap-x-14 gap-y-6">
-        <Reading size="large" mark="place" label={say('Places to check', 'যাচাইয়ের জায়গা')} value={all.length} note={tiered && say(`${strong} with a strong sign`, `${strong}টির লক্ষণ জোরালো`)} />
-        <Reading size="large" label={say('Together', 'মোট আয়তন')} value={hectares.toFixed(1)} unit="ha" note={back > 0 && say(`water came back at ${back} of them`, `এর ${back}টিতে আবার পানি এসেছে`)} />
+        <Reading size="large" mark="place" label={say('Places to check', 'যাচাইয়ের জায়গা')} value={open.length} note={tiered && say(`${strong} with a strong sign`, `${strong}টির লক্ষণ জোরালো`)} />
+        <Reading size="large" label={say('Together', 'মোট আয়তন')} value={hectares.toFixed(1)} unit="ha" note={back > 0 && say(`without ${back} more where water came back`, `আরও ${back}টিতে আবার পানি এসেছে, সেগুলো বাদে`)} />
       </div>
       <ol className="mt-9">
         {sorted.slice(0, shown).map((f, i) => {
           const at = featureInsidePoint(f);
-          const card = cardFor('pond-loss', f.properties, { collection: data });
+          const card = cardFor('pond-loss', f.properties, { collection: data, simple });
           if (!at || !card) return null;
           return (
             <li key={i} className="grid gap-x-8 gap-y-4 border-t border-hair py-6 sm:grid-cols-[minmax(0,17rem)_minmax(0,1fr)]">
@@ -98,7 +100,7 @@ function Ponds({ data }: { data: any }) {
         className="mt-6"
         source={say('Sentinel-2 and Sentinel-1 satellites', 'Sentinel-2 ও Sentinel-1 স্যাটেলাইট')}
         dates={before && after && dateRange(before, after)}
-        limits={cardFor('pond-loss', all[0].properties ?? {}, { collection: data })?.caution}
+        limits={cardFor('pond-loss', all[0].properties ?? {}, { collection: data, simple })?.caution}
       />
     </div>
   );

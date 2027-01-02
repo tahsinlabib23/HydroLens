@@ -162,8 +162,9 @@ export function createDrawnMap(Classic: MapClass): MapClass {
       this.tops = tops.map((thing, i) => ({ thing, number: String(localise(i + 1)), text: spotArea(thing.properties) }));
     }
 
-    setContext(module: ModuleId, check: AnalysisSummary | null) {
+    setContext(module: ModuleId, check: AnalysisSummary | null, simple = false) {
       this.module = module;
+      this.simple = simple;
       this.check = check;
       this._touch();
     }

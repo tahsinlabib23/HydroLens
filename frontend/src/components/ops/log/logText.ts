@@ -76,6 +76,12 @@ export function whatHappened(entry: LogEntry): string {
       return say(`Added ${count(d.count ?? 0, 'checked place', 'checked places')} from a file`, `ফাইল থেকে ${d.count ?? 0}টি যাচাই করা জায়গা যোগ করেছেন`);
     case 'import_measurements':
       return say(`Added ${count(d.count ?? 0, 'measurement', 'measurements')} from a file`, `ফাইল থেকে ${d.count ?? 0}টি মাপ যোগ করেছেন`);
+    case 'list_place':
+      return say('Approved a scanned place for the public list', 'স্ক্যান করা একটি জায়গা সবার তালিকায় দিয়েছেন');
+    case 'remove_place':
+      return say('Took a scanned place off the public list', 'স্ক্যান করা একটি জায়গা তালিকা থেকে সরিয়েছেন');
+    case 'field_check':
+      return say('Wrote down what was found at a spot', 'মাঠে গিয়ে কী পেয়েছেন লিখেছেন');
     case 'review_measurement':
       return say('Checked a measurement', 'একটি মাপ যাচাই করেছেন');
     default:

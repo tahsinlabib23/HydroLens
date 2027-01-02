@@ -4,11 +4,13 @@ import { say } from '../../../i18n/localise';
 import { useWorkspace } from '../../../state/Workspace';
 import type { LayerKey } from '../../../types/canalwatch';
 import { strongPondWarnings } from '../../../utils/format';
+import { SIMPLE_LAYERS } from '../../../utils/viewMode';
 import { Choice } from '../../ui/Choice';
 import { layerCatalog, type LayerEntry } from '../layerCatalog';
 import type { MapGround, MapStatus } from '../mapTypes';
 import { ChangeLegend, useChangeLegend } from './LayerChips';
 import { LegendMark } from './LegendMark';
+import { VisitFirst } from './VisitFirst';
 
 export interface LayerListProps {
   ground: MapGround;
@@ -16,10 +18,12 @@ export interface LayerListProps {
   status: MapStatus | null;
   weakPonds: boolean;
   onWeakPonds: (shown: boolean) => void;
+  /** a spot was asked for: on phones the list lies over the map */
+  onShown?: () => void;
 }
 
 /** Every layer of the open module, in groups, each with its marks, what it shows and what it cannot tell. */
-export function LayerList({ ground, onGround, status, weakPonds, onWeakPonds }: LayerListProps) {
+export function LayerList({ ground, onGround, status, weakPonds, onWeakPonds, onShown }: LayerListProps) {
   const work = useWorkspace();
   const legend = useChangeLegend();
   const groups: Array<{ id: LayerEntry['group']; name: string }> = [
@@ -29,8 +33,11 @@ export function LayerList({ ground, onGround, status, weakPonds, onWeakPonds }: 
     { id: 'people', name: say('Places and reports', 'জায়গা ও রিপোর্ট') },
     { id: 'lines', name: say('Borders', 'সীমানা') },
   ];
-  const layers = layerCatalog(work).filter((layer) => layer.modules.includes(work.activeModule));
+  const layers = layerCatalog(work).filter((layer) => layer.modules.includes(work.activeModule) && (!work.simple || SIMPLE_LAYERS.includes(layer.key)));
   const ponds = strongPondWarnings(work.pondLoss);
+  // where the water came back the warning is no longer open
+  const backAmong = (weak: boolean) => (work.pondLoss?.features ?? []).filter((f: any) => f.properties?.recheck_status === 'water_back' && (f.properties?.tier === 'possible') === weak).length;
+  const strongOpen = ponds.strong - backAmong(false);
   return (
     <div>
       {status?.hasStreets && status.hasSatellite && (
@@ -61,11 +68,12 @@ export function LayerList({ ground, onGround, status, weakPonds, onWeakPonds }: 
             <ul className="divide-y divide-white/[0.07]">
               {inside.map((layer) => (
                 <LayerRow key={layer.key} layer={layer}>
+                  {layer.key === 'bank-risk' && <VisitFirst onShown={onShown} />}
                   {layer.key === 'pond-loss' && ponds.weaker > 0 && (
                     <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1.5 text-xs text-mist">
                       <span>
-                        {ponds.strong > 0
-                          ? say(`Strong pond warnings: ${ponds.strong}`, `পুকুরের জোরালো সতর্কতা: ${ponds.strong}টি`)
+                        {strongOpen > 0
+                          ? say(`Strong pond warnings: ${strongOpen}`, `পুকুরের জোরালো সতর্কতা: ${strongOpen}টি`)
                           : say('No strong pond warnings here', 'এখানে পুকুরের জোরালো সতর্কতা নেই')}
                       </span>
                       <button type="button" aria-pressed={weakPonds} onClick={() => onWeakPonds(!weakPonds)} className="btn btn-sm btn-quiet">
@@ -81,6 +89,14 @@ export function LayerList({ ground, onGround, status, weakPonds, onWeakPonds }: 
           </section>
         );
       })}
+      {work.simple && (
+        <div className="mt-5 border-t border-line pt-4">
+          <p className="text-xs leading-relaxed text-mist">{say('Trial layers and technical ones are hidden in the simple view.', 'সহজ ভিউতে পরীক্ষামূলক ও কারিগরি স্তরগুলো লুকানো থাকে।')}</p>
+          <button type="button" onClick={() => work.setSimple(false)} className="btn btn-sm btn-quiet mt-2.5">
+            {say('Show all layers', 'সব স্তর দেখান')}
+          </button>
+        </div>
+      )}
       <p className="mt-5 border-t border-line pt-3 text-xs leading-relaxed text-haze">
         {say('Lines and borders on this map are for finding your way. They are not legal land boundaries.', 'এই মানচিত্রের রেখা ও সীমানা শুধু জায়গা চেনার জন্য। এগুলো জমির আইনি সীমানা নয়।')}
       </p>

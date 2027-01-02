@@ -1,8 +1,9 @@
 import { useEffect, useState, type ReactNode } from 'react';
-import { Eye, EyeOff, Send, Volume2, VolumeX } from 'lucide-react';
+import { Eye, EyeOff, Send } from 'lucide-react';
 import { say } from '../../i18n/localise';
 import { useWorkspace } from '../../state/Workspace';
 import { longDate } from '../../utils/format';
+import { ListenButton } from '../common/ListenButton';
 import { Sheet } from '../ui/Sheet';
 import { KindPicture } from './KindPicture';
 import { kindName } from './reportKinds';
@@ -10,11 +11,10 @@ import { SpotPicture } from './SpotPicture';
 import { checkSpot, hasContent, stepOfError, type Draft } from './report/draft';
 import { PhotoStep, usePicture } from './report/PhotoStep';
 import { PlaceStep } from './report/PlaceStep';
-import { PhotoMissing, ReportSent } from './report/ReportSent';
+import { PhotoMissing, ReportSent, ReportWaiting } from './report/ReportSent';
 import { clearDraft, editDraft, sendReport, startAgain, useReport } from './report/reportStore';
 import { Step } from './report/Step';
 import { useKeyboardInset } from './report/useKeyboardInset';
-import { useReadAloud } from './report/useVoice';
 import { WordsStep } from './report/WordsStep';
 
 type StepName = 'photo' | 'place' | 'words';
@@ -36,7 +36,6 @@ export function ReportSheet() {
   const [open, setOpen] = useState<StepName | null>(reportPoint ? 'place' : null);
   const [kindMissing, setKindMissing] = useState(false);
   const keyboard = useKeyboardInset();
-  const aloud = useReadAloud();
   const picture = usePicture(photo);
 
   const edit = (part: Partial<Draft>) => {
@@ -75,10 +74,23 @@ export function ReportSheet() {
       setKindMissing(true);
       setOpen('words');
     } else if (badSpot) setOpen('place');
-    else void sendReport(placeId, reloadObservations);
+    else void sendReport(placeId, activeRegion?.label ?? placeId, reloadObservations);
   };
   const toggle = (step: StepName) => () => setOpen(open === step ? null : step);
 
+  if (stage === 'waiting' && sent) {
+    return (
+      <Sheet
+        title={say('Kept on this device', 'এই যন্ত্রে রাখা আছে')}
+        onClose={() => {
+          startAgain();
+          closeDialog();
+        }}
+      >
+        <ReportWaiting report={sent} />
+      </Sheet>
+    );
+  }
   if (stage === 'sent' && sent) {
     return (
       <Sheet
@@ -95,7 +107,7 @@ export function ReportSheet() {
   if (saved) {
     return (
       <Sheet title={stage === 'photo-failed' ? say('The photo did not get through', 'ছবিটি পৌঁছায়নি') : say('Almost done', 'প্রায় শেষ')} onClose={closeDialog}>
-        <PhotoMissing photo={photo} sending={sending} reason={trouble?.message} onRetry={() => void sendReport(saved.report.regionId, reloadObservations)} />
+        <PhotoMissing photo={photo} sending={sending} reason={trouble?.message} code={trouble?.code} onRetry={() => void sendReport(saved.report.regionId, regions.find((r) => r.id === saved.report.regionId)?.label ?? saved.report.regionId, reloadObservations)} />
       </Sheet>
     );
   }
@@ -221,12 +233,6 @@ export function ReportSheet() {
         <button type="button" onClick={() => openDialog('privacy')} className="min-h-[40px] text-accent-text underline decoration-accent/50 underline-offset-4 hover:text-foam">
           {say('How we treat your data', 'আপনার তথ্য কীভাবে রাখা হয়')}
         </button>
-        {aloud.available && (
-          <button type="button" onClick={aloud.toggle} className="inline-flex min-h-[40px] items-center gap-1.5 text-accent-text hover:text-foam">
-            {aloud.speaking ? <VolumeX className="h-4 w-4" aria-hidden="true" /> : <Volume2 className="h-4 w-4" aria-hidden="true" />}
-            {aloud.speaking ? say('Stop', 'থামান') : say('Hear the steps', 'ধাপগুলো শুনুন')}
-          </button>
-        )}
         {begun && !otherPlace && !sending && (
           <button
             type="button"
@@ -240,7 +246,14 @@ export function ReportSheet() {
           </button>
         )}
       </div>
-      {aloud.trouble && <p className="mt-1 text-[13px] text-place-text">{aloud.trouble}</p>}
+      <ListenButton
+        className="mt-1.5"
+        about={say('how to report', 'যেভাবে জানাবেন')}
+        text={say(
+          'To send a report. One: add a photo, if it is safe where you stand. Two: mark the place with your phone, or on the map. Three: choose what you see. Then press Send report.',
+          'রিপোর্ট পাঠাতে: এক, নিরাপদ জায়গা থেকে একটি ছবি দিন। দুই, ফোনের লোকেশন বা মানচিত্র দিয়ে জায়গাটি দেখান। তিন, কী দেখছেন তা বেছে নিন। তারপর রিপোর্ট পাঠান বাটনে চাপ দিন।',
+        )}
+      />
     </Sheet>
   );
 }

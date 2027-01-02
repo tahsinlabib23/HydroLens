@@ -53,7 +53,7 @@ def test_parse_iso():
 def test_metric_ha():
     assert cf._metric_ha({"water_loss": {"area_hectares": 1.5}}, "water_loss") == 1.5
     assert cf._metric_ha({"water_loss": {"area_hectares": -2}}, "water_loss") == 0.0
-    assert cf._metric_ha({}, "water_loss") == 0.0
+    assert cf._metric_ha({}, "water_loss") is None  # not measured is not the same as none
 
 
 def _feature(cls, area_ha, lon=90.0, lat=23.0, prob=0.8):
@@ -64,8 +64,9 @@ def _feature(cls, area_ha, lon=90.0, lat=23.0, prob=0.8):
 
 def test_rank_hotspots_classifies_orders_and_limits():
     gj = {"type": "FeatureCollection", "features": [
-        _feature("vegetation_gain", 0.5), _feature("bare_fill", 0.5), _feature("permanent_water", 5.0),
-        _feature("water_to_land", 0.01), _feature("bare_fill", 0.0),
+        _feature("vegetation_gain", 0.5, lon=90.01), _feature("bare_fill", 0.5), _feature("permanent_water", 5.0, lon=90.02),
+        _feature("water_to_land", 0.01, lon=90.03), _feature("bare_fill", 0.0, lon=90.04),
+        _feature("water_to_land", 0.5),  # the same spot again under its parent class: listed once
     ]}
     ranked = cf._rank_hotspots(gj, max_items=2)
     assert len(ranked) == 2
@@ -73,6 +74,7 @@ def test_rank_hotspots_classifies_orders_and_limits():
     assert ranked[1]["threat_type"] == "vegetation_choking"
     assert [r["rank"] for r in ranked] == [1, 2]
     assert ranked[0]["lat"] is not None and ranked[0]["area_katha"] > 0
+    assert len(cf._rank_hotspots(gj, max_items=9)) == 3
 
 
 def test_rank_hotspots_handles_bad_input():

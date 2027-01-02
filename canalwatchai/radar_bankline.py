@@ -19,6 +19,7 @@ from typing import Any
 import numpy as np
 
 from . import settings
+from .dates import BANGLADESH
 
 CACHE_DIR = settings.DATA_DIR / "cache" / "radar_bankline"
 WINDOW = ("10-15", "11-15")
@@ -84,23 +85,29 @@ def match_edge(edges: list[float], last_observed_m: float, max_dist: float = MAX
     return best if abs(best - last_observed_m) <= max_dist else None
 
 
+MIN_SCENES = 3
+
+
 def build_composite(region: dict[str, Any], year: int, max_scenes: int = 6) -> dict[str, Any]:
     """Median VV composite for the window, classified water/land by Otsu, cached as codes (0 nodata, 1 land, 2 water)."""
     from . import analysis, catalog
     grid = analysis.make_grid(region)
     items = list(catalog.catalog().search(collections=["sentinel-1-rtc"], bbox=list(region["bbox"]),
                                           datetime=f"{year}-{WINDOW[0]}/{year}-{WINDOW[1]}", max_items=20).items())
-    stack, used = [], []
+    stack, used, unread = [], [], 0
     for it in items[:max_scenes]:
         try:
             vv, _, valid = analysis._read_sar(it, grid)
         except Exception:
+            unread += 1
             continue
         if float(np.mean(valid)) > 0.5:
             stack.append(np.where(valid, vv, np.nan).astype(np.float32))
-            used.append(it.datetime.date().isoformat())
+            used.append(it.datetime.astimezone(BANGLADESH).date().isoformat())
     if not stack:
         return {"status": "no_scenes", "year": year}
+    if unread and len(stack) < MIN_SCENES:  # a composite is kept for the whole season, so don't keep a poor one
+        return {"status": "too_few_scenes", "year": year, "scenes": used}
     vv = np.nanmedian(np.stack(stack), axis=0)
     ok = np.isfinite(vv)
     thr = otsu(vv[ok])

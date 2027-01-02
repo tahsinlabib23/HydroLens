@@ -6,7 +6,7 @@ from canalwatchai import refresh_status as runs, settings
 
 def test_public_list_omits_reporter(client):
     url = "/api/v1/observations?region_id=sariakandi"
-    saved = client.post(url, json={"reporter": "Private name", "category": "erosion", "note": "Bank moved"})
+    saved = client.post(url, json={"reporter": "Private name", "category": "bank_erosion", "note": "Bank moved"})
     assert saved.status_code == 201
     rows = client.get(url).json()
     assert any(r["id"] == saved.json()["id"] for r in rows)

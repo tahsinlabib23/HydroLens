@@ -1,25 +1,38 @@
 import { say } from '../../../i18n/localise';
 import { useWorkspace } from '../../../state/Workspace';
 import { Nothing } from '../../ui/Notes';
+import { roundPeople } from '../peopleRange.ts';
 
 const PRIORITY = (tier: string): string =>
   ({ critical: say('very high', 'অতি উচ্চ'), high: say('high', 'উচ্চ'), moderate: say('moderate', 'মাঝারি'), low: say('low', 'কম') })[tier] || '';
 
-const FACILITY = (kind: string): string =>
-  ({
-    health: say('clinic or hospital', 'ক্লিনিক বা হাসপাতাল'),
+/** What a named place is, as OpenStreetMap says it. Only health care and schools are listed by name. */
+const FACILITY = ({ category, subtype }: { category: string; subtype?: string }): string => {
+  const exact: Record<string, string> = {
+    hospital: say('hospital', 'হাসপাতাল'),
+    clinic: say('clinic', 'ক্লিনিক'),
+    doctors: say('doctor', 'ডাক্তারখানা'),
+    centre: say('health centre', 'স্বাস্থ্যকেন্দ্র'),
     school: say('school', 'স্কুল'),
-    shelter: say('shelter or public building', 'আশ্রয়কেন্দ্র বা সরকারি ভবন'),
-    embankment: say('embankment', 'বাঁধ'),
-    bridge: say('bridge', 'সেতু'),
-    worship: say('place of worship', 'উপাসনালয়'),
-  })[kind] || '';
+    kindergarten: say('kindergarten', 'কিন্ডারগার্টেন'),
+    college: say('college', 'কলেজ'),
+    university: say('university', 'বিশ্ববিদ্যালয়'),
+  };
+  return exact[subtype ?? ''] || (category === 'health' ? say('clinic or hospital', 'ক্লিনিক বা হাসপাতাল') : say('school', 'স্কুল'));
+};
+
+/** An average home has about five people; with far more people than that, most homes are missing from the map. */
+const PEOPLE_PER_BUILDING_ODD = 20;
 
 /** Buildings, people, schools and roads from OpenStreetMap close to the changes (`counts`, one answer of the server). */
 export function NearbyCounts({ counts, scope }: { counts: any; scope: string }) {
   const { lang } = useWorkspace();
+  const people = Number(counts.estimated_residents || 0);
+  const buildings = Number(counts.buildings || 0);
+  const fromCensusMap = counts.residents_source === 'worldpop_2026';
   const n = (value: unknown) => Number(value || 0).toLocaleString('en-US');
   const rows: Array<[string, string]> = [
+    [say('Buildings on the map', 'মানচিত্রে আঁকা ভবন'), n(buildings)],
     [say('Schools', 'স্কুল'), n(counts.schools)],
     [say('Clinics and hospitals', 'ক্লিনিক ও হাসপাতাল'), n(counts.hospitals_clinics)],
     [say('Roads', 'রাস্তা'), say(`${n(counts.road_km)} km`, `${n(counts.road_km)} কিমি`)],
@@ -30,14 +43,14 @@ export function NearbyCounts({ counts, scope }: { counts: any; scope: string }) 
         : n(counts.embankments),
     ],
   ];
-  const named: any[] = Array.isArray(counts.named_facilities) ? counts.named_facilities.slice(0, 4) : [];
+  const named: any[] = Array.isArray(counts.named_facilities) ? counts.named_facilities.filter((f: any) => f.category === 'health' || f.category === 'school').slice(0, 4) : [];
   const priority = PRIORITY(counts.risk_tier);
   return (
     <div>
       <p className="text-[15px] font-bold leading-snug text-foam">
         {say(
-          `${counts.truncated ? 'At least' : 'About'} ${n(counts.estimated_residents)} people and ${n(counts.buildings)} buildings`,
-          `${counts.truncated ? 'অন্তত' : 'প্রায়'} ${n(counts.estimated_residents)} জন মানুষ ও ${n(counts.buildings)}টি ভবন`,
+          `${counts.truncated && !fromCensusMap ? 'At least' : 'About'} ${n(roundPeople(people))} people`,
+          `${counts.truncated && !fromCensusMap ? 'অন্তত' : 'প্রায়'} ${n(roundPeople(people))} জন মানুষ`,
         )}
       </p>
       <dl className="mt-1.5">
@@ -53,7 +66,7 @@ export function NearbyCounts({ counts, scope }: { counts: any; scope: string }) 
           {named.map((f, i) => (
             <li key={`${f.name}-${i}`} className="flex items-baseline justify-between gap-3">
               <span className="min-w-0 truncate font-semibold text-foam">
-                {lang === 'bn' ? f.name_bn || f.name : f.name} <span className="font-normal text-haze">{FACILITY(f.category)}</span>
+                {lang === 'bn' ? f.name_bn || f.name : f.name} <span className="font-normal text-haze">{FACILITY(f)}</span>
               </span>
               <span className="tabular shrink-0 text-mist">{say(`${f.distance_m} m`, `${f.distance_m} মিটার`)}</span>
             </li>
@@ -62,8 +75,16 @@ export function NearbyCounts({ counts, scope }: { counts: any; scope: string }) 
       )}
       <p className="mt-2.5 text-xs leading-relaxed text-haze">
         {scope} {priority && say(`Where to check first: ${priority} priority.`, `যাচাইয়ের অগ্রাধিকার: ${priority}।`)}{' '}
-        {say('The number of people is an estimate from the buildings. All this is near the change, not confirmed damaged. Source: OpenStreetMap.', 'মানুষের সংখ্যা ভবন থেকে করা অনুমান। এগুলো পরিবর্তনের কাছে আছে, ক্ষতি নিশ্চিত নয়। উৎস: ওপেনস্ট্রিটম্যাপ।')}
+        {say('All this is near the change, not confirmed damaged.', 'এগুলো পরিবর্তনের কাছে আছে, ক্ষতি নিশ্চিত নয়।')}{' '}
+        {fromCensusMap
+          ? say('People: 2026 population map (WorldPop), an estimate. The rest: OpenStreetMap.', 'মানুষ: ২০২৬ সালের জনসংখ্যা মানচিত্র (WorldPop), আনুমানিক। বাকি সব: ওপেনস্ট্রিটম্যাপ।')
+          : say('The number of people is an estimate from the buildings. Source: OpenStreetMap.', 'মানুষের সংখ্যা ভবন থেকে করা অনুমান। উৎস: ওপেনস্ট্রিটম্যাপ।')}
       </p>
+      {buildings * PEOPLE_PER_BUILDING_ODD < Math.max(1, people) && (
+        <p className="mt-2 text-xs leading-relaxed text-place-text">
+          {say('Few or no buildings are drawn on OpenStreetMap here. In reality there are more, and there may be more schools and clinics too.', 'ওপেনস্ট্রিটম্যাপে এখানে খুব কম ভবন আঁকা আছে বা নেই। বাস্তবে আরও আছে, স্কুল ও ক্লিনিকও বেশি থাকতে পারে।')}
+        </p>
+      )}
     </div>
   );
 }

@@ -1,15 +1,15 @@
 """MVC Controller: Government Operations, Case Lifecycle, RBAC Audit Trail, and Continuous MLOps."""
 from __future__ import annotations
 
-from typing import Any
+from typing import Any, Literal
 from uuid import uuid4
 
-from fastapi import APIRouter, Depends, Query
+from fastapi import APIRouter, Depends, HTTPException, Query
 from fastapi.responses import Response
 from pydantic import BaseModel, Field
 from sqlalchemy import desc, func, select
 
-from .. import cases, database, ml_classifier, rbac, settings, storage
+from .. import bangla_names, cases, database, ml_classifier, rbac, settings, storage
 
 router = APIRouter(prefix="/api/v1/ops", tags=["gov-ops"])
 
@@ -24,6 +24,7 @@ class CaseCreateRequest(BaseModel):
     notes: str | None = Field(default=None, max_length=2000)
     latitude: float | None = Field(default=None, ge=-90, le=90)
     longitude: float | None = Field(default=None, ge=-180, le=180)
+    observation_id: str | None = Field(default=None, max_length=36)
 
 
 class CaseUpdateRequest(BaseModel):
@@ -96,12 +97,13 @@ def run_ingestion_check(actor: dict[str, Any] = Depends(rbac.needs("field_inspec
                 select(database.analyses.c.region_id, func.count()).group_by(database.analyses.c.region_id)
             ).all()
         )
+    places = database.watched_places()
     run_id = str(uuid4())
     summary = {
-        "pilots_checked": len(settings.REGIONS),
-        "saved_analyses_by_pilot": counts,
+        "pilots_checked": len(places),
+        "saved_analyses_by_pilot": {place: counts.get(place, 0) for place in places},
         "schedule_cadence": "Sentinel-2 (5d) / Sentinel-1 SAR (6-12d)",
-        "note": "Checked local catalog archive across all 5 pilots; ready for automated cron/Celery Beat scheduling.",
+        "note": f"Counted the saved satellite checks of all {len(places)} watched places.",
     }
     row = {
         "id": run_id,
@@ -156,14 +158,17 @@ def run_retrain_cycle(actor: dict[str, Any] = Depends(rbac.needs("upazila_review
 
 
 @router.get("/cases")
-def list_cases(region_id: str | None = Query(default=None), limit: int = Query(default=50, ge=1, le=200),
+def list_cases(region_id: str | None = Query(default=None), limit: int = Query(default=500, ge=1, le=500),
                actor: dict[str, Any] = Depends(rbac.needs("field_inspector"))) -> list[dict[str, Any]]:
-    stmt = select(database.encroachment_cases).order_by(desc(database.encroachment_cases.c.updated_at)).limit(limit)
-    if region_id:
-        stmt = stmt.where(database.encroachment_cases.c.region_id == region_id)
-    with database.engine.connect() as conn:
-        rows = [database.row_dict(r) for r in conn.execute(stmt).all()]
-    return [{**r, "next_steps": list(cases.NEXT.get(r["status"], {}))} for r in rows]
+    return cases.register(region_id, limit=limit)
+
+
+@router.get("/cases.xlsx")
+def cases_excel(region_id: str | None = None, agency: str | None = None, status: str | None = None, district: str | None = None,
+                lang: Literal["bn", "en"] = "bn", actor: dict[str, Any] = Depends(rbac.needs("field_inspector"))) -> Response:
+    rows = cases.register(region_id, agency, status, district, limit=5000)
+    return Response(cases.register_xlsx(rows, lang), media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+                    headers={"Content-Disposition": 'attachment; filename="hydrolens-cases.xlsx"'})
 
 
 @router.post("/cases", status_code=201)
@@ -186,6 +191,39 @@ def case_dossier(case_id: str, actor: dict[str, Any] = Depends(rbac.needs("field
     case = cases.load(case_id)
     return Response(cases.dossier_pdf(case), media_type="application/pdf",
                     headers={"Content-Disposition": f'attachment; filename="hydrolens-case-{case_id[:8]}.pdf"'})
+
+
+class PlaceChange(BaseModel):
+    listed: bool
+
+
+_PLACE_STATE = {database.SCAN_WAITING: "waiting", database.SCAN_LISTED: "listed", database.SCAN_REMOVED: "removed"}
+
+
+@router.get("/scanned-places")
+def scanned_places(actor: dict[str, Any] = Depends(rbac.needs("upazila_reviewer"))) -> list[dict[str, Any]]:
+    """Places added with Scan Anywhere, those waiting for approval first."""
+    r = database.regions
+    with database.engine.connect() as conn:
+        rows = conn.execute(select(r.c.id, r.c.label, r.c.district, r.c.aoi_source, r.c.created_at)
+                            .where(r.c.aoi_source.in_(_PLACE_STATE)).order_by(desc(r.c.created_at))).all()
+    order = list(_PLACE_STATE)
+    return [{"id": p.id, "label": p.label, "label_bn": bangla_names.to_bangla(p.label), "district": p.district,
+             "district_bn": bangla_names.to_bangla(p.district), "state": _PLACE_STATE[p.aoi_source], "created_at": p.created_at}
+            for p in sorted(rows, key=lambda p: order.index(p.aoi_source))]
+
+
+@router.patch("/scanned-places/{region_id}")
+def change_scanned_place(region_id: str, payload: PlaceChange,
+                         actor: dict[str, Any] = Depends(rbac.needs("upazila_reviewer"))) -> dict[str, Any]:
+    """List a scanned place for everyone, or take it off the list. Its checks and cases are kept."""
+    r, source = database.regions, database.SCAN_LISTED if payload.listed else database.SCAN_REMOVED
+    with database.engine.begin() as conn:
+        done = conn.execute(r.update().where(r.c.id == region_id, r.c.aoi_source.in_(_PLACE_STATE)).values(aoi_source=source)).rowcount
+    if not done:
+        raise HTTPException(404, "Only places added with Scan Anywhere can be changed here.")
+    rbac.record_audit(actor, action="list_place" if payload.listed else "remove_place", target_type="region", target_id=region_id)
+    return {"id": region_id, "state": _PLACE_STATE[source]}
 
 
 @router.get("/audit-logs")

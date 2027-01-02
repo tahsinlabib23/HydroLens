@@ -1,0 +1,9 @@
+# HTTPS in front of the app. Caddy gets and renews the certificate by itself (free, Let's Encrypt).
+# Used by docker-compose.https.yml. SITE_DOMAIN comes from .env, e.g. hydrolens.example.org
+{$SITE_DOMAIN} {
+	encode zstd gzip
+	request_body {
+		max_size 60MB
+	}
+	reverse_proxy canalwatchai:8000
+}

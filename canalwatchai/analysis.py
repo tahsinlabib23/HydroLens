@@ -8,6 +8,7 @@ from typing import Any
 import numpy as np
 import planetary_computer
 import rasterio
+import rasterio.errors
 from rasterio.features import shapes
 from rasterio.transform import from_bounds
 from rasterio.warp import Resampling, reproject, transform_bounds
@@ -90,6 +91,13 @@ def s2_reflectance_offset(item) -> float:
 
 
 S2_UNUSABLE_CLASSES = [0, 1, 3, 7, 8, 9, 10, 11]  # Sentinel-2 scene classes: no data, cloud, cloud shadow, snow
+
+
+def job_error(exc: Exception) -> str:
+    """What to tell the person when a check fails. Errors from reading pictures hold long web addresses, so not those."""
+    if isinstance(exc, rasterio.errors.RasterioError):
+        return "The satellite picture server did not answer properly. Please try again in a few minutes."
+    return f"{type(exc).__name__}: {str(exc)[:1000]}"
 
 
 def clear_share(item, grid: dict[str, Any]) -> float:
@@ -289,8 +297,9 @@ def analyze_pair(region_id: str, region: dict[str, Any], request: dict[str, Any]
                 "platform": item.properties.get("platform")}
 
     if before_config["kind"] == "optical":
-        before_water = water_fusion(before_optical_water, before_indices["valid"], before_sar_water, sar_valid)
-        after_water = water_fusion(after_optical_water, after_indices["valid"], after_sar_water, sar_valid)
+        # where a cloud hides either photo, radar is used for both dates: a photo against a radar picture is no comparison
+        before_water = water_fusion(before_optical_water, optical_valid, before_sar_water, sar_valid)
+        after_water = water_fusion(after_optical_water, optical_valid, after_sar_water, sar_valid)
         valid_pair = optical_valid | (sar_valid if sar_valid is not None else False)
     else:
         before_water, after_water = before_sar_water, after_sar_water
@@ -324,7 +333,7 @@ def analyze_pair(region_id: str, region: dict[str, Any], request: dict[str, Any]
         }
         cloud_free_fraction = round(float(np.count_nonzero(optical_valid)) / optical_valid.size * 100, 2)
     else:
-        vegetation_loss = np.zeros_like(water_loss)
+        vegetation_loss = None  # radar alone cannot tell plants
         bare_or_built_loss = (water_loss & sar_structure_change
                               if sar_structure_change is not None else np.zeros_like(water_loss))
         index_metrics = {}
@@ -335,7 +344,7 @@ def analyze_pair(region_id: str, region: dict[str, Any], request: dict[str, Any]
     gain_area = area_summary(water_gain, pixel_area)
     before_water_area = area_summary(before_water & valid_pair, pixel_area)
     after_water_area = area_summary(after_water & valid_pair, pixel_area)
-    vegetation_area = area_summary(vegetation_loss, pixel_area)
+    vegetation_area = area_summary(vegetation_loss, pixel_area) if vegetation_loss is not None else None
     bare_built_area = area_summary(bare_or_built_loss, pixel_area)
     structure_change_area = (area_summary(sar_structure_change, pixel_area)
                              if sar_structure_change is not None else None)
@@ -556,4 +565,4 @@ def run_analysis_and_persist(analysis_id: str, region_id: str, region: dict[str,
               "after_raster": raster_path.name, "created_at": now_iso()}
     with engine.begin() as connection:
         connection.execute(analyses.insert().values(**values))
-    return {"result": result, "geojson": output["geojson"]}
+    return {"result": result, "geojson": output["geojson"], "after_raster": raster_path.name}

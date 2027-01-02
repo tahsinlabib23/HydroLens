@@ -15,6 +15,7 @@ from reportlab.pdfbase.ttfonts import TTFont
 from pathlib import Path
 from xml.sax.saxutils import escape
 
+from .dates import picture_day
 from .land_units import estimated_land_units
 
 
@@ -92,8 +93,8 @@ def _summary_page(region: dict[str, Any], result: dict[str, Any]) -> list:
     label = escape(str(region.get("label", "")))
     place_bits = [str(region.get(k) or "") for k in ("upazila", "district")]
     place = escape(", ".join(b for b in place_bits if b and "Nationwide" not in b))
-    before = str((result.get("before") or {}).get("datetime", ""))[:10]
-    after = str((result.get("after") or {}).get("datetime", ""))[:10]
+    before = picture_day(result.get("before"))
+    after = picture_day(result.get("after"))
     metrics = result.get("metrics", {}) or {}
 
     story: list = []
@@ -158,10 +159,12 @@ def _summary_page(region: dict[str, Any], result: dict[str, Any]) -> list:
         for feature in group.get("features", []) or []:
             bounds = feature.get("bbox_wgs84") or []
             if len(bounds) == 4:
-                spots.append((float(feature.get("area_m2", 0) or 0), str(group.get("label", group.get("class", ""))),
-                              (bounds[1] + bounds[3]) / 2, (bounds[0] + bounds[2]) / 2))
+                lat, lon = feature.get("point") or ((bounds[1] + bounds[3]) / 2, (bounds[0] + bounds[2]) / 2)
+                spots.append((float(feature.get("area_m2", 0) or 0), str(group.get("label", group.get("class", ""))), lat, lon))
     def plain_type(raw: str) -> tuple[str, str]:
         k = raw.lower()
+        if "land-to-water" in k:
+            return "Land became water", "মাটি থেকে পানি"
         if "veget" in k or "plant" in k:
             return "Covered by plants", "গাছপালায় ঢাকা"
         if "bare" in k or "built" in k:
@@ -458,7 +461,7 @@ def build_analysis_pdf(region: dict[str, Any], result: dict[str, Any], *,
              _paragraph(f"AOI scope: {escape(str(result.get('aoi_scope', 'Approximate pilot review area; not an official boundary.')))}", styles["CWBody"]),
              _paragraph(f"Created: {result['created_at']} · Analysis: {result['id']} · Mode: {result['mode']}", styles["CWBody"]),
              _paragraph("Paired scenes", styles["CWSection"])]
-    scene_rows = [["Role", "Collection", "Scene ID", "Acquisition"],
+    scene_rows = [["Role", "Collection", "Scene ID", "Acquisition (world time, UTC)"],
                   ["Reference", result["before"]["collection"], result["before"]["id"], result["before"]["datetime"]],
                   ["Comparison", result["after"]["collection"], result["after"]["id"], result["after"]["datetime"]]]
     radar_scenes = result.get("radar_scenes") or {}
@@ -484,7 +487,9 @@ def build_analysis_pdf(region: dict[str, Any], result: dict[str, Any], *,
     def area(label: str, key: str) -> str:
         value = metrics.get(key, {}) or {}
         if not value:
-            return "N/A — no paired SAR structure proxy was available"
+            return {"possible_vegetation_blockage": "Not measured: radar alone cannot see plants",
+                    "possible_high_vv_structure_backscatter_change": "N/A — no paired SAR structure proxy was available",
+                    }.get(key, "Not measured in this check")
         units = estimated_land_units(float(value.get("area_m2", 0) or 0))
         return (f"{value.get('area_hectares', 0):,.4f} ha · {value.get('area_m2', 0):,.0f} m² · "
                 f"{units['area_decimal_estimate']:,.2f} estimated decimal · "
@@ -700,7 +705,7 @@ def build_analysis_pdf(region: dict[str, Any], result: dict[str, Any], *,
     story.append(_paragraph("Other background data", styles["CWTitle"]))
     story.append(_paragraph("Reference layers for context only. None of them changes the satellite findings above.", styles["CWBody"]))
     story.append(_paragraph("Soil and terrain reference context", styles["CWSection"]))
-    if soil.get("status") == "available":
+    if soil.get("status") in ("available", "partial"):
         def soil_stat(code: str) -> str:
             layer = soil_layers.get(code) or {}
             if not layer:

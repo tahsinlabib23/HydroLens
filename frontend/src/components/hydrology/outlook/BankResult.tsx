@@ -1,5 +1,8 @@
 import { ArrowRight } from 'lucide-react';
 import { say } from '../../../i18n/localise';
+import { lengthLike } from '../../../utils/everyday';
+import { ListenButton } from '../../common/ListenButton';
+import { roundPeople } from '../../map/peopleRange.ts';
 import { useWorkspace } from '../../../state/Workspace';
 import { dateRange } from '../../../utils/format';
 import { More } from '../More';
@@ -37,6 +40,7 @@ export function BankResult({ result, forecast, years, months }: { result: any; f
       ) : forecast.givesDistance ? (
         <>
           <p className="text-xl font-extrabold leading-snug tracking-[-0.01em] text-foam">{shiftWords(year)}</p>
+          {Math.abs(year.shift) >= 5 && <p className="mt-1 text-[15px] text-sand">{say(`That is ${lengthLike(year.shift)}.`, `এটি ${lengthLike(year.shift, 'bn')}।`)}</p>}
           <p className="mt-2.5 text-[15px] leading-relaxed text-mist">{say(`Counted from the last clear bank, ${periodName(forecast.lastPeriod)}. The real place can lie anywhere in the range below.`, `শেষ স্পষ্ট তীর থেকে গোনা, ${periodName(forecast.lastPeriod)}। আসল অবস্থান নিচের সীমার যেকোনো জায়গায় হতে পারে।`)}</p>
         </>
       ) : (
@@ -48,6 +52,7 @@ export function BankResult({ result, forecast, years, months }: { result: any; f
         </>
       )}
 
+      <ListenButton className="mt-4" about={say('riverbank prediction', 'নদীতীরের অনুমান')} text={spoken(forecast)} />
       <RadarBank radar={result.radar_november_update} forecast={forecast} />
 
       {!forecast.old && <Ranges forecast={forecast} result={result} />}
@@ -76,6 +81,14 @@ function shiftWords(h: BankHorizon): string {
   return h.shift > 0
     ? say(`In ${when} the bank may stand about ${metres(h.shift)} further into the land`, `${when} পরে তীর প্রায় ${metres(h.shift)} মাটির ভেতরে সরে আসতে পারে`)
     : say(`In ${when} the bank may stand about ${metres(h.shift)} further out in the river`, `${when} পরে তীর প্রায় ${metres(h.shift)} নদীর দিকে সরে যেতে পারে`);
+}
+
+/** The answer for listening: one sentence for each time ahead. */
+function spoken(forecast: BankForecast): string {
+  const check = say('Check on the ground.', 'মাঠে যাচাই করুন।');
+  if (forecast.old) return say(`The last clear bank on this line is from ${periodName(forecast.lastPeriod)}. That is too long ago for a forecast. ${check}`, `এই রেখায় শেষ স্পষ্ট তীর দেখা গেছে ${periodName(forecast.lastPeriod)} সালে। এত পুরোনো তথ্যে পূর্বাভাস দেওয়া যায় না। ${check}`);
+  if (!forecast.givesDistance) return say(`The distance cannot be predicted on this river. That does not mean the bank is safe. ${check}`, `এই নদীতে দূরত্ব অনুমান করা যায় না। এর মানে তীর নিরাপদ নয়। ${check}`);
+  return [...forecast.horizons.map((h) => `${shiftWords(h)}${say('.', '।')}`), check].join(' ');
 }
 
 function Ranges({ forecast, result }: { forecast: BankForecast; result: any }) {
@@ -113,8 +126,8 @@ function Ranges({ forecast, result }: { forecast: BankForecast; result: any }) {
               {homes && (
                 <span className="mt-1 block">
                   {say(
-                    `${Math.abs(h.shift) < 5 ? 'Within about 220 m of the bank there now' : 'Between the bank and that place, and up to about 220 m around'}: ${count(homes.buildings, 'building')}, about ${count(homes.estimated_residents, 'person', 'people')}, ${count(homes.schools, 'school')}, ${count(homes.hospitals_clinics, 'clinic')}, ${homes.road_km ?? 0} km of road (${levelName(homes.risk_tier)} risk)`,
-                    `${Math.abs(h.shift) < 5 ? 'এখনকার তীরের প্রায় ২২০ মিটারের মধ্যে' : 'তীর ও ওই জায়গার মাঝে এবং আশপাশের প্রায় ২২০ মিটারে'}: ${homes.buildings ?? 0}টি ভবন, প্রায় ${homes.estimated_residents ?? 0} জন মানুষ, ${homes.schools ?? 0}টি স্কুল, ${homes.hospitals_clinics ?? 0}টি ক্লিনিক, ${homes.road_km ?? 0} কিমি রাস্তা (ঝুঁকি ${levelName(homes.risk_tier)})`,
+                    `${Math.abs(h.shift) < 5 ? 'Within about 220 m of the bank there now' : 'Between the bank and that place, and up to about 220 m around'}: ${count(homes.buildings, 'building')}, about ${count(roundPeople(Number(homes.estimated_residents ?? 0)), 'person', 'people')}, ${count(homes.schools, 'school')}, ${count(homes.hospitals_clinics, 'clinic')}, ${homes.road_km ?? 0} km of road (${levelName(homes.risk_tier)} risk)`,
+                    `${Math.abs(h.shift) < 5 ? 'এখনকার তীরের প্রায় ২২০ মিটারের মধ্যে' : 'তীর ও ওই জায়গার মাঝে এবং আশপাশের প্রায় ২২০ মিটারে'}: ${homes.buildings ?? 0}টি ভবন, প্রায় ${roundPeople(Number(homes.estimated_residents ?? 0))} জন মানুষ, ${homes.schools ?? 0}টি স্কুল, ${homes.hospitals_clinics ?? 0}টি ক্লিনিক, ${homes.road_km ?? 0} কিমি রাস্তা (ঝুঁকি ${levelName(homes.risk_tier)})`,
                   )}
                 </span>
               )}

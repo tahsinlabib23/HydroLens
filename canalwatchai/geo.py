@@ -7,7 +7,6 @@ from shapely.geometry import MultiPolygon, Polygon, shape
 from shapely.ops import transform
 from shapely.validation import explain_validity
 
-from . import settings
 from .land_units import estimated_land_units
 
 
@@ -50,7 +49,10 @@ def validate_geojson_baseline(payload: dict[str, Any]) -> tuple[list[dict[str, A
         if not geometry_json:
             warnings.append(f"Feature {index + 1} has no geometry and was skipped.")
             continue
-        geom = shape(geometry_json)
+        try:
+            geom = shape(geometry_json)
+        except Exception as exc:  # shapely raises several kinds of error for broken shapes
+            raise ValueError(f"Feature {index + 1} has geometry that is not valid GeoJSON.") from exc
         if geom.is_empty or not geom.is_valid:
             raise ValueError(f"Feature {index + 1} has invalid geometry: {explain_validity(geom)}")
         if not isinstance(geom, (Polygon, MultiPolygon)):
@@ -70,10 +72,7 @@ def validate_geojson_baseline(payload: dict[str, Any]) -> tuple[list[dict[str, A
     return cleaned, warnings
 
 
-def allowed_upload_region(region_id: str, feature: dict[str, Any], tolerance: float = 0.05) -> bool:
-    region = settings.REGIONS.get(region_id)
-    if not region:
-        return False
+def allowed_upload_region(region: dict[str, Any], feature: dict[str, Any], tolerance: float = 0.05) -> bool:
     envelope = region_geometry(region).buffer(tolerance)
     return envelope.intersects(shape(feature["geometry"]))
 

@@ -5,6 +5,8 @@ import { say } from '../../i18n/localise';
 import { useWorkspace } from '../../state/Workspace';
 import type { AnalysisSummary } from '../../types/canalwatch';
 import { dateRange, dhakaIsoDate, downloadBlob, longDate, pictureDate } from '../../utils/format';
+import { useRemote } from '../../state/useRemote';
+import { AreaDownloads } from '../area/AreaDownloads';
 import { ChangeFigures } from '../map/workspace/ChangeFigures';
 import { LegendMark } from '../map/workspace/LegendMark';
 import { kindName, LOSS_AND_GAIN } from '../map/workspace/spotLook';
@@ -69,7 +71,8 @@ export function EvidenceModal() {
           </div>
         </div>
       )}
-      <SawSomething onReport={() => openDialog('report')} />
+      {activeRegion && <ForVisits key={activeRegion.id} placeId={activeRegion.id} />}
+      <SawSomething onReport={() => openDialog('report')} onOpenData={() => openDialog('open-data')} />
     </Sheet>
   );
 }
@@ -243,8 +246,21 @@ function OnePage({ thumb, onOpen }: { thumb: string | null; onOpen: () => void }
   );
 }
 
-function SawSomething({ onReport }: { onReport: () => void }) {
+/** Sheets for a walk along the bank and for meetings, when warnings have been worked out for the place. */
+function ForVisits({ placeId }: { placeId: string }) {
+  const area = useRemote(`visits:${placeId}`, () => api.getArea(`place:${placeId}`));
+  if (!area.data || !(area.data.banks || area.data.ponds)) return null;
   return (
+    <section className="mt-9 border-t border-hair pt-7">
+      <h3 className="text-lg font-extrabold tracking-[-0.01em] text-foam">{say('For field visits and meetings', 'মাঠে দেখা ও সভার জন্য')}</h3>
+      <AreaDownloads area={area.data} className="mt-1.5 gap-x-10 md:grid md:grid-cols-2" />
+    </section>
+  );
+}
+
+function SawSomething({ onReport, onOpenData }: { onReport: () => void; onOpenData: () => void }) {
+  return (
+    <>
     <p className="mt-8 flex flex-wrap items-center gap-x-4 gap-y-1 border-t border-hair pt-5 text-sm text-mist">
       {say('Saw something yourself? That is a different kind of report.', 'নিজে কিছু দেখেছেন? সেটি আলাদা রিপোর্ট।')}
       <button type="button" onClick={onReport} className="btn-text inline-flex items-center gap-1.5 font-semibold max-[720px]:min-h-[44px]">
@@ -252,6 +268,11 @@ function SawSomething({ onReport }: { onReport: () => void }) {
         <ArrowRight className="h-4 w-4" aria-hidden="true" />
       </button>
     </p>
+    <button type="button" onClick={onOpenData} className="btn-text mt-1 inline-flex items-center gap-1.5 text-sm font-semibold max-[720px]:min-h-[44px]">
+      {say('Open data and addresses for map programs', 'উন্মুক্ত তথ্য ও মানচিত্রের প্রোগ্রামের ঠিকানা')}
+      <ArrowRight className="h-4 w-4" aria-hidden="true" />
+    </button>
+    </>
   );
 }
 

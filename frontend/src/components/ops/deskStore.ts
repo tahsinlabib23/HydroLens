@@ -1,7 +1,7 @@
 import { useSyncExternalStore } from 'react';
 import type { CaseStep } from './cases/caseSteps.ts';
 
-export type DeskPart = 'cases' | 'log' | 'duties' | 'accounts';
+export type DeskPart = 'cases' | 'visits' | 'log' | 'duties' | 'accounts';
 
 /** What is typed into a case file but not sent yet. A missing name means: as it is in the case. */
 export interface CaseDraft {
@@ -37,12 +37,15 @@ interface Desk {
   /** cases of every place, or only of the open one */
   everywhere: boolean;
   step: CaseStep | null;
+  /** only the cases of this agency or district; empty for all */
+  agency: string;
+  district: string;
   openCase: string | null;
   newCase: NewCaseDraft | null;
   drafts: Record<string, CaseDraft>;
 }
 
-const EMPTY: Desk = { owner: null, ended: false, part: 'cases', everywhere: true, step: null, openCase: null, newCase: null, drafts: {} };
+const EMPTY: Desk = { owner: null, ended: false, part: 'cases', everywhere: true, step: null, agency: '', district: '', openCase: null, newCase: null, drafts: {} };
 
 /**
  * What lies on the desk. It is kept outside the screen, so that a look at the map or a login that has run out does not

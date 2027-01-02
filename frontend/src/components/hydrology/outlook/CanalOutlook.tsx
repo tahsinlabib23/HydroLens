@@ -6,6 +6,8 @@ import { useRemote } from '../../../state/useRemote';
 import { useWorkspace } from '../../../state/Workspace';
 import { dateRange, longDate } from '../../../utils/format';
 import { Reading, SourceLine } from '../../ui/Data';
+import { areaLike } from '../../../utils/everyday';
+import { ListenButton } from '../../common/ListenButton';
 import { Nothing, WhenReady } from '../../ui/Notes';
 import { More } from '../More';
 import { SpotFromAbove } from '../SpotFromAbove';
@@ -24,26 +26,24 @@ export function CanalOutlook({ placeId }: { placeId: string }) {
   const { canalFillForecast, goTo } = useWorkspace();
   const shared = canalFillForecast?.region_id === placeId ? canalFillForecast : null;
   const own = useRemote<any>(shared ? null : `canal outlook ${placeId}`, () => api.getCanalFillForecast(placeId));
+  const answer = (data: any) =>
+    data.status === 'available' ? (
+      <Shown data={data} />
+    ) : (
+      <Nothing title={say('No satellite check of these canals yet', 'এই খালগুলোর কোনো স্যাটেলাইট পর্যবেক্ষণ এখনো নেই')}>
+        {say('The outlook starts from a check that compares two satellite pictures. Start one first.', 'দুটি স্যাটেলাইট ছবি তুলনা করা একটি পর্যবেক্ষণ থেকে এই ধারণা শুরু হয়। আগে একটি শুরু করুন।')}
+        <button type="button" onClick={() => goTo('review')} className="btn btn-sm btn-quiet mt-3 block">
+          {say('Go to satellite checks', 'স্যাটেলাইট পর্যবেক্ষণে যান')}
+        </button>
+      </Nothing>
+    );
   return (
     <div>
       <h3 className="max-w-2xl text-[22px] font-extrabold leading-snug tracking-[-0.01em] text-foam">{say('Canals: what was lost, and the next 12 months', 'খাল: কী কমেছে, আর সামনের ১২ মাস')}</h3>
       <div className="mt-5">
-        {shared ? (
-          <Shown data={shared} />
-        ) : (
+        {shared ? answer(shared) : (
           <WhenReady of={own} waiting={say('Working out the canal water…', 'খালের পানির হিসাব করা হচ্ছে…')}>
-            {(data) =>
-              data.status === 'available' ? (
-                <Shown data={data} />
-              ) : (
-                <Nothing title={say('No satellite check of these canals yet', 'এই খালগুলোর কোনো স্যাটেলাইট পর্যবেক্ষণ এখনো নেই')}>
-                  {say('The outlook starts from a check that compares two satellite pictures. Start one first.', 'দুটি স্যাটেলাইট ছবি তুলনা করা একটি পর্যবেক্ষণ থেকে এই ধারণা শুরু হয়। আগে একটি শুরু করুন।')}
-                  <button type="button" onClick={() => goTo('review')} className="btn btn-sm btn-quiet mt-3 block">
-                    {say('Go to satellite checks', 'স্যাটেলাইট পর্যবেক্ষণে যান')}
-                  </button>
-                </Nothing>
-              )
-            }
+            {answer}
           </WhenReady>
         )}
       </div>
@@ -52,7 +52,7 @@ export function CanalOutlook({ placeId }: { placeId: string }) {
 }
 
 function Shown({ data }: { data: any }) {
-  const { showOnMap } = useWorkspace();
+  const { showOnMap, simple } = useWorkspace();
   const lost = data.detected_water_loss;
   const checked = data.forecast_validation;
   /** how well the outlook did where people checked by hand; only what the server says */
@@ -60,9 +60,11 @@ function Shown({ data }: { data: any }) {
   /** without two pictures about a year apart the server measures no signs and sends 0 for them */
   const measured = !String(data.change_signal_source ?? '').startsWith('none');
   const signs = (ha: unknown) =>
-    measured
+    measured && ha != null
       ? say(`${tenths(ha)} ha along the canals`, `খাল বরাবর ${tenths(ha)} হেক্টর`)
-      : say('The area is not measured yet: there are no two pictures about a year apart', 'আয়তন এখনো মাপা হয়নি: প্রায় এক বছরের ব্যবধানে দুটি ছবি নেই');
+      : measured
+        ? say('The area is not measured here', 'আয়তন এখানে মাপা হয়নি')
+        : say('The area is not measured yet: there are no two pictures about a year apart', 'আয়তন এখনো মাপা হয়নি: প্রায় এক বছরের ব্যবধানে দুটি ছবি নেই');
   const hand = lost?.validation?.flagged && lost.validation.flagged_real != null ? lost.validation : null;
   const spots: any[] = (data.top_hotspots ?? []).filter((h: any) => h.lat != null && h.lon != null).slice(0, VISIT);
   const kind = (h: any) =>
@@ -78,12 +80,21 @@ function Shown({ data }: { data: any }) {
           {lost?.available ? (
             <div className="mt-3">
               <Reading size="large" label={dateRange(lost.before_date, lost.after_date)} value={Number(lost.water_lost_ha).toFixed(2)} unit="ha" note={say(`about ${Math.round(Number(lost.water_lost_katha)).toLocaleString('en-US')} katha, along canals on the map`, `প্রায় ${Math.round(Number(lost.water_lost_katha)).toLocaleString('en-US')} কাঠা, মানচিত্রে থাকা খাল বরাবর`)} />
+              {areaLike(lost.water_lost_ha) && <p className="mt-2 text-[15px] text-sand">{say(`That is ${areaLike(lost.water_lost_ha)}.`, `এটি ${areaLike(lost.water_lost_ha, 'bn')}।`)}</p>}
               <p className="mt-4 text-[15px] leading-relaxed text-mist">
                 {say(
                   `${hand ? `Of ${hand.flagged} places it marked in a check by hand, ${hand.flagged_real} were really filled or covered by plants. Most others were muddy water. ` : ''}Use it to choose where to go, not as proof of filling.`,
                   `${hand ? `হাতে যাচাইয়ের সময় চিহ্নিত ${hand.flagged}টি জায়গার মধ্যে ${hand.flagged_real}টি সত্যিই ভরাট বা উদ্ভিদে ঢাকা ছিল। বাকিগুলো বেশির ভাগ ঘোলা পানি। ` : ''}কোথায় যাবেন তা বাছতে ব্যবহার করুন, ভরাটের প্রমাণ হিসেবে নয়।`,
                 )}
               </p>
+              <ListenButton
+                className="mt-4"
+                about={say('canal water', 'খালের পানি')}
+                text={`${dateRange(lost.before_date, lost.after_date)}: ${say(
+                  `the water signal dropped on about ${Number(lost.water_lost_ha).toFixed(1)} hectares along mapped canals, ${areaLike(lost.water_lost_ha)}. Often it is only muddy water, so check on the ground.`,
+                  `মানচিত্রে থাকা খালের পাশে প্রায় ${Number(lost.water_lost_ha).toFixed(1)} হেক্টরে পানির সংকেত কমেছে, ${areaLike(lost.water_lost_ha, 'bn')}। অনেক সময় এটি শুধু ঘোলা পানি, তাই মাঠে যাচাই করুন।`,
+                )}`}
+              />
               <p className="mt-2 text-xs leading-relaxed text-haze">{say('The larger number on the map counts every spot in the whole area where water was no longer seen. This one counts only the edges of canals where the signal fell sharply.', 'মানচিত্রের বড় সংখ্যাটি পুরো এলাকায় যেখানে পানি আর দেখা যায়নি তা গোনে। এটি শুধু খালের কিনারা, যেখানে সংকেত অনেক কমেছে।')}</p>
             </div>
           ) : (
@@ -118,6 +129,11 @@ function Shown({ data }: { data: any }) {
           {!measured && (
             <p className="mt-5 max-w-2xl text-sm leading-relaxed text-place-text">
               {say('These scores were worked out without the newest change, because no two pictures are about a year apart yet. Read a low score as “not known”, not as “safe”.', 'এই স্কোরগুলোয় সর্বশেষ বদল ধরা নেই, কারণ প্রায় এক বছরের ব্যবধানে দুটি ছবি এখনো নেই। কম স্কোর মানে “জানা নেই”, “নিরাপদ” নয়।')}
+            </p>
+          )}
+          {data.not_measured?.length > 0 && (
+            <p role="note" className="mt-5 max-w-2xl text-sm leading-relaxed text-place-text">
+              {say('Not measured here, so the real risk may be higher:', 'এখানে মাপা যায়নি, তাই আসল ঝুঁকি আরও বেশি হতে পারে:')} {data.not_measured.map((key: string) => (NOT_MEASURED[key] ? say(...NOT_MEASURED[key]) : key.replaceAll('_', ' '))).join(', ')}{say('.', '।')}
             </p>
           )}
           <div className="mt-7 grid gap-x-10 gap-y-5 sm:grid-cols-2">
@@ -182,19 +198,28 @@ function Shown({ data }: { data: any }) {
       />
 
       <div className="mt-9">
-        <More title={say('If the past rate continues', 'আগের হারে চলতে থাকলে')} hint={say('Scenarios, not forecasts', 'সম্ভাব্য দৃশ্য, পূর্বাভাস নয়')}>
+        {!simple && <More title={say('If the past rate continues', 'আগের হারে চলতে থাকলে')} hint={say('Scenarios, not forecasts', 'সম্ভাব্য দৃশ্য, পূর্বাভাস নয়')}>
           <Scenarios data={data} />
-        </More>
-        <More className="!border-t-0" title={say('What these signs tell you, and how to use them', 'এই লক্ষণগুলো কী বলে, কীভাবে ব্যবহার করবেন')}>
+        </More>}
+        <More className={simple ? '' : '!border-t-0'} title={say('What these signs tell you, and how to use them', 'এই লক্ষণগুলো কী বলে, কীভাবে ব্যবহার করবেন')}>
           <CanalGuide />
         </More>
-        <More className="!border-t-0" title={say('How this was worked out', 'হিসাবটি কীভাবে করা হয়েছে')}>
+        {!simple && <More className="!border-t-0" title={say('How this was worked out', 'হিসাবটি কীভাবে করা হয়েছে')}>
           <Workings data={data} />
-        </More>
+        </More>}
       </div>
     </div>
   );
 }
+
+const NOT_MEASURED: Record<string, [string, string]> = {
+  buildings_and_roads: ['buildings and roads', 'ভবন ও রাস্তা'],
+  long_water_history: ['water history since 1984', '১৯৮৪ সাল থেকে পানির ইতিহাস'],
+  yearly_change: ['change over a full year', 'পুরো এক বছরের পরিবর্তন'],
+  bare_ground: ['bare ground', 'খোলা মাটি'],
+  plant_cover: ['plants on the water', 'পানিতে গাছপালা'],
+  greenness: ['greenness', 'সবুজের পরিমাণ'],
+};
 
 /** A score from 0 to 100 on a scale with its quarters marked. */
 function Gauge({ name, score, note }: { name: string; score: number; note: ReactNode }) {
@@ -221,7 +246,7 @@ function Scenarios({ data }: { data: any }) {
   const list: any[] = data.projections ?? [];
   const years = data.estimated_years_to_25pct_loss;
   /** nothing to carry forward: the zeros of the server are missing knowledge */
-  const unknown = !data.year_scale_pairs_used && !data.multiyr_sentinel2_dates && !Number(data.narrowing_rate_ha_yr);
+  const unknown = data.narrowing_rate_ha_yr == null || !data.year_scale_pairs_used && !data.multiyr_sentinel2_dates && !Number(data.narrowing_rate_ha_yr);
   const notKnown = say('not known', 'জানা নেই');
   return (
     <div className="max-w-3xl text-sm leading-relaxed text-mist">
